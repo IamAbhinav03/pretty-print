@@ -16,6 +16,8 @@ const ESTIMATE_DEFAULTS = {
   machine: process.env.ESTIMATE_MACHINE ?? "Bambu Lab P2S 0.4 nozzle",
   process: process.env.ESTIMATE_PROCESS ?? "0.20mm Standard @BBL P2S",
   filament: process.env.ESTIMATE_FILAMENT ?? "Bambu PLA Basic @BBL P2S",
+  // The plate decides which filaments validate: Cool Plate refuses PETG.
+  bedType: process.env.ESTIMATE_BED ?? "Textured PEI Plate",
 };
 
 /**
@@ -76,7 +78,7 @@ function lastLines(output, n = 12) {
  * The model is sliced as uploaded (no auto-orient), so the number matches
  * what the member is looking at.
  */
-async function estimate({ file, machine, process: proc, filament }) {
+async function estimate({ file, machine, process: proc, filament, bedType }) {
   const input = dataPath(file);
   if (!fs.existsSync(input)) throw Object.assign(new Error("Model file not found"), { status: 404 });
 
@@ -84,6 +86,7 @@ async function estimate({ file, machine, process: proc, filament }) {
     machine: machine ?? ESTIMATE_DEFAULTS.machine,
     process: proc ?? ESTIMATE_DEFAULTS.process,
     filament: filament ?? ESTIMATE_DEFAULTS.filament,
+    bedType: bedType ?? ESTIMATE_DEFAULTS.bedType,
   };
   const work = path.join(WORK_DIR, `estimate-${crypto.randomUUID()}`);
   fs.mkdirSync(work, { recursive: true });
@@ -95,6 +98,7 @@ async function estimate({ file, machine, process: proc, filament }) {
       "--ensure-on-bed",
       "--load-settings", `${materializePreset(presets.machine)};${materializePreset(presets.process)}`,
       "--load-filaments", materializePreset(presets.filament),
+      "--curr-bed-type", presets.bedType,
       "--slice", "0",
       "--outputdir", work,
       "--export-3mf", "estimate.3mf",

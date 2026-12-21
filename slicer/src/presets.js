@@ -83,6 +83,9 @@ export function resolvePreset(name, seen = new Set()) {
   const merged = { ...base, ...included, ...own };
   delete merged.inherits;
   delete merged.include;
+  // Bambu Studio saves user presets without `type` — it knows the kind from
+  // the folder. The CLI does not, and refuses a file with no type.
+  if (!merged.type && entry.kind) merged.type = entry.kind;
   return merged;
 }
 
