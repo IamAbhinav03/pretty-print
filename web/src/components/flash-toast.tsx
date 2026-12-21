@@ -3,10 +3,13 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 
-import { useToast } from "@/components/ui";
+import { useToast, type ToastTone } from "@/components/ui";
 
-/** Says "sent" once after a submit, then drops ?sent=1 so a reload doesn't repeat it. */
-export function SentToast({ reference }: { reference: string }) {
+/**
+ * A toast that says something once after a redirect (?sent=1, ?new=1…), then
+ * drops the query so a reload or a shared link does not repeat it.
+ */
+export function FlashToast({ message, tone = "good" }: { message: string; tone?: ToastTone }) {
   const { toast } = useToast();
   const router = useRouter();
   const pathname = usePathname();
@@ -15,9 +18,9 @@ export function SentToast({ reference }: { reference: string }) {
   useEffect(() => {
     if (shown.current) return;
     shown.current = true;
-    toast(`${reference} is in the queue. An admin will look it over.`, { tone: "good" });
+    toast(message, { tone });
     router.replace(pathname, { scroll: false });
-  }, [reference, toast, router, pathname]);
+  }, [message, tone, toast, router, pathname]);
 
   return null;
 }

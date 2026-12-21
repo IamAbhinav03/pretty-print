@@ -97,3 +97,43 @@ export async function canonicalMesh(file: string): Promise<Response> {
   }
   return res;
 }
+
+export type SliceRequest = {
+  objects: Array<{
+    file: string;
+    name: string;
+    transform?: number[];
+    paint?: { enforce: number[]; block: number[] };
+    copies?: number;
+    filament?: number;
+  }>;
+  machine: string;
+  process: string;
+  filaments: string[];
+  bedType: string;
+  overrides: Record<string, string>;
+  arrange: boolean;
+  output: string;
+};
+
+export type SliceResult = {
+  output: string;
+  bytes: number;
+  plates: number;
+  grams: number;
+  seconds: number;
+  filaments: Array<{ id: number; type: string; colour: string; usedGrams: number; usedMetres: number }>;
+  supportUsed: boolean;
+  warnings: Array<Record<string, string>>;
+  objects: Array<{ name: string; plate: number; size: { x: number; y: number; z: number } | null }>;
+  sliceMs: number;
+};
+
+/** Slice a whole plate and write the printable 3MF to `output` on the data volume. */
+export function slicePlate(request: SliceRequest) {
+  return call<SliceResult>(
+    "/slice",
+    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request) },
+    45 * 60_000,
+  );
+}

@@ -3,7 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Page } from "@/components/page";
+import { FlashToast } from "@/components/flash-toast";
 import { PageHeader } from "@/components/page-header";
+import { RefreshWhile } from "@/components/refresh-while";
 import { Chip, Panel, Spinner, Stat, StatusChip, Stepper, buttonClass } from "@/components/ui";
 import { ModelPreview } from "@/components/viewer/model-preview";
 import { formatBytes, formatDuration, formatGrams, relativeTime } from "@/lib/format";
@@ -11,9 +13,7 @@ import { currentUser, getVisibleJob, jobRef } from "@/lib/jobs";
 import { materialById } from "@/lib/materials";
 import type { JobStatus } from "@/lib/status";
 
-import { RefreshWhile } from "./refresh-while";
 import { ReopenButton } from "./reopen-button";
-import { SentToast } from "./sent-toast";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ sent?: string }> };
 
@@ -22,11 +22,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: jobRef(Number(id) || 0) };
 }
 
-const TRACK: JobStatus[] = ["in_review", "approved", "slicing", "printing", "printed"];
+const TRACK: JobStatus[] = ["in_review", "slicing", "approved", "printing", "printed"];
 const TRACK_STEPS = [
   { label: "In review", hint: "An admin looks it over" },
-  { label: "Approved", hint: "Waiting for a plate" },
-  { label: "Slicing", hint: "Turned into printer moves" },
+  { label: "Slicing", hint: "Put on a plate" },
+  { label: "Approved", hint: "Waiting for a printer" },
   { label: "Printing", hint: "On the bed" },
   { label: "Printed", hint: "Ready to collect" },
 ];
@@ -44,7 +44,7 @@ export default async function PrintPage({ params, searchParams }: Props) {
 
   return (
     <Page>
-      {sent === "1" && <SentToast reference={jobRef(job.id)} />}
+      {sent === "1" && <FlashToast message={`${jobRef(job.id)} is in the queue. An admin will look it over.`} />}
       <RefreshWhile active={weighing} />
       <PageHeader
         kicker={`${jobRef(job.id)} · sent ${relativeTime(job.createdAt)}${viewer.role === "admin" ? ` by ${job.owner.name}` : ""}`}

@@ -1,4 +1,5 @@
 import {
+  boolean,
   integer,
   jsonb,
   pgEnum,
@@ -7,9 +8,11 @@ import {
   serial,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 // Relative, not "@/": drizzle-kit loads this file without the app's aliases.
+import type { PlateObjectPlacement, PrintSettings } from "../print-settings";
 import { JOB_STATUSES } from "../status";
 
 export const jobStatus = pgEnum("job_status", JOB_STATUSES);
@@ -67,6 +70,90 @@ export const jobs = pgTable("jobs", {
     .$onUpdate(() => new Date()),
 });
 
+/**
+ * The makerspace's printers. Connection details (host, serial, access code)
+ * are filled in when LAN sending is set up; until then plates are sliced and
+ * downloadable but not sent.
+ */
+export const printers = pgTable("printers", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  /** Bambu printer model, as the presets name it: "Bambu Lab H2C". */
+  model: text("model").notNull(),
+  machinePreset: text("machine_preset").notNull(),
+  defaultProcess: text("default_process").notNull(),
+  bedType: text("bed_type").notNull().default("Textured PEI Plate"),
+  host: text("host"),
+  serial: text("serial"),
+  accessCode: text("access_code"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const PLATE_STATUSES = ["slicing", "ready", "failed", "sending", "printing", "printed", "cancelled"] as const;
+export const plateStatus = pgEnum("plate_status", PLATE_STATUSES);
+
+/** One bed's worth of jobs, the settings they were sliced with, and the result. */
+export const plates = pgTable("plates", {
+  id: serial("id").primaryKey(),
+  printerId: integer("printer_id")
+    .notNull()
+    .references(() => printers.id),
+  createdBy: integer("created_by")
+    .notNull()
+    .references(() => users.id),
+  status: plateStatus("status").notNull().default("slicing"),
+
+  processPreset: text("process_preset").notNull(),
+  filamentPreset: text("filament_preset").notNull(),
+  material: text("material").notNull(),
+  colourName: text("colour_name").notNull(),
+  colourHex: text("colour_hex").notNull(),
+  bedType: text("bed_type").notNull(),
+  settings: jsonb("settings").$type<PrintSettings>().notNull(),
+  arrange: boolean("arrange").notNull().default(true),
+  notes: text("notes").notNull().default(""),
+
+  // What the slicer made of it.
+  outputPath: text("output_path"),
+  outputBytes: integer("output_bytes"),
+  grams: real("grams"),
+  seconds: integer("seconds"),
+  plateCount: integer("plate_count"),
+  supportUsed: boolean("support_used"),
+  warnings: jsonb("warnings").$type<Array<Record<string, string>>>(),
+  error: text("error"),
+  errorDetail: text("error_detail"),
+
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+  slicedAt: timestamp("sliced_at", { withTimezone: true }),
+});
+
+/** A job on a plate: how many copies, its orientation and its support paint. */
+export const plateJobs = pgTable(
+  "plate_jobs",
+  {
+    id: serial("id").primaryKey(),
+    plateId: integer("plate_id")
+      .notNull()
+      .references(() => plates.id, { onDelete: "cascade" }),
+    jobId: integer("job_id")
+      .notNull()
+      .references(() => jobs.id),
+    copies: integer("copies").notNull().default(1),
+    placement: jsonb("placement").$type<PlateObjectPlacement>().notNull(),
+    position: integer("position").notNull().default(0),
+  },
+  (t) => [uniqueIndex("plate_jobs_plate_job").on(t.plateId, t.jobId)],
+);
+
 export type User = typeof users.$inferSelect;
 export type Job = typeof jobs.$inferSelect;
 export type NewJob = typeof jobs.$inferInsert;
+export type Printer = typeof printers.$inferSelect;
+export type Plate = typeof plates.$inferSelect;
+export type PlateJob = typeof plateJobs.$inferSelect;
+export type PlateStatus = (typeof PLATE_STATUSES)[number];

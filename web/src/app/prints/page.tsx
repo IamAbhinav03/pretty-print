@@ -11,7 +11,7 @@ import type { JobStatus } from "@/lib/status";
 
 export const metadata: Metadata = { title: "My prints" };
 
-const ACTIVE: JobStatus[] = ["in_review", "approved", "slicing", "printing"];
+const ACTIVE: JobStatus[] = ["in_review", "slicing", "approved", "printing"];
 
 export default function MyPrintsPage() {
   return (
