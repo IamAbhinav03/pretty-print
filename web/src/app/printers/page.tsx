@@ -6,7 +6,8 @@ import { RoleGate } from "@/components/role-gate";
 import { PRINTER_BEDS } from "@/lib/geometry/printers";
 import { listPrinters } from "@/lib/plates";
 
-import { PrinterCard, type PrinterView } from "./printer-card";
+import { PrinterBoard } from "./printer-board";
+import type { PrinterView } from "./printer-card";
 
 export const metadata: Metadata = { title: "Printers" };
 
@@ -42,11 +43,5 @@ async function Printers() {
       hasAccessCode: Boolean(p.accessCode),
     };
   });
-  return (
-    <div className="grid items-start gap-[20px] lg:grid-cols-2">
-      {printers.map((p) => (
-        <PrinterCard key={p.id} printer={p} />
-      ))}
-    </div>
-  );
+  return <PrinterBoard printers={printers} />;
 }

@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { syncPrinterLinks } from "@/lib/bambu/monitor";
 import { db } from "@/lib/db";
 import { printers } from "@/lib/db/schema";
 import { BED_TYPES } from "@/lib/print-settings";
@@ -54,6 +55,7 @@ export async function savePrinter(input: z.input<typeof Connection>): Promise<Pr
     .where(eq(printers.id, id))
     .returning({ id: printers.id });
   if (rows.length === 0) return { ok: false, error: "That printer no longer exists." };
+  await syncPrinterLinks();
   revalidatePath("/printers");
   return { ok: true };
 }
@@ -62,6 +64,7 @@ export async function savePrinter(input: z.input<typeof Connection>): Promise<Pr
 export async function clearAccessCode(id: number): Promise<PrinterActionResult> {
   if ((await getRole()) !== "admin") return { ok: false, error: "Only an admin can change printers." };
   await db.update(printers).set({ accessCode: null }).where(eq(printers.id, id));
+  await syncPrinterLinks();
   revalidatePath("/printers");
   return { ok: true };
 }

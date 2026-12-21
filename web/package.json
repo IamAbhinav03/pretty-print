@@ -15,14 +15,17 @@
     "@fontsource/pacifico": "^5.3.1",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
+    "basic-ftp": "^6.2.6",
     "drizzle-orm": "^0.45.4",
     "fflate": "^0.8.4",
+    "mqtt": "^5.18.0",
     "next": "16.5.3",
     "postgres": "^4.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "^0.0.1",
     "three": "^0.188.0",
+    "three-mesh-bvh": "^0.8.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {

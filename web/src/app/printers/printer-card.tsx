@@ -3,7 +3,9 @@
 import { useId, useState, useTransition } from "react";
 
 import { clearAccessCode, savePrinter } from "@/app/actions/printers";
+import { PrinterLive, connectionChip } from "@/components/printer-live";
 import { Button, Chip, Field, Input, Panel, Select, useToast } from "@/components/ui";
+import type { PrinterState } from "@/lib/bambu/link";
 import { BED_TYPES } from "@/lib/print-settings";
 
 export type PrinterView = {
@@ -20,7 +22,7 @@ export type PrinterView = {
 };
 
 /** One printer: what it is, and the LAN details the portal reaches it with. */
-export function PrinterCard({ printer }: { printer: PrinterView }) {
+export function PrinterCard({ printer, live }: { printer: PrinterView; live?: PrinterState }) {
   const { toast } = useToast();
   const id = useId();
   const [host, setHost] = useState(printer.host);
@@ -31,6 +33,7 @@ export function PrinterCard({ printer }: { printer: PrinterView }) {
   const [pending, startTransition] = useTransition();
 
   const configured = Boolean(printer.host && printer.serial && printer.hasAccessCode);
+  const chip = connectionChip(configured, live);
   const dirty =
     host !== printer.host || serial !== printer.serial || accessCode !== "" || bedType !== printer.bedType;
 
@@ -56,8 +59,8 @@ export function PrinterCard({ printer }: { printer: PrinterView }) {
       tone={configured ? "mint" : "cream"}
       title={printer.model}
       actions={
-        <Chip tone={configured ? "mintWash" : "porcelain"} size="md">
-          {configured ? "Details saved" : "Not set up"}
+        <Chip tone={chip.tone} size="md">
+          {chip.label}
         </Chip>
       }
       foot
@@ -70,6 +73,12 @@ export function PrinterCard({ printer }: { printer: PrinterView }) {
         <dt className="font-mono text-[12px] font-bold uppercase tracking-[0.08em] text-ink-3">Default process</dt>
         <dd className="m-0">{printer.defaultProcess}</dd>
       </dl>
+
+      {configured && (
+        <div className="mb-[18px] rounded-card border-[3px] border-ink bg-cream-2 p-[14px]">
+          {live ? <PrinterLive state={live} /> : <p className="m-0 text-[15px] text-ink-2">Connecting…</p>}
+        </div>
+      )}
 
       <form onSubmit={save} className="flex flex-col gap-[14px] border-t-2 border-dashed border-rule pt-[16px]">
         <div className="grid gap-[12px] sm:grid-cols-2">
