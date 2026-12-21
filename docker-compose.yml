@@ -1,0 +1,66 @@
+# Pretty Print — the whole stack.
+#
+#   docker compose up -d --build
+#
+# then open http://<this-machine-ip>:${PORT:-3000}.
+
+name: pretty-print
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pretty}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: ${POSTGRES_DB:-pretty_print}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Bambu Studio's Linux build is x86_64-only; Docker emulates it on ARM hosts.
+  slicer:
+    build: ./slicer
+    platform: linux/amd64
+    restart: unless-stopped
+    environment:
+      DATA_DIR: /data
+      USER_PRESETS: /presets
+      ESTIMATE_MACHINE: ${ESTIMATE_MACHINE:-Bambu Lab P2S 0.4 nozzle}
+      ESTIMATE_PROCESS: ${ESTIMATE_PROCESS:-0.20mm Standard @BBL P2S}
+      ESTIMATE_FILAMENT: ${ESTIMATE_FILAMENT:-Bambu PLA Basic @BBL P2S}
+    volumes:
+      - appdata:/data
+      - ./presets:/presets:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then(r=>r.json()).then(j=>process.exit(j.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 60s
+      retries: 5
+      start_period: 60s
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      slicer:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-pretty}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-pretty_print}
+      SLICER_URL: http://slicer:4000
+      DATA_DIR: /data
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
+    volumes:
+      - appdata:/data
+    ports:
+      - "${PORT:-3000}:3000"
+
+volumes:
+  pgdata:
+  appdata:

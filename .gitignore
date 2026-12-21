@@ -1,0 +1,21 @@
+# dependencies
+node_modules/
+
+# build output
+.next/
+out/
+dist/
+
+# runtime data (uploads, slicer work, database) — never in git
+data/
+
+# env files with secrets; .env.example is the template
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+*.log
+.vscode/
+.idea/
