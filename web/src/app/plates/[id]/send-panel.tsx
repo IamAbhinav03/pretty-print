@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 
 import { controlPrint, sendPlate } from "@/app/actions/send";
-import { AmsTrays, PrinterLive } from "@/components/printer-live";
+import { AmsTrays, DeveloperModeNote, PrinterLive, trayLabel } from "@/components/printer-live";
 import { Button, Panel, ProgressBar, useToast } from "@/components/ui";
 import { usePrinterStates } from "@/components/use-printer-states";
 import { bestTray, trayWarning } from "@/lib/bambu/match";
@@ -80,7 +80,7 @@ export function SendPanel({
           <div className="flex flex-col gap-[12px]">
             <ProgressBar value={(live.percent ?? 0) / 100} label={paused ? "Paused" : "Progress"} showValue />
             <p className="m-0 font-mono text-[12.5px] uppercase tracking-[0.06em] text-ink-2">
-              Layer {live.layer ?? "—"} of {live.totalLayers ?? "—"} · {formatDuration((live.remainingMinutes ?? 0) * 60)} left · nozzle{" "}
+              Layer {live.layer ?? "—"} of {live.totalLayers ?? "—"} · {live.remainingMinutes != null ? `${formatDuration(live.remainingMinutes * 60)} left` : "time left unknown"} · nozzle{" "}
               {live.nozzleTemp != null ? Math.round(live.nozzleTemp) : "—"}°
             </p>
             <div className="flex flex-wrap gap-[10px]">
@@ -145,10 +145,11 @@ export function SendPanel({
       ) : (
         <div className="flex flex-col gap-[16px]">
           {!idle && <PrinterLive state={live} />}
+          {idle && live.commandsAllowed === false && <DeveloperModeNote />}
           {trays.length > 0 ? (
             <div>
               <p className="m-0 mb-[8px] font-mono text-[12px] font-bold uppercase tracking-[0.1em] text-ink-2">
-                Print from {suggested ? `(suggested: ${suggested.unit < 0 ? "external" : `${String.fromCharCode(65 + suggested.unit)}${suggested.slot + 1}`})` : ""}
+                Print from {suggested ? `(suggested: ${trayLabel(suggested, trays)})` : ""}
               </p>
               <AmsTrays
                 trays={trays}
@@ -162,6 +163,9 @@ export function SendPanel({
           ) : (
             <p className="m-0 text-[14.5px] text-ink-2">No AMS reported: it prints from the external spool.</p>
           )}
+          <p className="m-0 text-[13.5px] leading-[1.45] text-ink-3">
+            The file goes to the USB drive in the printer, so keep one plugged in.
+          </p>
 
           <div className="flex flex-wrap gap-x-[20px] gap-y-[8px] text-[14.5px]">
             <Toggle checked={bedLevelling} onChange={setBedLevelling} label="Bed levelling" />
@@ -170,7 +174,7 @@ export function SendPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-[12px]">
-            <Button size="lg" onClick={send} disabled={pending || !idle || (trays.length > 0 && tray == null)}>
+            <Button size="lg" onClick={send} disabled={pending || !idle || live.commandsAllowed === false || (trays.length > 0 && tray == null)}>
               {pending ? "Sending…" : `Print on the ${printerName}`}
             </Button>
             {!idle && <span className="text-[14px] text-ink-2">The printer is busy. Wait for it to finish.</span>}

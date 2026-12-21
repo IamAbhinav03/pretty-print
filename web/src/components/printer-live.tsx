@@ -37,6 +37,7 @@ export function PrinterLive({ state }: { state: PrinterState }) {
   const busy = job === "RUNNING" || job === "PREPARE" || job === "PAUSE";
   return (
     <div className="flex flex-col gap-[14px]">
+      {state.commandsAllowed === false && <DeveloperModeNote />}
       <div className="flex flex-wrap items-baseline justify-between gap-[8px]">
         <span className="font-display text-[20px]">{JOB_WORDS[job] ?? job}</span>
         <span className="font-mono text-[12.5px] uppercase tracking-[0.06em] text-ink-2">
@@ -47,7 +48,7 @@ export function PrinterLive({ state }: { state: PrinterState }) {
         <div>
           <ProgressBar value={(state.percent ?? 0) / 100} label={state.subtask ?? "Current print"} showValue />
           <p className="m-0 mt-[6px] font-mono text-[12px] uppercase tracking-[0.06em] text-ink-3">
-            Layer {state.layer ?? "—"} of {state.totalLayers ?? "—"} · {formatDuration((state.remainingMinutes ?? 0) * 60)} left
+            Layer {state.layer ?? "—"} of {state.totalLayers ?? "—"} · {state.remainingMinutes != null ? `${formatDuration(state.remainingMinutes * 60)} left` : "time left unknown"}
           </p>
         </div>
       )}
@@ -56,11 +57,31 @@ export function PrinterLive({ state }: { state: PrinterState }) {
   );
 }
 
+/** Shown when the printer will not take unsigned commands. */
+export function DeveloperModeNote() {
+  return (
+    <p className="m-0 rounded-card border-2 border-ink bg-sun-wash px-[12px] py-[8px] text-[14px] leading-[1.45] text-ink">
+      <span className="font-bold">Watching only.</span> Developer Mode is off, so the printer will not take prints from here.
+      On the printer: Settings → Network → LAN Only Mode on, then Developer Mode on.
+    </p>
+  );
+}
+
+/** "A1", "HT1", "Ext", or "Ext L"/"Ext R" on two-extruder printers. */
+export function trayLabel(tray: AmsTray, trays: AmsTray[]) {
+  if (tray.unit < 0) {
+    const twoSpools = trays.filter((t) => t.unit < 0).length > 1 || tray.index === 254 && tray.extruder === 1;
+    return twoSpools ? (tray.index === 254 ? "Ext L" : "Ext R") : "Ext";
+  }
+  if (tray.unit >= 128) return `HT${tray.unit - 127}`;
+  return `${String.fromCharCode(65 + tray.unit)}${tray.slot + 1}`;
+}
+
 export function AmsTrays({ trays, active, selected, onSelect }: { trays: AmsTray[]; active?: number | null; selected?: number | null; onSelect?: (index: number) => void }) {
   return (
     <ul className="m-0 grid list-none grid-cols-2 gap-[8px] p-0 sm:grid-cols-4" aria-label="Loaded filament">
       {trays.map((tray) => {
-        const label = tray.unit < 0 ? "Ext" : `${String.fromCharCode(65 + tray.unit)}${tray.slot + 1}`;
+        const label = trayLabel(tray, trays);
         const isSelected = selected === tray.index;
         const body = (
           <>

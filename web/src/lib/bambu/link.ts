@@ -10,10 +10,16 @@ import mqtt, { type MqttClient } from "mqtt";
  */
 
 export type AmsTray = {
-  /** Index for ams_mapping: unit × 4 + slot. External spool is 254. */
+  /**
+   * Index for ams_mapping and tray_now: unit × 4 + slot for 4-slot units,
+   * the unit id (128–135) for an AMS HT, 254/255 for the external spools.
+   */
   index: number;
+  /** AMS unit id, or -1 for an external spool. */
   unit: number;
   slot: number;
+  /** Which extruder it feeds: 0 right/main, 1 left (H2 series). */
+  extruder: number;
   type: string | null;
   /** "#RRGGBB", or null for an empty slot. */
   colour: string | null;
@@ -41,6 +47,11 @@ export type PrinterState = {
   trays: AmsTray[];
   /** Tray feeding now, as an ams_mapping index, or null. */
   trayNow: number | null;
+  /**
+   * False when the printer requires signed commands (Developer Mode off):
+   * it can be watched but not told to print. Null until a full report.
+   */
+  commandsAllowed: boolean | null;
 };
 
 export type LinkConfig = { host: string; serial: string; accessCode: string };
@@ -69,42 +80,62 @@ function colourOf(raw: unknown) {
   return `#${raw.slice(0, 6).toUpperCase()}`;
 }
 
+function trayOf(raw: Json, index: number, unit: number, slot: number, extruder: number): AmsTray {
+  const type = typeof raw.tray_type === "string" && raw.tray_type ? raw.tray_type : null;
+  const remain = num(raw.remain);
+  return {
+    index,
+    unit,
+    slot,
+    extruder,
+    type,
+    colour: type ? colourOf(raw.tray_color) : null,
+    infoIdx: typeof raw.tray_info_idx === "string" && raw.tray_info_idx ? raw.tray_info_idx : null,
+    remain: remain !== null && remain >= 0 ? remain : null,
+    name: typeof raw.tray_sub_brands === "string" && raw.tray_sub_brands ? raw.tray_sub_brands : null,
+  };
+}
+
 function traysOf(print: Json): AmsTray[] {
   const out: AmsTray[] = [];
   const ams = isObject(print.ams) ? print.ams : null;
   const units = Array.isArray(ams?.ams) ? (ams!.ams as Json[]) : [];
   for (const unit of units) {
     const unitId = num(unit.id) ?? 0;
+    // info (hex): bits 0–3 unit type (4 = AMS HT), bits 8–11 the extruder it feeds.
+    const info = typeof unit.info === "string" ? Number.parseInt(unit.info, 16) : 0;
+    const extruder = Number.isFinite(info) ? (info >> 8) & 0xf : 0;
+    const ht = unitId >= 128 || (info & 0xf) === 4;
     for (const tray of Array.isArray(unit.tray) ? (unit.tray as Json[]) : []) {
       const slot = num(tray.id) ?? 0;
-      const type = typeof tray.tray_type === "string" && tray.tray_type ? tray.tray_type : null;
-      out.push({
-        index: unitId * 4 + slot,
-        unit: unitId,
-        slot,
-        type,
-        colour: type ? colourOf(tray.tray_color) : null,
-        infoIdx: typeof tray.tray_info_idx === "string" && tray.tray_info_idx ? tray.tray_info_idx : null,
-        remain: num(tray.remain) !== null && num(tray.remain)! >= 0 ? num(tray.remain) : null,
-        name: typeof tray.tray_sub_brands === "string" && tray.tray_sub_brands ? tray.tray_sub_brands : null,
-      });
+      out.push(trayOf(tray, ht ? unitId : unitId * 4 + slot, unitId, slot, extruder));
     }
   }
-  const vt = isObject(print.vt_tray) ? print.vt_tray : null;
-  if (vt && typeof vt.tray_type === "string" && vt.tray_type) {
-    out.push({
-      index: 254,
-      unit: -1,
-      slot: 0,
-      type: vt.tray_type,
-      colour: colourOf(vt.tray_color),
-      infoIdx: typeof vt.tray_info_idx === "string" ? vt.tray_info_idx : null,
-      remain: null,
-      name: "External spool",
-    });
+  // External spools: vir_slot on current printers (P2S: 255; H2C: 254 left, 255 right), vt_tray on older ones.
+  const virtual = Array.isArray(print.vir_slot) ? (print.vir_slot as Json[]) : isObject(print.vt_tray) ? [{ id: "254", ...(print.vt_tray as Json) }] : [];
+  for (const spool of virtual) {
+    const id = num(spool.id) ?? 254;
+    if (typeof spool.tray_type === "string" && spool.tray_type) {
+      out.push(trayOf(spool, id, -1, 0, id === 254 && Array.isArray(print.vir_slot) && print.vir_slot.length > 1 ? 1 : 0));
+    }
   }
   return out;
 }
+
+/** print.fun is a hex bit field; bit 29 set means commands must be signed (Developer Mode off). */
+function commandsAllowedOf(print: Json): boolean | null {
+  if (typeof print.fun !== "string" || !/^[0-9a-f]+$/i.test(print.fun)) return null;
+  return ((BigInt(`0x${print.fun}`) >> BigInt(29)) & BigInt(1)) === BigInt(0);
+}
+
+/** Bambu Studio numbers its requests 20000–29999; the printer echoes them in replies. */
+let sequence = 20000 + Math.floor(Math.random() * 5000);
+const nextSequence = () => {
+  sequence = sequence >= 29999 ? 20000 : sequence + 1;
+  return String(sequence);
+};
+
+export type Ack = { result: string; reason?: string; errCode?: number };
 
 export class PrinterLink {
   private client: MqttClient | null = null;
@@ -126,7 +157,10 @@ export class PrinterLink {
     bedTemp: null,
     trays: [],
     trayNow: null,
+    commandsAllowed: null,
   };
+  private acks = new Map<string, (ack: Ack) => void>();
+  private lastPushAll = 0;
 
   constructor(readonly config: LinkConfig) {}
 
@@ -176,17 +210,41 @@ export class PrinterLink {
     return () => this.listeners.delete(listener);
   }
 
-  /** Publish a command; resolves once the broker on the printer has it. */
+  /** Publish a raw message; resolves once it is written to the printer. */
   publish(message: Json): Promise<void> {
     const client = this.client;
     if (!client || !client.connected) return Promise.reject(new Error("The printer is not connected."));
     return new Promise((resolve, reject) =>
-      client.publish(this.requestTopic, JSON.stringify(message), { qos: 1 }, (error) => (error ? reject(error) : resolve())),
+      client.publish(this.requestTopic, JSON.stringify(message), { qos: 0 }, (error) => (error ? reject(error) : resolve())),
     );
   }
 
+  /**
+   * Send a "print" command and wait for the printer's reply with the same
+   * sequence_id. Resolves null if it does not answer in time.
+   */
+  async command(command: string, fields: Json = {}, timeoutMs = 10_000): Promise<Ack | null> {
+    const sequenceId = nextSequence();
+    const reply = new Promise<Ack | null>((resolve) => {
+      const timer = setTimeout(() => {
+        this.acks.delete(sequenceId);
+        resolve(null);
+      }, timeoutMs);
+      this.acks.set(sequenceId, (ack) => {
+        clearTimeout(timer);
+        this.acks.delete(sequenceId);
+        resolve(ack);
+      });
+    });
+    await this.publish({ print: { sequence_id: sequenceId, command, ...fields } });
+    return reply;
+  }
+
   pushAll() {
-    this.publish({ pushing: { sequence_id: "0", command: "pushall" } }).catch(() => {});
+    // Bambu Studio never asks more than once every 3 s; neither do we.
+    if (Date.now() - this.lastPushAll < 3000) return;
+    this.lastPushAll = Date.now();
+    this.publish({ pushing: { sequence_id: nextSequence(), command: "pushall", version: 1, push_target: 1 } }).catch(() => {});
   }
 
   private onMessage(payload: Buffer) {
@@ -197,7 +255,17 @@ export class PrinterLink {
       return;
     }
     if (!isObject(message.print)) return;
-    merge(this.report, message.print as Json);
+    const print = message.print as Json;
+    // A reply to one of our commands.
+    if (typeof print.sequence_id === "string" && typeof print.result === "string" && this.acks.has(print.sequence_id)) {
+      this.acks.get(print.sequence_id)!({
+        result: print.result,
+        reason: typeof print.reason === "string" ? print.reason : undefined,
+        errCode: num(print.err_code) ?? undefined,
+      });
+    }
+    if (typeof print.command === "string" && print.command !== "push_status") return;
+    merge(this.report, print);
     const p = this.report;
     this.set({
       connection: "online",
@@ -214,6 +282,7 @@ export class PrinterLink {
       bedTemp: num(p.bed_temper),
       trays: traysOf(p),
       trayNow: isObject(p.ams) ? num((p.ams as Json).tray_now) : null,
+      commandsAllowed: commandsAllowedOf(p) ?? this.state.commandsAllowed,
     });
   }
 
