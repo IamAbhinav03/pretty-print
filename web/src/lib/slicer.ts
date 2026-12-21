@@ -1,0 +1,75 @@
+import "server-only";
+
+/**
+ * The client for the slicing worker (slicer/), which wraps the Bambu Studio
+ * CLI. Paths are relative to the shared data volume.
+ */
+const SLICER_URL = process.env.SLICER_URL ?? "http://localhost:4400";
+
+export type SlicerHealth = { ok: boolean; version: string | null; queued: number };
+
+export type Estimate = {
+  presets: { machine: string; process: string; filament: string };
+  grams: number | null;
+  seconds: number | null;
+  objects: Array<{ name: string; size: { x: number; y: number; z: number } | null }>;
+  supportUsed: boolean;
+  sliceMs: number;
+};
+
+export type PresetSummary = {
+  name: string;
+  origin: "system" | "user";
+  type: "machine" | "process" | "filament";
+  printerModel?: string;
+  nozzle?: string;
+  compatiblePrinters: string[];
+  filamentType?: string;
+  filamentColour?: string;
+  layerHeight?: string;
+};
+
+export class SlicerError extends Error {
+  constructor(
+    message: string,
+    public detail?: string,
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init?: RequestInit, timeoutMs = 15 * 60_000): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${SLICER_URL}${path}`, {
+      ...init,
+      signal: AbortSignal.timeout(timeoutMs),
+      cache: "no-store",
+    });
+  } catch (error) {
+    throw new SlicerError("The slicer is not reachable.", (error as Error).message);
+  }
+  const body = (await res.json().catch(() => ({}))) as T & { error?: string; detail?: string };
+  if (!res.ok) throw new SlicerError(body.error ?? `Slicer answered ${res.status}`, body.detail);
+  return body;
+}
+
+export function slicerHealth() {
+  return call<SlicerHealth>("/health", undefined, 60_000);
+}
+
+export function listPresets() {
+  return call<{ machines: PresetSummary[]; processes: PresetSummary[]; filaments: PresetSummary[] }>(
+    "/presets",
+    undefined,
+    60_000,
+  );
+}
+
+export function estimate(file: string, presets?: Partial<Estimate["presets"]>) {
+  return call<Estimate>("/estimate", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ file, ...presets }),
+  });
+}
