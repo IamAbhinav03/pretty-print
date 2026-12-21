@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import { runCli, cliVersion } from "./cli.js";
 import { listPresets, materializePreset, reloadPresets } from "./presets.js";
 import { readSliceInfo } from "./threemf.js";
-import { readMesh, toBinaryStl, writePlate3mf } from "./mesh.js";
+import { readCanonicalMesh, toBinaryStl, writePlate3mf } from "./mesh.js";
 
 const PORT = Number(process.env.PORT ?? 4000);
 const DATA_DIR = path.resolve(process.env.DATA_DIR ?? "/data");
@@ -143,9 +143,10 @@ function canonicalStl(file) {
   const input = dataPath(file);
   if (!fs.existsSync(input)) throw Object.assign(new Error("Model file not found"), { status: 404 });
   const cacheDir = path.join(DATA_DIR, "cache", "mesh");
-  const cached = path.join(cacheDir, `${crypto.createHash("sha1").update(file).digest("hex").slice(0, 20)}.stl`);
+  // Bump the suffix whenever readCanonicalMesh changes, or old paint indices go stale.
+  const cached = path.join(cacheDir, `${crypto.createHash("sha1").update(`${file}:canonical-v2`).digest("hex").slice(0, 20)}.stl`);
   if (fs.existsSync(cached) && fs.statSync(cached).mtimeMs >= fs.statSync(input).mtimeMs) return fs.readFileSync(cached);
-  const stl = toBinaryStl(readMesh(input));
+  const stl = toBinaryStl(readCanonicalMesh(input));
   fs.mkdirSync(cacheDir, { recursive: true });
   fs.writeFileSync(cached, stl);
   return stl;
@@ -180,7 +181,7 @@ async function slicePlate(body) {
     const plateObjects = objects.flatMap((o, i) => {
       const input = dataPath(o.file);
       if (!fs.existsSync(input)) throw Object.assign(new Error(`Model ${i + 1} not found`), { status: 404 });
-      const mesh = readMesh(input);
+      const mesh = readCanonicalMesh(input);
       return Array.from({ length: copies[i] }, (_, k) => ({
         mesh,
         name: copies[i] > 1 ? `${o.name ?? `object ${i + 1}`} (${k + 1})` : o.name,

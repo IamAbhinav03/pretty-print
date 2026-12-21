@@ -311,3 +311,65 @@ export function writePlate3mf(objects) {
     { level: 6 },
   );
 }
+
+// ---------------------------------------------------------------------------
+// Refinement for painting
+// ---------------------------------------------------------------------------
+
+/** Painting is per triangle, so big flat faces need more of them. */
+const PAINT_EDGE_MM = 3;
+const PAINT_TRIANGLE_BUDGET = 150_000;
+
+/** One even 1→4 split: every edge's midpoint is shared, so the mesh stays watertight. */
+function subdivide({ vertices, triangles }) {
+  const v = Array.from(vertices);
+  const mids = new Map();
+  const mid = (a, b) => {
+    const k = a < b ? `${a}_${b}` : `${b}_${a}`;
+    let i = mids.get(k);
+    if (i === undefined) {
+      i = v.length / 3;
+      v.push((v[a * 3] + v[b * 3]) / 2, (v[a * 3 + 1] + v[b * 3 + 1]) / 2, (v[a * 3 + 2] + v[b * 3 + 2]) / 2);
+      mids.set(k, i);
+    }
+    return i;
+  };
+  const t = [];
+  for (let i = 0; i < triangles.length; i += 3) {
+    const [a, b, c] = [triangles[i], triangles[i + 1], triangles[i + 2]];
+    const ab = mid(a, b);
+    const bc = mid(b, c);
+    const ca = mid(c, a);
+    t.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+  }
+  return { vertices: Float64Array.from(v), triangles: Uint32Array.from(t) };
+}
+
+/** The 90th-percentile longest edge: a few slivers should not force a split. */
+function longEdge({ vertices, triangles }) {
+  const lengths = [];
+  for (let i = 0; i < triangles.length; i += 3) {
+    let longest = 0;
+    for (let k = 0; k < 3; k++) {
+      const a = triangles[i + k] * 3;
+      const b = triangles[i + ((k + 1) % 3)] * 3;
+      longest = Math.max(longest, Math.hypot(vertices[a] - vertices[b], vertices[a + 1] - vertices[b + 1], vertices[a + 2] - vertices[b + 2]));
+    }
+    lengths.push(longest);
+  }
+  lengths.sort((x, y) => x - y);
+  return lengths[Math.floor(lengths.length * 0.9)] ?? 0;
+}
+
+/**
+ * The canonical mesh: the file's triangles, evenly subdivided until most
+ * edges are under 3 mm or another split would pass 150k triangles. Same
+ * input, same output, so the viewer's paint indices match the slice.
+ */
+export function readCanonicalMesh(file) {
+  let mesh = readMesh(file);
+  while (mesh.triangles.length / 3 * 4 <= PAINT_TRIANGLE_BUDGET && longEdge(mesh) > PAINT_EDGE_MM) {
+    mesh = subdivide(mesh);
+  }
+  return mesh;
+}
