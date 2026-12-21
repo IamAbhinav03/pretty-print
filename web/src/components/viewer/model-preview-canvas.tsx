@@ -1,42 +1,21 @@
 "use client";
 
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { Vector3 } from "three";
 import { Button, ProgressBar, Spinner } from "@/components/ui";
 import { SCENE_UP } from "@/lib/geometry/coords";
 import { IDENTITY_QUAT, placeModel } from "@/lib/geometry/placement";
 import { DEFAULT_PRINTER, PRINTER_BEDS, type PrinterBed } from "@/lib/geometry/printers";
 import type { LoadedModel, Vec3 } from "@/lib/geometry/types";
 import { formatSize } from "./format";
-import { BuildPlate, Lights, ModelMesh } from "./scene";
+import { BuildPlate, FOV, Framing, Lights, ModelMesh } from "./scene";
 import { prefersReducedMotion, readTokens, type ViewerTokens } from "./tokens";
 import { useModel } from "./use-model";
 import type { ModelPreviewProps } from "./model-preview";
 
-const FOV = 35;
-
-/** Point the camera at the model from the front right, a little above, close enough to fill the view. */
-function Framing({ target, radius }: { target: Vec3; radius: number }) {
-  const get = useThree((state) => state.get);
-  useEffect(() => {
-    const { camera, size } = get();
-    const aspect = size.width / Math.max(1, size.height);
-    const halfFov = (FOV * Math.PI) / 360;
-    // Fit the sphere in the narrower of the two directions.
-    const fit = aspect < 1 ? Math.atan(Math.tan(halfFov) * aspect) : halfFov;
-    const distance = (radius / Math.sin(fit)) * 1.12;
-    const direction = new Vector3(0.62, -1, 0.72).normalize();
-    camera.position.set(target[0], target[1], target[2]).addScaledVector(direction, distance);
-    camera.near = Math.max(0.1, distance / 200);
-    camera.far = distance * 40 + 2000;
-    camera.lookAt(target[0], target[1], target[2]);
-    camera.updateProjectionMatrix();
-    // Only for a new model, not on resize: resizing keeps the user's view.
-  }, [get, target, radius]);
-  return null;
-}
+/** From the front right, a little above. */
+const PREVIEW_VIEW: Vec3 = [0.62, -1, 0.72];
 
 function Scene({ model, colour, bed, tokens }: { model: LoadedModel; colour: string; bed: PrinterBed; tokens: ViewerTokens }) {
   const [spinning, setSpinning] = useState(() => !prefersReducedMotion());
@@ -60,7 +39,7 @@ function Scene({ model, colour, bed, tokens }: { model: LoadedModel; colour: str
           position={placed.meshOffset}
         />
       </group>
-      <Framing target={target} radius={radius} />
+      <Framing target={target} radius={radius} direction={PREVIEW_VIEW} />
       <OrbitControls
         makeDefault
         target={target}

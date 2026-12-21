@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ComponentProps } from "react";
 import { useThree } from "@react-three/fiber";
 import {
+  Vector3,
   BoxGeometry,
   CanvasTexture,
   Color,
@@ -11,13 +12,42 @@ import {
   type BufferGeometry,
 } from "three";
 import type { PlateRect, PrinterBed } from "@/lib/geometry/printers";
-import type { Bounds } from "@/lib/geometry/types";
+import type { Bounds, Vec3 } from "@/lib/geometry/types";
 import type { ViewerTokens } from "./tokens";
 
 /*
  * Pieces both viewers share. Everything here is in slicer space (Z up, mm);
  * the canvases set the camera's up to +Z (see lib/geometry/coords.ts).
  */
+
+/** Vertical field of view of both viewers, degrees. */
+export const FOV = 35;
+
+/**
+ * Point the camera at `target` from `direction`, close enough that a sphere of
+ * `radius` fills the view. Runs when the target or radius changes, not on
+ * resize, so a resize keeps the user's view.
+ */
+export function Framing({ target, radius, direction }: { target: Vec3; radius: number; direction: Vec3 }) {
+  const get = useThree((state) => state.get);
+  const [tx, ty, tz] = target;
+  const [dx, dy, dz] = direction;
+  useEffect(() => {
+    const { camera, size, invalidate } = get();
+    const aspect = size.width / Math.max(1, size.height);
+    const halfFov = (FOV * Math.PI) / 360;
+    // Fit the sphere in the narrower of the two directions.
+    const fit = aspect < 1 ? Math.atan(Math.tan(halfFov) * aspect) : halfFov;
+    const distance = (radius / Math.sin(fit)) * 1.25;
+    camera.position.set(tx, ty, tz).addScaledVector(new Vector3(dx, dy, dz).normalize(), distance);
+    camera.near = Math.max(0.1, distance / 200);
+    camera.far = distance * 40 + 2000;
+    camera.lookAt(tx, ty, tz);
+    camera.updateProjectionMatrix();
+    invalidate();
+  }, [get, tx, ty, tz, dx, dy, dz, radius]);
+  return null;
+}
 
 /** Hemisphere fill, a warm key from the front left, a cool rim from behind. Tuned for NoToneMapping (`flat`). */
 export function Lights() {
@@ -118,14 +148,14 @@ function drawPlate(canvas: HTMLCanvasElement, bed: PrinterBed, tokens: ViewerTok
   ctx.strokeRect(ax, ay, aw, ad);
 
   // Name, front left; size, front right. Mono, uppercase, like the labels.
-  const text = 4.2 * s;
+  const text = 6 * s;
   ctx.font = `700 ${text}px ${tokens.fontMono}`;
   ctx.fillStyle = tokens.ink3;
   ctx.textBaseline = "alphabetic";
-  const [nx, ny] = toPx(4, 4);
+  const [nx, ny] = toPx(5, 5);
   ctx.textAlign = "left";
   ctx.fillText(bed.name.toUpperCase(), nx, ny);
-  const [sx] = toPx(bed.width - 4, 4);
+  const [sx] = toPx(bed.width - 5, 5);
   ctx.textAlign = "right";
   ctx.fillText(`${bed.width} × ${bed.depth} MM`, sx, ny);
 }

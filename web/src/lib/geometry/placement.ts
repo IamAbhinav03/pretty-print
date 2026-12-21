@@ -1,4 +1,4 @@
-import { Euler, MathUtils, Quaternion, Vector3, type BufferGeometry } from "three";
+import { Euler, MathUtils, Matrix4, Quaternion, Vector3, type BufferGeometry } from "three";
 import { boundsFrom } from "./finish";
 import type { Bounds, LoadedModel, Placement, Quat, Vec2, Vec3 } from "./types";
 
@@ -68,6 +68,25 @@ export function rotatedBounds(model: Pick<LoadedModel, "geometry" | "bounds">, r
   return boundsFrom([minX, minY, minZ], [maxX, maxY, maxZ]);
 }
 
+const boundsCache = new WeakMap<BufferGeometry, Map<string, Bounds>>();
+
+/** rotatedBounds, remembered per geometry and rotation (the last 32 rotations of each geometry). */
+export function rotatedBoundsCached(model: Pick<LoadedModel, "geometry" | "bounds">, rotation: Quat): Bounds {
+  let byRotation = boundsCache.get(model.geometry);
+  if (!byRotation) {
+    byRotation = new Map();
+    boundsCache.set(model.geometry, byRotation);
+  }
+  const key = rotation.map((n) => n.toFixed(9)).join(",");
+  let box = byRotation.get(key);
+  if (!box) {
+    box = rotatedBounds(model, rotation);
+    byRotation.set(key, box);
+    if (byRotation.size > 32) byRotation.delete(byRotation.keys().next().value as string);
+  }
+  return box;
+}
+
 /** The z shift that puts the lowest point of a rotated model on the plate. */
 export function dropToBed(rotated: Bounds): number {
   return -rotated.min[2];
@@ -88,7 +107,7 @@ export type PlacedTransform = {
 
 /** Everything the viewer needs to draw a model at a placement. Pass `rotated` if you already have it. */
 export function placeModel(model: Pick<LoadedModel, "geometry" | "bounds">, placement: Placement, rotated?: Bounds): PlacedTransform {
-  const box = rotated ?? rotatedBounds(model, placement.rotation);
+  const box = rotated ?? rotatedBoundsCached(model, placement.rotation);
   const [x, y] = placement.position;
   const lift = dropToBed(box);
   const translation: Vec3 = [x - box.center[0], y - box.center[1], lift];
@@ -103,6 +122,28 @@ export function placeModel(model: Pick<LoadedModel, "geometry" | "bounds">, plac
     ),
     rotated: box,
   };
+}
+
+/**
+ * The placement as one 4×4 matrix, column-major (three's Matrix4.elements):
+ * it maps raw mesh coordinates (as in the file) to plate coordinates (mm, Z
+ * up, origin at the plate's front-left corner). That is T · R · translate(−c).
+ * This is what goes to the slicer.
+ */
+export function placementMatrix(model: Pick<LoadedModel, "geometry" | "bounds">, placement: Placement, rotated?: Bounds): number[] {
+  const placed = placeModel(model, placement, rotated);
+  return matrixOf(placed);
+}
+
+/** The matrix of an already placed transform (see placementMatrix). */
+export function matrixOf(placed: PlacedTransform): number[] {
+  const m = new Matrix4().compose(
+    new Vector3(...placed.translation),
+    toQuaternion(placed.rotation),
+    new Vector3(1, 1, 1),
+  );
+  m.multiply(new Matrix4().makeTranslation(...placed.meshOffset));
+  return [...m.elements];
 }
 
 /** The plate position of a pivot that was dragged to `translation` (inverse of placeModel). */
