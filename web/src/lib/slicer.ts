@@ -73,3 +73,27 @@ export function estimate(file: string, presets?: Partial<Estimate["presets"]>) {
     body: JSON.stringify({ file, ...presets }),
   });
 }
+
+/**
+ * A model's canonical mesh as binary STL. Support paint is indexed by the
+ * triangle order of this file, so the plate viewer paints on exactly this.
+ */
+export async function canonicalMesh(file: string): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(`${SLICER_URL}/mesh`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ file }),
+      signal: AbortSignal.timeout(5 * 60_000),
+      cache: "no-store",
+    });
+  } catch (error) {
+    throw new SlicerError("The slicer is not reachable.", (error as Error).message);
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string; detail?: string };
+    throw new SlicerError(body.error ?? `Slicer answered ${res.status}`, body.detail);
+  }
+  return res;
+}
