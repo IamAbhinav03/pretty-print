@@ -1,0 +1,24 @@
+{
+    "enable_wrapping_detection": "1",
+    "from": "User",
+    "inherits": "0.12mm Balanced Quality @BBL H2C 0.2 nozzle",
+    "name": "0.12mm Voron Quality @BBL H2C 0.2 nozzle",
+    "print_extruder_id": [
+        "1",
+        "1",
+        "2",
+        "2"
+    ],
+    "print_extruder_variant": [
+        "Direct Drive Standard",
+        "Direct Drive High Flow",
+        "Direct Drive Standard",
+        "Direct Drive High Flow"
+    ],
+    "print_settings_id": "0.12mm Voron Quality @BBL H2C 0.2 nozzle",
+    "skeleton_infill_density": "40%",
+    "skin_infill_density": "40%",
+    "sparse_infill_density": "40%",
+    "sparse_infill_pattern": "gyroid",
+    "version": "2.6.0.2"
+}
