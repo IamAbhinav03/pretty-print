@@ -5,6 +5,7 @@ export { Chip, CHIP_TONE, type ChipTone } from "./chip";
 export { EmptyState } from "./empty-state";
 export { Field, FieldError, Hint, Input, Label, Select, Textarea } from "./field";
 export { Kicker } from "./kicker";
+export { LinkTabs, type LinkTab } from "./link-tabs";
 export { Modal } from "./modal";
 export { Panel, type PanelTone } from "./panel";
 export { ProgressBar } from "./progress-bar";
