@@ -15,6 +15,7 @@ import { getPlate, plateRef } from "@/lib/plates";
 import { describeSettings } from "@/lib/print-settings";
 
 import { PlateActions } from "./plate-actions";
+import { SendPanel } from "./send-panel";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ new?: string }> };
 
@@ -64,7 +65,16 @@ async function PlateDetail({ params, searchParams }: Props) {
         </Panel>
       )}
 
-      {plate.status === "failed" && (
+      {plate.status === "failed" && plate.printError && (
+        <Panel tone="cherry" title="The print did not finish" className="mb-[24px]" actions={<PlateActions id={plate.id} status={plate.status} printed />}>
+          <p className="m-0 text-[16.5px] leading-[1.5] text-ink">{plate.printError}</p>
+          <p className="m-0 mt-[8px] text-[14.5px] text-ink-2">
+            Put its prints back in the queue to plate them again, or leave them marked as failed.
+          </p>
+        </Panel>
+      )}
+
+      {plate.status === "failed" && !plate.printError && (
         <Panel tone="cherry" title="The slicer said no" className="mb-[24px]" actions={<PlateActions id={plate.id} status={plate.status} />}>
           <p className="m-0 text-[16.5px] leading-[1.5] text-ink">{plate.error ?? "Slicing failed."}</p>
           <p className="m-0 mt-[8px] text-[14.5px] text-ink-2">
@@ -87,8 +97,23 @@ async function PlateDetail({ params, searchParams }: Props) {
         <div className="mb-[24px] grid grid-cols-2 gap-[14px] md:grid-cols-4">
           <Stat label="Filament" value={formatGrams(plate.grams)} tone="sun" />
           <Stat label="Print time" value={formatDuration(plate.seconds)} tone="aqua" />
-          <Stat label="Pieces" value={pieces} tone="porcelain" />
+          <Stat label={plate.status === "printed" ? "Printed" : "Pieces"} value={pieces} tone={plate.status === "printed" ? "mint" : "porcelain"} />
           <Stat label={plate.supportUsed ? "Supports used" : "No supports"} value={plate.supportUsed ? "Yes" : "No"} tone="mint" />
+        </div>
+      )}
+
+      {["ready", "sending", "printing"].includes(plate.status) && (
+        <div className="mb-[24px]">
+          <SendPanel
+            plateId={plate.id}
+            status={plate.status}
+            taskName={plate.taskName}
+            printerId={plate.printer.id}
+            printerName={plate.printer.name}
+            configured={Boolean(plate.printer.host && plate.printer.serial && plate.printer.accessCode)}
+            material={plate.material}
+            colourHex={plate.colourHex}
+          />
         </div>
       )}
 
@@ -161,8 +186,7 @@ async function PlateDetail({ params, searchParams }: Props) {
                 {formatBytes(plate.outputBytes)} · G-code inside
               </span>
               <p className="m-0 w-full text-[14px] leading-[1.45] text-ink-2">
-                Sending straight to the {plate.printer.name} arrives with the LAN set-up. Until then, open this file in Bambu
-                Studio or copy it to the printer.
+                Open it in Bambu Studio to check it, or print it from there if the {plate.printer.name} is not connected here.
               </p>
             </div>
           )}

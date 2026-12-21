@@ -171,3 +171,20 @@ export async function cancelPlate(id: number): Promise<PlateActionResult> {
   revalidatePath("/prints");
   return { ok: true };
 }
+
+/** After a failed print: the plate stays as a record, its prints go back to the queue. */
+export async function requeuePlate(id: number): Promise<PlateActionResult> {
+  if ((await getRole()) !== "admin") return { ok: false, error: "Only an admin can requeue prints." };
+  const plate = await getPlate(id);
+  if (!plate || plate.status !== "failed" || !plate.printError) return { ok: false, error: "Only a failed print can be requeued." };
+  const rows = await db
+    .update(jobs)
+    .set({ status: "in_review" })
+    .where(and(inArray(jobs.id, plate.items.map((i) => i.jobId)), eq(jobs.status, "failed")))
+    .returning({ id: jobs.id });
+  if (rows.length === 0) return { ok: false, error: "Its prints were already moved on." };
+  revalidatePath(`/plates/${id}`);
+  revalidatePath("/queue");
+  revalidatePath("/prints");
+  return { ok: true };
+}

@@ -3,12 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 
-import { cancelPlate, retryPlate } from "@/app/actions/plates";
+import { cancelPlate, requeuePlate, retryPlate } from "@/app/actions/plates";
 import { Button, useToast } from "@/components/ui";
 import type { PlateStatus } from "@/lib/db/schema";
 
 /** Slice again (failed plates) or cancel (failed or not yet sent). */
-export function PlateActions({ id, status }: { id: number; status: PlateStatus }) {
+export function PlateActions({ id, status, printed = false }: { id: number; status: PlateStatus; printed?: boolean }) {
   const { toast } = useToast();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -22,6 +22,14 @@ export function PlateActions({ id, status }: { id: number; status: PlateStatus }
         router.refresh();
       }
     });
+
+  if (printed) {
+    return (
+      <Button variant="ghost" size="sm" disabled={pending} onClick={() => run(() => requeuePlate(id), "Its prints are back in the queue.")}>
+        Put prints back in the queue
+      </Button>
+    );
+  }
 
   return (
     <span className="flex flex-wrap gap-[8px]">

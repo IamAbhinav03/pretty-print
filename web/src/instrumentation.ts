@@ -13,5 +13,7 @@ export async function register() {
   await migrateAndSeed();
   // Connect to every printer with LAN details, so their state is live from the start.
   const { syncPrinterLinks } = await import("./lib/bambu/monitor");
+  const { startTracker } = await import("./lib/bambu/tracker");
+  startTracker();
   await syncPrinterLinks().catch((error) => console.error("[printers] could not start links:", error));
 }

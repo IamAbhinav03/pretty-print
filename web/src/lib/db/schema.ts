@@ -124,12 +124,20 @@ export const plates = pgTable("plates", {
   error: text("error"),
   errorDetail: text("error_detail"),
 
+  // Sending and printing. The task name is what the printer reports back as
+  // subtask_name, which is how its reports are matched to this plate.
+  taskName: text("task_name"),
+  amsTray: integer("ams_tray"),
+  printError: text("print_error"),
+
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .defaultNow()
     .$onUpdate(() => new Date()),
   slicedAt: timestamp("sliced_at", { withTimezone: true }),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
 });
 
 /** A job on a plate: how many copies, its orientation and its support paint. */
