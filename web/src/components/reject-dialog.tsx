@@ -7,11 +7,11 @@ import { Button, Field, Modal, Textarea, useToast } from "@/components/ui";
 
 /** Reasons that come up again and again; a click adds the line, the admin edits from there. */
 const COMMON = [
-  "Walls are thinner than the nozzle can print — thicken them to at least 1.2 mm.",
-  "Too big for our printers. Split it into parts that fit on the bed.",
-  "The mesh has holes or flipped faces. Re-export it as a closed solid.",
-  "It would need supports everywhere. Re-orient or split it so flat faces sit on the bed.",
-  "Tiny details below 0.4 mm will not print. Scale it up or simplify them.",
+  { label: "Walls too thin", text: "Walls are thinner than the nozzle can print — thicken them to at least 1.2 mm." },
+  { label: "Too big", text: "Too big for our printers. Split it into parts that fit on the bed." },
+  { label: "Broken mesh", text: "The mesh has holes or flipped faces. Re-export it as a closed solid." },
+  { label: "Support everywhere", text: "It would need supports everywhere. Re-orient or split it so flat faces sit on the bed." },
+  { label: "Details too fine", text: "Details finer than 0.4 mm will not print. Scale it up or simplify them." },
 ];
 
 /**
@@ -65,14 +65,15 @@ export function RejectDialog({
           these remarks, so say what to change.
         </p>
         <div className="flex flex-wrap gap-[6px]" aria-label="Common reasons">
-          {COMMON.map((line) => (
+          {COMMON.map(({ label, text }) => (
             <button
-              key={line}
+              key={label}
               type="button"
-              onClick={() => add(line)}
+              title={text}
+              onClick={() => add(text)}
               className="rounded-chip border-2 border-ink bg-cream-2 px-[10px] py-[3px] text-left text-[13px] leading-snug text-ink hover:bg-sun"
             >
-              + {line.split(/[.—]/)[0]}
+              + {label}
             </button>
           ))}
         </div>

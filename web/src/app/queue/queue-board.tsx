@@ -165,6 +165,7 @@ export function QueueBoard({ rows }: { rows: QueueRow[] }) {
             </Button>
             <Link
               href={inspectHref}
+              prefetch={false}
               aria-disabled={picked.length === 0}
               tabIndex={picked.length ? undefined : -1}
               className={buttonClass({ variant: "secondary", size: "md" })}
