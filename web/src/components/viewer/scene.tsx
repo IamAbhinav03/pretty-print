@@ -268,7 +268,7 @@ export function ModelMesh({
         roughness={0.6}
         metalness={0.05}
         emissive={emissive}
-        emissiveIntensity={look === "plain" ? 0 : 0.22}
+        emissiveIntensity={look === "warning" ? 0.22 : look === "selected" ? 0.06 : 0}
         polygonOffset
         polygonOffsetFactor={1}
         polygonOffsetUnits={1}
