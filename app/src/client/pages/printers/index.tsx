@@ -19,7 +19,16 @@ export default function Printers() {
 
   const list = printers.data;
   return (
-    <Page title="Printers" scene="printers" lead={list ? summaryOf(list, busy) : "\u00a0"}>
+    <Page
+      title="Printers"
+      scene="printers"
+      lead={list ? summaryOf(list, busy) : "\u00a0"}
+      actions={
+        <ButtonLink to="/printers/settings" icon="gear">
+          Settings
+        </ButtonLink>
+      }
+    >
       {printers.error && !list ? (
         <Card className="p-6">
           <EmptyState
@@ -54,7 +63,7 @@ export default function Printers() {
             art="no-results"
             title="No printers yet"
             action={
-              <ButtonLink to="/settings" kind="main" icon="plus">
+              <ButtonLink to="/printers/settings" kind="main" icon="plus">
                 Add printers
               </ButtonLink>
             }

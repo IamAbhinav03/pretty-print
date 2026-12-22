@@ -1,4 +1,7 @@
 import { usePrinters } from "@client/lib/api";
+import { Link } from "react-router";
+
+import { PixelIcon } from "@client/ui/pixel/icons";
 import { Page } from "@client/ui/shell";
 
 import { AddPrinter } from "./add-printer";
@@ -8,8 +11,16 @@ import { YourPrinters } from "./your-printers";
 export default function Settings() {
   const printers = usePrinters();
   return (
-    <Page title="Settings" wide>
-      <h2 className="m-0 mb-5 font-hand text-[1.6rem]">Printers</h2>
+    <Page
+      title="Printer settings"
+      wide
+      kicker={
+        <Link to="/printers" className="inline-flex items-center gap-1.5 text-quiet no-underline hover:text-text">
+          <PixelIcon name="back" size={12} />
+          Printers
+        </Link>
+      }
+    >
       <YourPrinters printers={printers.data} loading={printers.isPending} error={printers.error} onRetry={() => void printers.refetch()} />
       <AddPrinter printers={printers.data ?? []} />
     </Page>

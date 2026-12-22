@@ -132,7 +132,7 @@ export const router = createBrowserRouter([
               { path: "/plates/:code/edit", element: <PlateBuilder /> },
               { path: "/printers", element: <Printers /> },
               { path: "/printers/:code", element: <PrinterPage /> },
-              { path: "/settings", element: <Settings /> },
+              { path: "/printers/settings", element: <Settings /> },
             ],
           },
           { path: "*", element: <Lost /> },
