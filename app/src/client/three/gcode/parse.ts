@@ -5,7 +5,7 @@
  * Reads what Bambu Studio writes (and PrusaSlicer / Orca, near enough):
  *   G0 G1           straight moves
  *   G2 G3           arcs (and helices), cut into short straight pieces
- *   G90 G91         absolute / relative X Y Z (and E, unless M82/M83 say)
+ *   G90 G91         absolute / relative X Y Z (and E, until M82/M83 have said)
  *   M82 M83         absolute / relative E
  *   G92             set a position without moving
  *   T<n>            which filament
@@ -162,6 +162,9 @@ export function createParser(): Parser {
   let e = 0;
   let absXYZ = true;
   let absE = true;
+  // Once the file says M82 or M83, E belongs to those: G90 / G91 (a tool change
+  // or a z-hop wrapped in G91 … G90) must not flip it back (Klipper, Bambu).
+  let eModeSet = false;
   let tool = 0;
   let feature = OTHER_FEATURE;
   let width = 0.45;
@@ -404,8 +407,8 @@ export function createParser(): Parser {
       const word = parseFloat(text.slice(1, nextSpace(text, 1)));
       if (word === 0 || word === 1) move(text);
       else if (word === 2 || word === 3) arc(text, word === 2);
-      else if (word === 90) (absXYZ = true), (absE = true);
-      else if (word === 91) (absXYZ = false), (absE = false);
+      else if (word === 90) (absXYZ = true), eModeSet || (absE = true);
+      else if (word === 91) (absXYZ = false), eModeSet || (absE = false);
       else if (word === 92) {
         const px = param(text, X);
         const py = param(text, Y);
@@ -418,8 +421,8 @@ export function createParser(): Parser {
       }
     } else if (head === 77 /* M */ || head === 109) {
       const word = parseFloat(text.slice(1, nextSpace(text, 1)));
-      if (word === 82) absE = true;
-      else if (word === 83) absE = false;
+      if (word === 82) (absE = true), (eModeSet = true);
+      else if (word === 83) (absE = false), (eModeSet = true);
     } else if (head === 84 /* T */ || head === 116) {
       const n = parseInt(text.slice(1), 10);
       // T255 / T1000 and the like are the printer's own codes, not filaments.

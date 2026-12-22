@@ -143,9 +143,20 @@ describe("G-code parsing: extrusion and position modes", () => {
     close(point(t.extrusions.end, 2), [0, 0, 0.2]);
   });
 
-  it("G91 makes E relative too, unless M82 says otherwise", () => {
-    const t = parseGcode(`G90\nM82\n${layer("G1 X0 Y0 Z.2 E5\nG91\nG1 X10 E1\nG1 X10 E1\n")}`);
+  it("G91 makes E relative too, until the file has said M82 or M83", () => {
+    const t = parseGcode(`G90\n${layer("G1 X0 Y0 Z.2 E5\nG91\nG1 X10 E1\nG1 X10 E1\n")}`);
     // After G91, E1 then E1 again both extrude.
+    expect(t.extrusions.count).toBe(2);
+  });
+
+  it("keeps relative E across a G91 … G90 pair once M83 is set (Klipper tool change, U1)", () => {
+    // From a Snapmaker U1 two-colour slice: "G91 / G1 Z1.5 / G90" wraps the tool change.
+    const t = parseGcode(`M83\n${layer("G1 X0 Y0 Z.2\nG91\nG1 Z1.5 F600\nG90\nG1 X10 Y0 E.07973\nG1 X20 Y0 E.07973\nG1 X30 Y0 E.07973\n")}`);
+    expect(t.extrusions.count).toBe(3);
+  });
+
+  it("keeps absolute E across G91 … G90 once M82 is set", () => {
+    const t = parseGcode(`M82\n${layer("G1 X0 Y0 Z.2 E5\nG91\nG1 Z1\nG90\nG1 X10 E6\nG1 X20 E7\n")}`);
     expect(t.extrusions.count).toBe(2);
   });
 
