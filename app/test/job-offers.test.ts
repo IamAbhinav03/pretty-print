@@ -31,6 +31,7 @@ function part(jobCode: string, n: number, c: Copies = {}, o: Partial<PartView> =
     grams: 10,
     weighing: false,
     quantity: copies.length,
+    printedByHand: 0,
     material: "PLA",
     colourName: "Black",
     colourHex: "#000000",

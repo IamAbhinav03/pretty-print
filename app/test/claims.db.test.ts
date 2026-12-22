@@ -133,4 +133,15 @@ describe.skipIf(!url)("claiming copies (database)", () => {
     await db.update(schema.plates).set({ status: "failed" }).where(eq(schema.plates.id, made.plates[0]!));
     await expect(plan(1)).resolves.toBeTypeOf("string");
   });
+
+  it("treats copies printed by hand as taken", async () => {
+    const { db, schema } = m;
+    const { eq } = await import("drizzle-orm");
+    // Two copies, one plate has failed (so both are free): one printed by hand leaves one.
+    await db.update(schema.plates).set({ status: "failed" }).where(eq(schema.plates.status, "ready"));
+    await db.update(schema.jobParts).set({ printedByHand: 1 }).where(eq(schema.jobParts.id, partId));
+    await expect(plan(2)).rejects.toSatisfy(conflict);
+    await expect(plan(1)).resolves.toBeTypeOf("string");
+    await db.update(schema.jobParts).set({ printedByHand: 0 }).where(eq(schema.jobParts.id, partId));
+  });
 });

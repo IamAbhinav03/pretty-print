@@ -36,9 +36,9 @@ export type Counts = { printed: number; printing: number; planned: number; waiti
 
 export const NO_COUNTS: Counts = { printed: 0, printing: 0, planned: 0, waiting: 0, total: 0 };
 
-/** One part: its quantity and the statuses of the plates its objects are on (one entry per object). */
-export function partCounts(quantity: number, objectPlateStatuses: readonly PlateStatus[]): Counts {
-  const counts = { printed: 0, printing: 0, planned: 0, waiting: 0, total: quantity };
+/** One part: its quantity, the statuses of the plates its objects are on (one entry per object), and copies printed by hand (they count as printed). */
+export function partCounts(quantity: number, objectPlateStatuses: readonly PlateStatus[], printedByHand = 0): Counts {
+  const counts = { printed: Math.max(0, printedByHand), printing: 0, planned: 0, waiting: 0, total: quantity };
   for (const status of objectPlateStatuses) {
     const as = PLATE_COUNTS_AS[status];
     if (as) counts[as] += 1;

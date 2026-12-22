@@ -217,7 +217,7 @@ export async function claimCopies(tx: Tx, wants: ReadonlyMap<string, number | Wa
   const ids = [...wants.keys()].sort();
   if (ids.length === 0) return;
   const rows = await tx
-    .select({ id: jobParts.id, n: jobParts.n, quantity: jobParts.quantity, rejectedAt: jobParts.rejectedAt, jobCode: jobs.code, state: jobs.state })
+    .select({ id: jobParts.id, n: jobParts.n, quantity: jobParts.quantity, printedByHand: jobParts.printedByHand, rejectedAt: jobParts.rejectedAt, jobCode: jobs.code, state: jobs.state })
     .from(jobParts)
     .innerJoin(jobs, eq(jobs.id, jobParts.jobId))
     .where(inArray(jobParts.id, ids))
@@ -240,7 +240,7 @@ export async function claimCopies(tx: Tx, wants: ReadonlyMap<string, number | Wa
   const heldOf = new Map(held.map((h) => [h.partId, h.n]));
   for (const row of rows) {
     const why = refusal(
-      { code: partCode(row.jobCode, row.n), jobCode: row.jobCode, state: row.state, rejected: Boolean(row.rejectedAt), free: row.quantity - (heldOf.get(row.id) ?? 0) },
+      { code: partCode(row.jobCode, row.n), jobCode: row.jobCode, state: row.state, rejected: Boolean(row.rejectedAt), free: row.quantity - row.printedByHand - (heldOf.get(row.id) ?? 0) },
       wants.get(row.id)!,
     );
     if (why) throw new HttpError(409, why);

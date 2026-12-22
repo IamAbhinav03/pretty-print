@@ -268,6 +268,12 @@ export const useRejectPart = () =>
 export const useRestorePart = () =>
   useJobChange(({ code, n }: { code: string; n: number }) => request<JobView>(`/jobs/${encodeURIComponent(code)}/parts/${n}/rejection`, { method: "DELETE" }));
 
+/** Admins: set how many copies of a part were printed outside the portal (sets the number, does not add). */
+export const usePrintedByHand = () =>
+  useJobChange(({ jobCode, n, count }: { jobCode: string; n: number; count: number }) =>
+    request<JobView>(`/jobs/${encodeURIComponent(jobCode)}/parts/${n}/printed-by-hand`, { method: "PUT", json: { count } }),
+  );
+
 /* ---------- uploads and part files ---------- */
 
 /** Send a file with progress. fetch cannot report how much has gone up; XHR can. */

@@ -1,0 +1,1 @@
+ALTER TABLE "job_parts" ADD COLUMN "printed_by_hand" integer DEFAULT 0 NOT NULL;

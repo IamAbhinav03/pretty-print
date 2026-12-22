@@ -161,3 +161,21 @@ describe("grouping by filament", () => {
     ]);
   });
 });
+
+describe("copies printed by hand", () => {
+  it("count as printed and come off the waiting copies", () => {
+    expect(partCounts(5, [], 2)).toEqual({ printed: 2, printing: 0, planned: 0, waiting: 3, total: 5 });
+    expect(partCounts(5, ["printing", "draft"], 2)).toEqual({ printed: 2, printing: 1, planned: 1, waiting: 1, total: 5 });
+  });
+
+  it("add to the printed copies on plates, and never make waiting negative", () => {
+    expect(partCounts(3, ["printed"], 1).printed).toBe(2);
+    expect(partCounts(2, [], 5).waiting).toBe(0);
+  });
+
+  it("finish the job once every copy is printed", () => {
+    expect(jobStatus("active", partCounts(2, ["printed"], 1))).toBe("done");
+    expect(jobStatus("active", partCounts(2, ["printed"], 0))).toBe("partly_printed");
+    expect(jobStatus("active", partCounts(3, [], 1))).toBe("partly_printed");
+  });
+});

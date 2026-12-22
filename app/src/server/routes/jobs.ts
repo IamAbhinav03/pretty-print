@@ -1,11 +1,11 @@
 import fs from "node:fs";
 
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
 import { db } from "@server/db";
-import { jobParts, jobs } from "@server/db/schema";
+import { jobParts, jobs, plateObjects, plates } from "@server/db/schema";
 import { announce } from "@server/events";
 import { HttpError, body, notFound, signedIn, viewer } from "@server/http";
 import { withCode } from "@server/ids";
@@ -13,7 +13,7 @@ import { findJob, listJobs, toJobView, viewJobByCode, weighPart } from "@server/
 import { MODEL_PATH_RE, dataPath, removeStored } from "@server/storage";
 import type { JobQuery, JobUpdate, NewJobInput, PartRejection, PartUpdate } from "@shared/api";
 import { FILAMENT_IDS, colourOf } from "@shared/filaments";
-import { JOB_FILTERS, PLATE_COUNTS_AS } from "@shared/progress";
+import { HOLDING_PLATE_STATUSES, JOB_FILTERS, PLATE_COUNTS_AS } from "@shared/progress";
 import { SETTABLE_JOB_STATES, WITHDRAWABLE_JOB_STATES, type JobState } from "@shared/status";
 
 const Size = z.object({ x: z.number().nonnegative(), y: z.number().nonnegative(), z: z.number().nonnegative() });
@@ -65,6 +65,10 @@ function refuseIfSettled(job: { code: string; state: JobState }) {
 const PartChange = z
   .object({ quantity: Quantity.optional(), material: z.enum(FILAMENT_IDS).optional(), colourName: z.string().min(1).optional() })
   .refine((p) => p.quantity !== undefined || p.material !== undefined || p.colourName !== undefined, "Nothing to change.") satisfies z.ZodType<PartUpdate, unknown>;
+
+const PrintedByHand = z.object({
+  count: z.number("How many copies?").int("Whole numbers only.").min(0, "It cannot be less than none."),
+});
 
 const Query = z.object({
   scope: z.enum(["mine", "all"]).optional(),
@@ -268,5 +272,44 @@ export const jobRoutes = new Hono()
     if (reweigh) void weighPart(part.id);
     announce("jobs", "queue", "plates");
     return c.json(await viewJobByCode(loaded.job.code, who));
-  });
+  })
 
+  /**
+   * An admin records copies printed outside the portal. Sets the number (not
+   * adds). Those copies count as printed, so the job finishes when all of its
+   * copies are; lowering the number puts it back. At most the copies that are
+   * not on a plate yet.
+   */
+  .put("/:code/parts/:n/printed-by-hand", async (c) => {
+    const who = await viewer(c);
+    if (who.role !== "admin") throw notFound();
+    const loaded = await findJob(c.req.param("code"), who);
+    const n = Number(c.req.param("n"));
+    const found = loaded?.parts.find((p) => p.n === n);
+    if (!loaded || !found) throw notFound();
+    const { count } = await body(c, PrintedByHand);
+
+    await db.transaction(async (tx) => {
+      // Locked like claimCopies does, so a plate cannot take the same copies meanwhile.
+      const [part] = await tx.select().from(jobParts).where(eq(jobParts.id, found.id)).for("update");
+      const [job] = await tx.select().from(jobs).where(eq(jobs.id, loaded.job.id)).for("share");
+      if (!part || !job) throw notFound();
+      if (part.rejectedAt) throw new HttpError(409, "This file was rejected, so its copies don't count.");
+      if (job.state === "review") throw new HttpError(409, `${job.code} has not been approved yet, so no copies can be marked as printed.`);
+      if (job.state !== "active") throw new HttpError(409, `${job.code} is ${job.state === "done" ? "done" : job.state === "withdrawn" ? "cancelled" : "rejected"}, so no copies can be marked as printed.`);
+      const [held] = await tx
+        .select({ n: sql<number>`count(*)`.mapWith(Number) })
+        .from(plateObjects)
+        .innerJoin(plates, eq(plates.id, plateObjects.plateId))
+        .where(and(eq(plateObjects.partId, part.id), eq(plateObjects.extra, false), sql`${plates.status} in (${sql.join(HOLDING_PLATE_STATUSES.map((st) => sql`${st}`), sql`, `)})`));
+      const free = Math.max(0, part.quantity - (held?.n ?? 0));
+      if (count > free) {
+        throw new HttpError(409, `Only ${free} ${free === 1 ? "copy is" : "copies are"} not on a plate yet, so at most ${free} can be marked as printed by hand.`, { count: `At most ${free}.` });
+      }
+      await tx.update(jobParts).set({ printedByHand: count }).where(eq(jobParts.id, part.id));
+      // Done is worked out from the counts, so there is nothing more to store.
+      await tx.update(jobs).set({ updatedAt: new Date() }).where(eq(jobs.id, job.id));
+    });
+    announce("jobs", "queue", "plates");
+    return c.json(await viewJobByCode(loaded.job.code, who));
+  });

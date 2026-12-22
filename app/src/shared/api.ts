@@ -47,6 +47,8 @@ export type CopyView = {
   plate: PlateRef | null;
   /** "P-XXXXX-07", or null while it waits. */
   objectCode: string | null;
+  /** Printed outside the portal by an admin: a printed copy with no plate. */
+  byHand?: boolean;
 };
 
 export type PartView = {
@@ -63,6 +65,8 @@ export type PartView = {
   grams: number | null;
   weighing: boolean;
   quantity: number;
+  /** Copies an admin printed outside the portal. Already counted in counts.printed. */
+  printedByHand: number;
   material: string;
   colourName: string;
   colourHex: string;

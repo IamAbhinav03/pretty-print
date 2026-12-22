@@ -153,6 +153,8 @@ export const jobParts = pgTable(
     thumbPath: text("thumb_path"),
 
     quantity: integer("quantity").notNull().default(1),
+    /** Copies an admin printed outside the portal. They count as printed, with no plate. */
+    printedByHand: integer("printed_by_hand").notNull().default(0),
     material: text("material").notNull(),
     colourName: text("colour_name").notNull(),
     colourHex: text("colour_hex").notNull(),

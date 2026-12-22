@@ -43,6 +43,13 @@
       "when": 1797974433370,
       "tag": "0005_sessions_hashed",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797976141113,
+      "tag": "0006_printed_by_hand",
+      "breakpoints": true
     }
   ]
 }

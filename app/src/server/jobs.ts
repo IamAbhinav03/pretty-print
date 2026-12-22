@@ -114,6 +114,7 @@ export async function queuePlaceMap(): Promise<Map<string, number>> {
       code: jobs.code,
       createdAt: jobs.createdAt,
       quantity: jobParts.quantity,
+      byHand: jobParts.printedByHand,
       held: sql<number>`count(${plateObjects.id}) filter (where ${statusIn(HOLDING_PLATE_STATUSES)})`.mapWith(Number),
       planned: sql<number>`count(${plateObjects.id}) filter (where ${statusIn(PLANNING)})`.mapWith(Number),
     })
@@ -127,7 +128,8 @@ export async function queuePlaceMap(): Promise<Map<string, number>> {
   const byJob = new Map<string, { id: string; code: string; state: "active"; createdAt: Date; counts: Counts }>();
   for (const r of rows) {
     const entry = byJob.get(r.jobId) ?? { id: r.jobId, code: r.code, state: "active" as const, createdAt: r.createdAt, counts: { printed: 0, printing: 0, planned: 0, waiting: 0, total: 0 } };
-    entry.counts.waiting += Math.max(0, r.quantity - r.held);
+    entry.counts.waiting += Math.max(0, r.quantity - r.held - r.byHand);
+    entry.counts.printed += r.byHand;
     entry.counts.planned += r.planned;
     entry.counts.total += r.quantity;
     byJob.set(r.jobId, entry);
@@ -141,13 +143,19 @@ const COPY_ORDER = { printed: 0, printing: 1, planned: 2, waiting: 3 } as const;
 
 function toPartView(jobCode: string, part: LoadedJob["parts"][number]): PartView {
   const holding = part.objects.filter((o) => PLATE_COUNTS_AS[o.plateStatus]);
+  const byHand = part.rejectedAt ? 0 : part.printedByHand;
   const counts = partCounts(
     liveQuantity(part),
     part.objects.map((o) => o.plateStatus),
+    byHand,
   );
   const copies: CopyView[] = holding
     .map((o) => ({ state: PLATE_COUNTS_AS[o.plateStatus]!, plate: { code: o.plateCode, status: o.plateStatus }, objectCode: objectCode(o.plateCode, o.n) }))
     .sort((a, b) => COPY_ORDER[a.state] - COPY_ORDER[b.state]);
+  // Printed by hand: printed copies with no plate, after the ones on plates.
+  const firstNotPrinted = copies.findIndex((c) => c.state !== "printed");
+  const byHandCopies: CopyView[] = Array.from({ length: byHand }, () => ({ state: "printed" as const, plate: null, objectCode: null, byHand: true }));
+  copies.splice(firstNotPrinted < 0 ? copies.length : firstNotPrinted, 0, ...byHandCopies);
   for (let i = 0; i < counts.waiting; i += 1) copies.push({ state: "waiting", plate: null, objectCode: null });
 
   const plateMap = new Map<string, PlateRef & { copies: number }>();
@@ -169,6 +177,7 @@ function toPartView(jobCode: string, part: LoadedJob["parts"][number]): PartView
     grams: part.grams,
     weighing: part.weighState === "pending",
     quantity: part.quantity,
+    printedByHand: part.printedByHand,
     material: part.material,
     colourName: part.colourName,
     colourHex: part.colourHex,
@@ -195,7 +204,9 @@ export function toJobView(loaded: LoadedJob, places: Map<string, number>): JobVi
       if (o.plateStatus === "printed" && o.finishedAt && (!lastPrinted || o.finishedAt > lastPrinted)) lastPrinted = o.finishedAt;
     }
   }
-  const doneAt = status !== "done" ? null : job.state === "done" ? (job.stateChangedAt ?? job.updatedAt) : lastPrinted;
+  // Copies marked as printed by hand bump the job's updatedAt, so the last of those and the last plate to print is when it finished.
+  const byHandAt = loaded.parts.some((p) => !p.rejectedAt && p.printedByHand > 0) ? job.updatedAt : null;
+  const doneAt = status !== "done" ? null : job.state === "done" ? (job.stateChangedAt ?? job.updatedAt) : byHandAt && (!lastPrinted || byHandAt > lastPrinted) ? byHandAt : lastPrinted;
   const known = loaded.parts.filter((p) => p.grams != null && !p.rejectedAt);
   return {
     id: job.id,
@@ -310,7 +321,7 @@ export async function queueView(who: User): Promise<QueueView> {
     // Marked done, rejected or cancelled in the last week.
     loadJobs(and(inArray(jobs.state, ["done", "rejected", "sent_back", "withdrawn"]), sql`coalesce(${jobs.stateChangedAt}, ${jobs.updatedAt}) >= ${weekAgo.toISOString()}`)),
   ]);
-  const countsOf = (l: LoadedJob) => addCounts(l.parts.map((p) => partCounts(liveQuantity(p), p.objects.map((o) => o.plateStatus))));
+  const countsOf = (l: LoadedJob) => addCounts(l.parts.map((p) => partCounts(liveQuantity(p), p.objects.map((o) => o.plateStatus), p.rejectedAt ? 0 : p.printedByHand)));
   const all = loaded.map((l) => ({ loaded: l, counts: countsOf(l) }));
   const views = all.filter((v) => v.loaded.job.state === "active");
   const places = queuePlaces(views.map((v) => ({ id: v.loaded.job.id, code: v.loaded.job.code, state: v.loaded.job.state, createdAt: v.loaded.job.createdAt, counts: v.counts })));
