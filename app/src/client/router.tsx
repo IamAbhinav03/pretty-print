@@ -1,75 +1,135 @@
 import { Suspense, lazy, type ReactNode } from "react";
-import { Navigate, Outlet, createBrowserRouter } from "react-router";
+import { Navigate, Outlet, createBrowserRouter, useLocation } from "react-router";
 
-import { ButtonLink } from "@client/components/button";
-import { Otto } from "@client/components/otto";
-import { Page } from "@client/components/page";
-import { Empty } from "@client/components/paper-card";
-import { HOME, useLiveUpdates, useMe } from "@client/lib/data";
-import type { Role } from "@shared/api";
+import { RequestError, SIGN_IN_PATH, useLiveUpdates, useMe, useQueue, useSignOut, useUpdateMe } from "@client/lib/api";
+import { ButtonLink } from "@client/ui/button";
+import { EmptyState } from "@client/ui/scene/empty-state";
+import { AppShell, Page } from "@client/ui/shell";
+import { useToast } from "@client/ui/toast";
 
 function Root() {
   useLiveUpdates();
   return (
-    <Suspense>
+    <Suspense fallback={<Waiting />}>
       <Outlet />
     </Suspense>
   );
 }
 
-/** Pages belong to one side. Coming to the other side's page takes you to your own start. */
-function For({ role, children }: { role: Role; children: ReactNode }) {
-  const { data: me, isError } = useMe();
-  if (isError) {
+function Waiting() {
+  return (
+    <div className="ground grid min-h-dvh place-items-center">
+      <EmptyState art="loading" title="Opening Pretty Print" />
+    </div>
+  );
+}
+
+/** Everything behind sign-in: the sidebar shell around the page. */
+function SignedIn() {
+  const me = useMe();
+  const queue = useQueue();
+  const signOut = useSignOut();
+  const updateMe = useUpdateMe();
+  const toast = useToast();
+  const where = useLocation();
+
+  if (me.error instanceof RequestError && me.error.status === 401) {
+    return <Navigate to={`${SIGN_IN_PATH}?next=${encodeURIComponent(where.pathname + where.search)}`} replace />;
+  }
+  if (me.error) {
     return (
-      <Page title="Not answering">
-        <Empty picture={<Otto mood="sad" size={150} />} title="Pretty Print is not answering">
-          <p>Give it a moment, then reload the page.</p>
-        </Empty>
-      </Page>
+      <div className="ground grid min-h-dvh place-items-center p-6">
+        <EmptyState art="error" title="Pretty Print is not answering">
+          Give it a moment, then reload the page.
+        </EmptyState>
+      </div>
     );
   }
+  if (!me.data) return <Waiting />;
+
+  const inQueue = queue.data?.stats.inQueue ?? null;
+  return (
+    <AppShell
+      me={me.data}
+      counts={{ queue: inQueue, review: inQueue }}
+      onBuddy={(buddyOn) => updateMe.mutate({ buddyOn }, { onError: (e) => toast.oops(e) })}
+      onLogout={() => signOut.mutate()}
+    >
+      <Suspense
+        fallback={
+          <div className="grid min-h-[60dvh] place-items-center">
+            <EmptyState art="loading" title="Loading" />
+          </div>
+        }
+      >
+        <Outlet />
+      </Suspense>
+    </AppShell>
+  );
+}
+
+/** Admin pages answer "not here" to members, like the API does. */
+function AdminOnly({ children }: { children?: ReactNode }) {
+  const { data: me } = useMe();
   if (!me) return null;
-  return me.role === role ? children : <Navigate to={HOME[me.role]} replace />;
+  return me.role === "admin" ? (children ?? <Outlet />) : <Lost />;
 }
 
 function Lost() {
-  const { data: me } = useMe();
   return (
     <Page title="Not here">
-      <Empty picture={<Otto mood="sad" size={170} watching />} title="There is nothing here">
-        <ButtonLink to={HOME[me?.role ?? "user"]} kind="main">
-          Go to the start
-        </ButtonLink>
-      </Empty>
+      <div className="px px-card p-10">
+        <EmptyState
+          art="no-results"
+          title="There is nothing here"
+          action={
+            <ButtonLink to="/" kind="main" icon="nozzle">
+              Go to Print
+            </ButtonLink>
+          }
+        >
+          The page may have moved, or it is only for admins.
+        </EmptyState>
+      </div>
     </Page>
   );
 }
 
-const NewPrint = lazy(() => import("@client/pages/new-print"));
-const MyPrints = lazy(() => import("@client/pages/my-prints"));
+const SignIn = lazy(() => import("@client/pages/sign-in"));
+const Print = lazy(() => import("@client/pages/print"));
 const Queue = lazy(() => import("@client/pages/queue"));
+const AllPrints = lazy(() => import("@client/pages/all-prints"));
 const Plates = lazy(() => import("@client/pages/plates"));
 const PlatePage = lazy(() => import("@client/pages/plate"));
-const MakePlate = lazy(() => import("@client/pages/make-plate"));
+const PlateBuilder = lazy(() => import("@client/pages/plate-builder"));
 const Printers = lazy(() => import("@client/pages/printers"));
-
-/** Every v2 design part on one page, for review. */
 const Kit = lazy(() => import("@client/pages/kit"));
 
 export const router = createBrowserRouter([
   {
     element: <Root />,
     children: [
-      { path: "/", element: <For role="user"><NewPrint /></For> },
-      { path: "/prints", element: <For role="user"><MyPrints /></For> },
-      { path: "/queue", element: <For role="admin"><Queue /></For> },
-      { path: "/plates", element: <For role="admin"><Plates /></For> },
-      { path: "/plates/new", element: <For role="admin"><MakePlate /></For> },
-      { path: "/plates/:id", element: <For role="admin"><PlatePage /></For> },
-      { path: "/printers", element: <For role="admin"><Printers /></For> },
+      { path: SIGN_IN_PATH, element: <SignIn /> },
       { path: "/kit", element: <Kit /> },
-      { path: "*", element: <Lost /> },
+      {
+        element: <SignedIn />,
+        children: [
+          { path: "/", element: <Print /> },
+          { path: "/queue", element: <Queue /> },
+          {
+            element: <AdminOnly />,
+            children: [
+              { path: "/prints", element: <AllPrints /> },
+              { path: "/plates", element: <Plates /> },
+              { path: "/plates/new", element: <PlateBuilder /> },
+              { path: "/plates/:code", element: <PlatePage /> },
+              { path: "/plates/:code/edit", element: <PlateBuilder /> },
+              { path: "/printers", element: <Printers /> },
+            ],
+          },
+          { path: "*", element: <Lost /> },
+        ],
+      },
     ],
   },
 ]);
