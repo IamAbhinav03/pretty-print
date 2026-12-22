@@ -46,7 +46,7 @@ export default function SignIn() {
     people.length > 0 && (
       <section>
         <h2 className="mb-3 text-[0.78rem] font-semibold uppercase tracking-[0.1em] text-quiet">{title}</h2>
-        <ul className="m-0 grid list-none grid-cols-2 gap-2.5 p-0 sm:grid-cols-3 lg:grid-cols-4">
+        <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
           {people.map((a) => (
             <li key={a.id}>
               <button

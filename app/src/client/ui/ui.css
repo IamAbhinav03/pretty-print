@@ -4,15 +4,23 @@
  *
  * Pixel boxes draw their edge and their hard shadow with box-shadow, so the
  * corners come out stepped (the 1-2 px notch at each corner) at any size and
- * nothing inside is clipped. Set these on the element (or a parent):
+ * nothing inside is clipped. The knobs:
  *
  *   --px-b   edge width          (1px cards, 2px buttons)
  *   --px-c   edge colour
  *   --px-d   shadow offset       (0 for none)
  *   --px-dc  shadow colour
  *
+ * Set them on the pixel box itself: they do not inherit, so a dialog's thick
+ * shadow never leaks into the inputs inside it.
+ *
  * A pixel box must not have border-radius or a border of its own.
  */
+
+@property --px-b { syntax: "*"; inherits: false; }
+@property --px-c { syntax: "*"; inherits: false; }
+@property --px-d { syntax: "*"; inherits: false; }
+@property --px-dc { syntax: "*"; inherits: false; }
 
 @layer components {
   .px {
