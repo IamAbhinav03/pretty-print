@@ -1,6 +1,7 @@
+import type { ReactNode } from "react";
+
 import { Switch } from "@client/ui/checkbox";
 import { NumberField, TextArea } from "@client/ui/fields";
-import { PixelIcon } from "@client/ui/pixel/icons";
 import { Select } from "@client/ui/select";
 import type { PrintOptions } from "@shared/api";
 import { PRINTER_BEDS } from "@shared/geometry/printers";
@@ -23,7 +24,30 @@ type Props = {
   onChoose: (next: Choices) => void;
 };
 
-/** How one plate prints. What is rarely changed is folded away. */
+/** The marker colour of each section's title: a dot and the word, so colour is never the only cue. */
+const SECTION_TONE = {
+  printer: { dot: "bg-link", text: "text-link" },
+  quality: { dot: "bg-plan", text: "text-plan-deep" },
+  strength: { dot: "bg-run", text: "text-run-deep" },
+  supports: { dot: "bg-back", text: "text-back-deep" },
+  adhesion: { dot: "bg-done", text: "text-done-deep" },
+  note: { dot: "bg-wait", text: "text-wait-deep" },
+} as const;
+
+function Section({ tone, title, children }: { tone: keyof typeof SECTION_TONE; title: string; children: ReactNode }) {
+  const t = SECTION_TONE[tone];
+  return (
+    <section className="flex flex-col gap-3 border-t border-rule pt-3 first:border-t-0 first:pt-0" aria-label={title}>
+      <h3 className={`m-0 flex items-center gap-2 text-[0.78rem] font-bold uppercase tracking-[0.08em] ${t.text}`}>
+        <span aria-hidden className={`size-2.5 flex-none rounded-full border-[1.5px] border-ink ${t.dot}`} />
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+/** How one plate prints, in sections: everything is in view, nothing folded away. */
 export function Panel({ options, material, choices, onChoose }: Props) {
   const printer = options.find((p) => p.code === choices.printerCode) ?? options[0]!;
   const set = (patch: Partial<Choices>) => onChoose({ ...choices, ...patch });
@@ -33,30 +57,41 @@ export function Panel({ options, material, choices, onChoose }: Props) {
 
   return (
     <div className="flex flex-col gap-4">
-      <Select
-        label="Printer"
-        value={printer.code}
-        onChange={(code) => onChoose(onPrinter(choices, options.find((p) => p.code === code)!, material))}
-        options={options.map((p) => ({ value: p.code, label: p.name, hint: `Bed ${PRINTER_BEDS[p.bed].width} × ${PRINTER_BEDS[p.bed].depth} mm, ${PRINTER_BEDS[p.bed].height} mm tall` }))}
-      />
-      <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-        <Select label="Quality" value={choices.processPreset} onChange={(processPreset) => set({ processPreset })} options={printer.processes.map((p) => ({ value: p, ...qualityOf(p) }))} />
-        <Select label="Supports" value={s.support} onChange={(support) => setting({ support })} options={SUPPORTS} />
-      </div>
+      <Section tone="printer" title="Printer & filament">
+        <Select
+          label="Printer"
+          value={printer.code}
+          onChange={(code) => onChoose(onPrinter(choices, options.find((p) => p.code === code)!, material))}
+          options={options.map((p) => ({ value: p.code, label: p.name, hint: `Bed ${PRINTER_BEDS[p.bed].width} × ${PRINTER_BEDS[p.bed].depth} mm, ${PRINTER_BEDS[p.bed].height} mm tall` }))}
+        />
+        <Select
+          label="Filament profile"
+          value={choices.filamentPreset || null}
+          placeholder="Pick a profile"
+          onChange={(filamentPreset) => set({ filamentPreset })}
+          options={profiles.map((p) => ({ value: p.name, label: p.name.replace(/ @.*$/, ""), hint: p.mine ? "Set up by the makerspace" : undefined }))}
+        />
+      </Section>
 
-      <details className="group border-t border-rule pt-3">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-1 text-[0.9rem] font-semibold text-text [&::-webkit-details-marker]:hidden">
-          More settings
-          <PixelIcon name="down" size={12} className="text-quiet transition-transform group-open:rotate-180" />
-        </summary>
-        <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-4">
-          <NumberField compact label="Infill %" value={s.infillDensity} min={0} max={100} onChange={(infillDensity) => setting({ infillDensity })} />
-          <Select label="Pattern" value={s.infillPattern} onChange={(infillPattern) => setting({ infillPattern })} options={[...INFILL_PATTERNS]} />
-          <NumberField compact label="Walls" value={s.wallLoops} min={1} max={12} onChange={(wallLoops) => setting({ wallLoops })} />
-          <Select label="Brim" value={s.brim} onChange={(brim) => setting({ brim })} options={[...BRIM_MODES]} />
+      <Section tone="quality" title="Quality">
+        <Select label="Quality" value={choices.processPreset} onChange={(processPreset) => set({ processPreset })} options={printer.processes.map((p) => ({ value: p, ...qualityOf(p) }))} />
+        <div className="grid grid-cols-2 gap-x-3 gap-y-4">
           <NumberField compact label="Top layers" value={s.topShells} min={0} max={20} onChange={(topShells) => setting({ topShells })} />
           <NumberField compact label="Bottom layers" value={s.bottomShells} min={0} max={20} onChange={(bottomShells) => setting({ bottomShells })} />
-          <NumberField compact label="Raft layers" value={s.raftLayers} min={0} max={10} onChange={(raftLayers) => setting({ raftLayers })} />
+        </div>
+      </Section>
+
+      <Section tone="strength" title="Strength">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-4">
+          <NumberField compact label="Walls" value={s.wallLoops} min={1} max={12} onChange={(wallLoops) => setting({ wallLoops })} />
+          <NumberField compact label="Infill %" value={s.infillDensity} min={0} max={100} onChange={(infillDensity) => setting({ infillDensity })} />
+          <Select label="Infill pattern" className="col-span-2" value={s.infillPattern} onChange={(infillPattern) => setting({ infillPattern })} options={[...INFILL_PATTERNS]} />
+        </div>
+      </Section>
+
+      <Section tone="supports" title="Supports">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-4">
+          <Select label="Supports" value={s.support} onChange={(support) => setting({ support })} options={SUPPORTS} />
           <NumberField
             compact
             label="Support angle °"
@@ -66,21 +101,21 @@ export function Panel({ options, material, choices, onChoose }: Props) {
             onChange={(supportAngle) => setting({ supportAngle })}
             hint={s.support === "off" ? "Supports are off" : undefined}
           />
-          <div className="col-span-2">
-            <Switch label="Supports only from the bed up" on={s.supportBuildPlateOnly} onChange={(supportBuildPlateOnly) => setting({ supportBuildPlateOnly })} />
-          </div>
-          <Select
-            label="Filament profile"
-            className="col-span-2"
-            value={choices.filamentPreset || null}
-            placeholder="Pick a profile"
-            onChange={(filamentPreset) => set({ filamentPreset })}
-            options={profiles.map((p) => ({ value: p.name, label: p.name.replace(/ @.*$/, ""), hint: p.mine ? "Set up by the makerspace" : undefined }))}
-          />
-          <Select label="Bed sheet" className="col-span-2" value={choices.bedType} onChange={(bedType) => set({ bedType })} options={BED_TYPES.map((b) => ({ value: b, label: b }))} />
-          <TextArea label="Note to yourself" optional rows={2} maxLength={1000} className="col-span-2" value={choices.notes} onChange={(e) => set({ notes: e.target.value })} />
         </div>
-      </details>
+        <Switch label="Supports only from the bed up" on={s.supportBuildPlateOnly} onChange={(supportBuildPlateOnly) => setting({ supportBuildPlateOnly })} />
+      </Section>
+
+      <Section tone="adhesion" title="Sticking to the bed">
+        <Select label="Bed sheet" value={choices.bedType} onChange={(bedType) => set({ bedType })} options={BED_TYPES.map((b) => ({ value: b, label: b }))} />
+        <div className="grid grid-cols-2 gap-x-3 gap-y-4">
+          <Select label="Brim" value={s.brim} onChange={(brim) => setting({ brim })} options={[...BRIM_MODES]} />
+          <NumberField compact label="Raft layers" value={s.raftLayers} min={0} max={10} onChange={(raftLayers) => setting({ raftLayers })} />
+        </div>
+      </Section>
+
+      <Section tone="note" title="Notes">
+        <TextArea label="Note to yourself" optional rows={2} maxLength={1000} value={choices.notes} onChange={(e) => set({ notes: e.target.value })} />
+      </Section>
     </div>
   );
 }
