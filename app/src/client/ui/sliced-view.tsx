@@ -326,10 +326,13 @@ function Nozzle({ at }: { at: [number, number, number] | null }) {
     const cone = new ConeGeometry(1.5, 4, 6);
     cone.rotateX(-Math.PI / 2);
     cone.translate(0, 0, 2);
-    const fill = new Mesh(cone, new MeshBasicMaterial({ color: "#ffd23f", toneMapped: false, depthTest: false }));
-    const outline = new Mesh(cone, new MeshBasicMaterial({ color: "#17142e", side: BackSide, toneMapped: false, depthTest: false }));
+    // The bed and the toolpaths are drawn in the transparent pass, after anything opaque. Without
+    // depth testing the nozzle writes no depth, so as an opaque mesh it was painted over by the bed
+    // and looked sunk into it. In the same pass with a higher render order it is drawn last, on top.
+    const look = { toneMapped: false, depthTest: false, depthWrite: false, transparent: true } as const;
+    const fill = new Mesh(cone, new MeshBasicMaterial({ color: "#ffd23f", ...look }));
+    const outline = new Mesh(cone, new MeshBasicMaterial({ color: "#17142e", side: BackSide, ...look }));
     outline.scale.setScalar(1.22);
-    outline.position.z = -0.25;
     fill.renderOrder = 11;
     outline.renderOrder = 10;
     g.add(outline, fill);
