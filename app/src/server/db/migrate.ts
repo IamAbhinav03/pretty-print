@@ -3,25 +3,29 @@ import path from "node:path";
 import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 
+import { withCode } from "../ids";
 import { db } from "./index";
 import { printers, users } from "./schema";
 
-/** The two test-mode people the role tag switches between. */
-const SEED_USERS = [
-  { name: "Demo Member", role: "user" as const },
-  { name: "Print Admin", role: "admin" as const },
+/**
+ * Accounts that are always there, whatever happens to the demo data: one
+ * admin and one member to sign in as. The demo seed adds many more.
+ */
+const BASE_USERS = [
+  { name: "Makerspace Admin", email: "admin@makerspace.local", role: "admin" as const },
+  { name: "Guest Member", email: "guest@makerspace.local", role: "member" as const },
 ];
 
 /** The makerspace's two printers; connection details are added on the Printers page. */
-const SEED_PRINTERS = [
+const BASE_PRINTERS = [
   { name: "H2C", model: "Bambu Lab H2C", machinePreset: "Bambu Lab H2C 0.4 nozzle", defaultProcess: "0.20mm Standard @BBL H2C" },
   { name: "P2S", model: "Bambu Lab P2S", machinePreset: "Bambu Lab P2S 0.4 nozzle", defaultProcess: "0.20mm Standard @BBL P2S" },
 ];
 
 /**
- * Bring the database up to date and make sure the test-mode users exist.
- * Called once per server start from main.ts. Postgres may still be
- * starting when the app does, so the first connection is retried.
+ * Bring the database up to date and make sure the base accounts and the
+ * printers exist. Called once per server start from main.ts. Postgres may
+ * still be starting when the app does, so the first connection is retried.
  */
 export async function migrateAndSeed() {
   const folder = path.join(process.cwd(), "drizzle");
@@ -35,11 +39,13 @@ export async function migrateAndSeed() {
       await new Promise((r) => setTimeout(r, 1500));
     }
   }
-  for (const person of SEED_USERS) {
-    const existing = await db.select().from(users).where(eq(users.role, person.role)).limit(1);
-    if (existing.length === 0) await db.insert(users).values(person);
+  for (const person of BASE_USERS) {
+    const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, person.email)).limit(1);
+    if (!existing) await withCode("user", (code) => db.insert(users).values({ ...person, code }));
   }
-  const existingPrinters = await db.select({ id: printers.id }).from(printers).limit(1);
-  if (existingPrinters.length === 0) await db.insert(printers).values(SEED_PRINTERS);
-  console.log("[db] migrations applied, test users and printers present");
+  for (const printer of BASE_PRINTERS) {
+    const [existing] = await db.select({ id: printers.id }).from(printers).where(eq(printers.name, printer.name)).limit(1);
+    if (!existing) await withCode("printer", (code) => db.insert(printers).values({ ...printer, code }));
+  }
+  console.log("[db] migrations applied, base accounts and printers present");
 }
