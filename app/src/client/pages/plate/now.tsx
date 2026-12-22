@@ -1,23 +1,24 @@
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 
-import { useControlPlate, usePrinters, useRetryPlate, useSlicing, useTakeApart } from "@client/lib/api";
+import { useControlPlate, usePrinters, useRetryPlate, useSlicePlate, useSlicing, useTakeApart } from "@client/lib/api";
 import { Button, ButtonLink } from "@client/ui/button";
+import { cheerBuddy, sadBuddy } from "@client/ui/creature";
 import { Dialog } from "@client/ui/overlay";
 import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
 import { PercentBar } from "@client/ui/progress";
 import { Card } from "@client/ui/surface";
 import { TONE_CLASS, type Tone } from "@client/ui/status";
 import { useToast } from "@client/ui/toast";
-import type { PlateDetail, PlateProgressView, PrinterView } from "@shared/api";
+import type { PlateDetail, PlateProgressView, PrinterView, SendInput } from "@shared/api";
 import { relativeTime } from "@shared/format";
 
 import { SlicingCard } from "../sliced/slicing-card";
-import { SendDialog } from "./send";
-import { minutesLeft, objects, plainSliceError, printerProblem } from "./words";
+import { Notice, SendDialog, SendOptionsDialog, sendFor, sliceAndSendWords } from "./send";
+import { cannotSend, minutesLeft, objects, plainSliceError, printerProblem } from "./words";
 
 /** Taking apart is for plates that have not reached the printer. */
-const CAN_TAKE_APART = new Set(["slicing", "ready", "failed"]);
+const CAN_TAKE_APART = new Set(["draft", "slicing", "ready", "failed"]);
 
 /** Where the plate is up to, and the one thing to do about it. */
 export function NowCard({ plate }: { plate: PlateDetail }) {
@@ -36,8 +37,15 @@ export function NowCard({ plate }: { plate: PlateDetail }) {
 function Body({ plate, printer, printersLoading }: { plate: PlateDetail; printer: PrinterView | undefined; printersLoading: boolean }) {
   const name = plate.printer.name;
   switch (plate.status) {
+    case "draft":
+      return <Draft plate={plate} printer={printer} printersLoading={printersLoading} />;
     case "slicing":
-      return <Slicing plate={plate} />;
+      return (
+        <div className="flex flex-col gap-4">
+          <Slicing plate={plate} />
+          {plate.sendQueued && <Queued name={name} />}
+        </div>
+      );
     case "ready":
       return <Ready plate={plate} printer={printer} printersLoading={printersLoading} />;
     case "sending":
@@ -72,6 +80,85 @@ function Body({ plate, printer, printersLoading }: { plate: PlateDetail; printer
         </div>
       );
   }
+}
+
+/** "Send to print" was asked for: it goes by itself once sliced. */
+function Queued({ name, now }: { name: string; now?: boolean }) {
+  return (
+    <p className="flex items-start gap-2 text-[0.88rem] font-medium leading-snug text-plan-deep">
+      <PixelIcon name="send" size={14} className="mt-[2px] flex-none" />
+      {now ? `Sliced. Sending it to the ${name} now.` : `Goes to the ${name} as soon as it is sliced.`}
+    </p>
+  );
+}
+
+/**
+ * Saved from the plate builder without slicing. Slice it to see its layers
+ * (the main thing to do), or slice it and send it straight to its printer.
+ */
+function Draft({ plate, printer, printersLoading }: { plate: PlateDetail; printer: PrinterView | undefined; printersLoading: boolean }) {
+  const toast = useToast();
+  const slice = useSlicePlate();
+  const [asking, setAsking] = useState(false);
+  const name = plate.printer.name;
+  const blocked = plate.demo ? "A demo plate is never sent to a printer." : printersLoading ? null : cannotSend(printer, name);
+
+  const start = (send?: SendInput) =>
+    // A promise, not mutate's callbacks: once it is slicing this card shows something else.
+    slice.mutateAsync({ code: plate.code, send }).then(
+      () => {
+        cheerBuddy();
+        toast.say(send ? `Slicing ${plate.name}. It goes to the ${name} as soon as it is done.` : `Slicing ${plate.name}.`);
+        setAsking(false);
+      },
+      (error: unknown) => {
+        sadBuddy();
+        if (!send) toast.oops(error);
+      },
+    );
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Headline icon="note" tone="wait" title="Not sliced yet">
+        It is saved, and its copies are kept for it. Slice it to look through its layers, then send it to the {name}.
+      </Headline>
+      <div className="flex flex-wrap gap-2.5">
+        <Button kind="main" size="l" icon="layers" busy={slice.isPending && !asking && "Starting"} onClick={() => void start()} className="max-sm:w-full">
+          Slice
+        </Button>
+        <Button
+          size="l"
+          icon="send"
+          disabled={Boolean(blocked) || slice.isPending}
+          title={blocked ?? undefined}
+          onClick={() => {
+            slice.reset();
+            setAsking(true);
+          }}
+          className="max-sm:w-full"
+        >
+          Send to print
+        </Button>
+      </div>
+      {blocked && (
+        <p className="flex items-start gap-2 text-[0.86rem] leading-snug text-quiet">
+          <PixelIcon name="info" size={12} className="mt-[3px] flex-none" />
+          {blocked}
+        </p>
+      )}
+      <SendOptionsDialog
+        open={asking}
+        onClose={() => setAsking(false)}
+        {...sliceAndSendWords(name)}
+        plate={sendFor(plate)}
+        printer={printer}
+        busy={slice.isPending && "Starting"}
+        error={asking ? slice.error : null}
+        problem={printerProblem(printer, name)}
+        onSend={(options) => void start(options)}
+      />
+    </div>
+  );
 }
 
 /** Its critter at work, the slicer's own progress, and the time so far. A seeded demo plate only pretends. */
@@ -125,6 +212,12 @@ function Ready({ plate, printer, printersLoading }: { plate: PlateDetail; printe
             ? `Send it to the ${name}, or download the file and print it from a USB stick.`
             : `Send it to the ${name} when the bed is clear.`}
       </Headline>
+      {plate.sendQueued && <Queued name={name} now />}
+      {plate.sendError && !plate.sendQueued && (
+        <Notice tone="back" title="It was sliced, but not sent">
+          {plate.sendError}
+        </Notice>
+      )}
       {problem && !plate.demo && (
         <p className="flex items-start gap-2 text-[0.86rem] leading-snug text-run-deep">
           <PixelIcon name="info" size={12} className="mt-[3px] flex-none" />

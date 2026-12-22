@@ -1,36 +1,24 @@
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
 
 import { usePlates } from "@client/lib/api";
-import { Button, ButtonLink } from "@client/ui/button";
+import { Button } from "@client/ui/button";
+import { SearchField } from "@client/ui/fields";
 import { EmptyState } from "@client/ui/scene/empty-state";
+import { Select, Swatch } from "@client/ui/select";
 import { Page } from "@client/ui/shell";
 import { Card } from "@client/ui/surface";
 import { Tabs } from "@client/ui/tabs";
-import type { PlateView } from "@shared/api";
-import type { PlateStatus } from "@shared/status";
 
+import { useSearchText } from "../all-prints/params";
+import { ACTIVE, SHOWS, choicesFrom, inShow, isFiltered, plateMatches, summary, type PlateFilters, type Show } from "./filter";
+import { NewPlateDialog } from "./new-plate";
 import { PlateCard, PlateCardSkeleton } from "./plate-card";
 
-type Show = "active" | "printed" | "failed" | "all";
+const ANY = "any";
 
-/** On the go, most urgent first. */
-const ACTIVE: PlateStatus[] = ["printing", "sending", "ready", "slicing"];
-const SHOWS: Show[] = ["active", "printed", "failed", "all"];
-
-const matches = (show: Show, status: PlateStatus) =>
-  show === "all" ? true : show === "active" ? ACTIVE.includes(status) : status === show;
-
-/** "2 printing, 13 ready, 1 slicing. 2 failed." */
-function summary(plates: PlateView[]) {
-  const count = (s: PlateStatus) => plates.filter((p) => p.status === s).length;
-  const going = ACTIVE.map((s) => [s, count(s)] as const)
-    .filter(([, n]) => n > 0)
-    .map(([s, n]) => `${n} ${s}`);
-  const failed = count("failed");
-  const first = going.length ? `${going.join(", ")}.` : "Nothing on the go right now.";
-  return failed ? `${first} ${failed} failed.` : first;
-}
+/** What a tab says when nothing in it matches the search and menus. */
+const WITHIN: Record<Show, string> = { active: "on the go ", printed: "printed ", failed: "failed ", all: "" };
 
 /** True on a phone-narrow screen, where the full-size tabs do not fit in one row. */
 function useNarrow() {
@@ -45,33 +33,53 @@ function useNarrow() {
   );
 }
 
-/** Every plate, as cards: what is on the go first, then what printed or failed. */
+/**
+ * Every plate, as cards: what is on the go first, then what printed or
+ * failed. Search and the menus narrow every tab; all of it lives in the
+ * address bar (?show=printed&q=gear&material=PLA&colour=Black&printer=M-7K3Q).
+ */
 export default function Plates() {
   const [params, setParams] = useSearchParams();
   const asked = params.get("show") as Show | null;
   const show: Show = asked && SHOWS.includes(asked) ? asked : "active";
+  const menus = { material: params.get("material"), colour: params.get("colour"), printer: params.get("printer") };
   // One list with the taken-apart ones too, so every tab can be counted from it.
   const plates = usePlates({ includeCancelled: true });
   const narrow = useNarrow();
+  const [making, setMaking] = useState(false);
 
-  const list = plates.data ?? [];
-  const counts = useMemo(() => Object.fromEntries(SHOWS.map((s) => [s, list.filter((p) => matches(s, p.status)).length])) as Record<Show, number>, [list]);
-  const shown = useMemo(() => {
-    const picked = list.filter((p) => matches(show, p.status));
-    // The server sends newest first; "on the go" sorts by how urgent, keeping that order within each.
-    return show === "active" ? picked.sort((a, b) => ACTIVE.indexOf(a.status) - ACTIVE.indexOf(b.status)) : picked;
-  }, [list, show]);
-
-  const pick = (next: Show) =>
+  const set = (patch: Record<string, string | null>) =>
     setParams(
       (p) => {
         const out = new URLSearchParams(p);
-        if (next === "active") out.delete("show");
-        else out.set("show", next);
+        for (const [key, value] of Object.entries(patch)) {
+          if (value) out.set(key, value);
+          else out.delete(key);
+        }
         return out;
       },
       { replace: true },
     );
+  const [text, setText] = useSearchText(params.get("q") ?? "", (q) => set({ q: q || null }));
+  // The search works as you type; the address bar catches up a moment later.
+  const filters: PlateFilters = { q: text, ...menus };
+  const filtered = isFiltered(filters);
+
+  const list = plates.data ?? [];
+  const choices = useMemo(() => choicesFrom(list, menus), [list, menus.material, menus.colour, menus.printer]);
+  const found = useMemo(() => list.filter((p) => plateMatches(p, filters)), [list, text, menus.material, menus.colour, menus.printer]);
+  const counts = useMemo(() => Object.fromEntries(SHOWS.map((s) => [s, found.filter((p) => inShow(s, p.status)).length])) as Record<Show, number>, [found]);
+  const shown = useMemo(() => {
+    const picked = found.filter((p) => inShow(show, p.status));
+    // The server sends newest first; "on the go" sorts by how urgent, keeping that order within each.
+    return show === "active" ? picked.sort((a, b) => ACTIVE.indexOf(a.status) - ACTIVE.indexOf(b.status)) : picked;
+  }, [found, show]);
+
+  const pick = (next: Show) => set({ show: next === "active" ? null : next });
+  const clear = () => {
+    setText("");
+    set({ q: null, material: null, colour: null, printer: null });
+  };
 
   return (
     <Page
@@ -79,9 +87,9 @@ export default function Plates() {
       scene="plates"
       lead={plates.data ? summary(plates.data) : plates.isPending ? "Getting the plates…" : undefined}
       actions={
-        <ButtonLink to="/prints" kind="main" icon="plus">
+        <Button kind="main" icon="plus" onClick={() => setMaking(true)}>
           New plate
-        </ButtonLink>
+        </Button>
       }
     >
       {plates.error && !plates.data ? (
@@ -104,22 +112,23 @@ export default function Plates() {
             art="no-prints"
             title="No plates yet"
             action={
-              <ButtonLink to="/prints" icon="table">
-                Go to All prints
-              </ButtonLink>
+              <Button icon="plus" onClick={() => setMaking(true)}>
+                New plate
+              </Button>
             }
           >
-            Plates are made from waiting parts. Tick some in All prints, then choose Add to plate.
+            Pick prints for one with New plate, or tick parts in All prints and choose Add to plate.
           </EmptyState>
         </Card>
       ) : (
         <>
-          <div className="mb-5">
+          <div className="mb-5 flex flex-col gap-3">
             <Tabs
               label="Show plates"
               size={narrow ? "s" : "m"}
               value={show}
               onChange={pick}
+              className="self-start"
               items={[
                 { value: "active", label: "Active", count: plates.data ? counts.active : undefined },
                 { value: "printed", label: "Printed", count: plates.data ? counts.printed : undefined },
@@ -127,6 +136,40 @@ export default function Plates() {
                 { value: "all", label: "All", count: plates.data ? counts.all : undefined },
               ]}
             />
+            <div className="flex flex-col gap-2.5 lg:flex-row lg:items-start">
+              <SearchField value={text} onChange={setText} placeholder="Search by name, code, print or person" label="Search plates" className="lg:min-w-[14rem] lg:max-w-[24rem] lg:flex-1" />
+              <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-start lg:flex-nowrap">
+                <Select
+                  label="Material"
+                  hideLabel
+                  className="sm:w-[10rem]"
+                  value={menus.material ?? ANY}
+                  onChange={(m) => set({ material: m === ANY ? null : m, colour: null })}
+                  options={[{ value: ANY, label: "Any material" }, ...choices.materials]}
+                />
+                <Select
+                  label="Colour"
+                  hideLabel
+                  className="sm:w-[11rem]"
+                  value={menus.colour ?? ANY}
+                  onChange={(c) => set({ colour: c === ANY ? null : c })}
+                  options={[{ value: ANY, label: "Any colour" }, ...choices.colours.map((c) => ({ value: c.value, label: c.label, lead: <Swatch hex={c.hex} /> }))]}
+                />
+                <Select
+                  label="Printer"
+                  hideLabel
+                  className="col-span-2 sm:w-[11rem]"
+                  value={menus.printer ?? ANY}
+                  onChange={(code) => set({ printer: code === ANY ? null : code })}
+                  options={[{ value: ANY, label: "Any printer" }, ...choices.printers]}
+                />
+                {filtered && (
+                  <Button kind="ghost" icon="x" onClick={clear} className="col-span-2 sm:col-span-1">
+                    Clear filters
+                  </Button>
+                )}
+              </div>
+            </div>
           </div>
           {!plates.data ? (
             <ul className="m-0 grid list-none grid-cols-1 gap-5 p-0 sm:grid-cols-2 xl:grid-cols-3" aria-busy>
@@ -138,7 +181,21 @@ export default function Plates() {
             </ul>
           ) : shown.length === 0 ? (
             <Card className="p-6">
-              <Nothing show={show} />
+              {filtered ? (
+                <EmptyState
+                  art="no-results"
+                  title="No plates match"
+                  action={
+                    <Button icon="x" onClick={clear}>
+                      Clear filters
+                    </Button>
+                  }
+                >
+                  Nothing {WITHIN[show]}matches that. Try another name or code, or other filters.
+                </EmptyState>
+              ) : (
+                <Nothing show={show} />
+              )}
             </Card>
           ) : (
             <ul className="m-0 grid list-none grid-cols-1 gap-5 p-0 sm:grid-cols-2 xl:grid-cols-3">
@@ -151,6 +208,7 @@ export default function Plates() {
           )}
         </>
       )}
+      <NewPlateDialog open={making} onClose={() => setMaking(false)} />
     </Page>
   );
 }
@@ -160,7 +218,7 @@ function Nothing({ show }: { show: Show }) {
     case "active":
       return (
         <EmptyState art="queue-empty" title="Nothing active">
-          No plate is slicing, ready or printing. Make one from the waiting parts in All prints.
+          Nothing to slice, send or print right now. Press New plate to make one.
         </EmptyState>
       );
     case "printed":

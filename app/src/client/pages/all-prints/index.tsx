@@ -31,11 +31,12 @@ const EMPTY: Record<JobFilter, { title: string; text: string; within: string }> 
   rejected: { title: "Nothing rejected", text: "Prints that will not be printed show up here.", within: "rejected " },
   all: { title: "No prints yet", text: "Prints show up here as people send them.", within: "" },
   waiting: { title: "Nothing waiting for a plate", text: "Approved prints with copies not on a plate show up here.", within: "waiting for a plate " },
+  printable: { title: "Nothing to put on a plate", text: "Prints in the queue or done show up here.", within: "in the queue or done " },
 };
 
 /**
  * Admins: every print from everyone. Filter, search, open one to see it in
- * full, or tick parts and put them on a plate.
+ * full, or tick parts and put them on a plate (again, if they were printed).
  */
 export default function AllPrints() {
   const navigate = useNavigate();
@@ -104,7 +105,7 @@ export default function AllPrints() {
   );
 
   return (
-    <Page title="All prints" lead="Every print from everyone. Tick parts with copies waiting to put them on a plate." scene="prints" wide>
+    <Page title="All prints" lead="Every print from everyone. Tick parts to put them on a plate, even ones printed before." scene="prints" wide>
       <div ref={top} className="scroll-mt-6" />
       <Toolbar
         params={params}
@@ -158,7 +159,7 @@ export default function AllPrints() {
               all: selection.all,
               onAll: selection.onAll,
               allDisabled: selection.allDisabled,
-              label: (j) => `Pick the waiting parts of ${j.code}, ${j.title}`,
+              label: (j) => `Pick ${j.code}, ${j.title}, for a plate`,
               disabled: jobLock,
             }}
             subRows={(j) => partRows(j, selection, draw)}

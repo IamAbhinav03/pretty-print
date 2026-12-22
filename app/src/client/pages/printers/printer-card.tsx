@@ -12,6 +12,8 @@ import type { PlateView, PrinterView } from "@shared/api";
 import { PRINTER_BEDS } from "@shared/geometry/printers";
 import type { AmsTray } from "@shared/printer-state";
 
+import { LiveCamera } from "./camera";
+import { PrinterControls } from "./controls";
 import { ArtFloor, PrinterArt, slotsOf } from "./printer-art";
 import { SetUp } from "./set-up";
 import { DEVELOPER_MODE, minutesLeft, onlineOf, readingOf, slotName, type Doing } from "./words";
@@ -52,6 +54,7 @@ export function PrinterCard({
           unplugged={!printer.configured}
           className="relative mb-[24px]"
         />
+        {printer.configured && <LiveCamera key={printer.host} printer={printer} />}
       </div>
 
       <div className="flex flex-1 flex-col gap-5 border-t border-rule p-5 sm:p-6">
@@ -173,6 +176,12 @@ function OnTheBed({ printer, plate, doing }: { printer: PrinterView; plate: Plat
       {!fromPrinter && percent != null && !online && (
         <p className="mb-0 mt-2 text-[0.8rem] text-faint">Last progress saved with the plate. It updates live once the printer is connected.</p>
       )}
+      {fromPrinter && (
+        <div className="mt-3.5">
+          {/* Our plate only when the printer says it is running that plate (its task name is the plate code). */}
+          <PrinterControls printer={printer} plateCode={plate && online.subtask === plate.code ? plate.code : null} />
+        </div>
+      )}
     </div>
   );
 }
@@ -199,6 +208,9 @@ function Free({ printer, ready }: { printer: PrinterView; ready: number }) {
             "No plates are waiting for it."
           )}
         </div>
+      </div>
+      <div className="ml-auto">
+        <PrinterControls printer={printer} />
       </div>
     </div>
   );

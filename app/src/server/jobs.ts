@@ -51,7 +51,11 @@ const statusIn = (list: readonly PlateStatus[]) =>
 type ObjectOnPlate = { partId: string; n: number; plateId: string; plateCode: string; plateStatus: PlateStatus; plateCreatedAt: Date; finishedAt: Date | null };
 export type LoadedJob = { job: Job; owner: Person; parts: Array<JobPart & { objects: ObjectOnPlate[] }> };
 
-/** Jobs with their owner, parts, and every object of theirs on any plate. */
+/**
+ * Jobs with their owner, parts, and every object of theirs on any plate.
+ * Extra copies (reprints an admin added) are left out: they are not the
+ * job's, so they never count towards it and its owner never sees them.
+ */
 export async function loadJobs(where?: SQL): Promise<LoadedJob[]> {
   const rows = await db
     .select({ job: jobs, owner: { id: users.id, code: users.code, name: users.name } })
@@ -80,7 +84,7 @@ export async function loadJobs(where?: SQL): Promise<LoadedJob[]> {
         })
         .from(plateObjects)
         .innerJoin(plates, eq(plates.id, plateObjects.plateId))
-        .where(where ? inArray(plateObjects.partId, partIds) : undefined)
+        .where(and(eq(plateObjects.extra, false), where ? inArray(plateObjects.partId, partIds) : undefined))
         .orderBy(asc(plates.createdAt), asc(plateObjects.n))
     : [];
   const objectsOf = new Map<string, ObjectOnPlate[]>();
@@ -115,7 +119,8 @@ export async function queuePlaceMap(): Promise<Map<string, number>> {
     })
     .from(jobParts)
     .innerJoin(jobs, and(eq(jobs.id, jobParts.jobId), eq(jobs.state, "active")))
-    .leftJoin(plateObjects, eq(plateObjects.partId, jobParts.id))
+    // Extra copies are not the job's: they hold no place.
+    .leftJoin(plateObjects, and(eq(plateObjects.partId, jobParts.id), eq(plateObjects.extra, false)))
     .leftJoin(plates, eq(plates.id, plateObjects.plateId))
     .where(isNull(jobParts.rejectedAt))
     .groupBy(jobParts.id, jobs.id);
@@ -230,6 +235,17 @@ function matchesSearch(view: JobView, q: string): boolean {
   );
 }
 
+/** An approved job with copies waiting for a plate, in the material and colour asked for (if any). */
+export const hasWaiting = (view: Pick<JobView, "state" | "parts">, filament: Pick<JobQuery, "material" | "colour"> = {}) =>
+  view.state === "active" &&
+  view.parts.some(
+    (p) =>
+      !p.rejected &&
+      p.counts.waiting > 0 &&
+      (!filament.material || p.material === filament.material) &&
+      (!filament.colour || p.colourName.toLowerCase() === filament.colour.toLowerCase()),
+  );
+
 const SORTS: Record<JobSort, (a: JobView, b: JobView) => number> = {
   newest: (a, b) => b.createdAt.localeCompare(a.createdAt) || b.code.localeCompare(a.code),
   oldest: (a, b) => a.createdAt.localeCompare(b.createdAt) || a.code.localeCompare(b.code),
@@ -253,6 +269,8 @@ export async function listJobs(query: JobQuery, who: User): Promise<JobPage> {
   const filter = query.status ?? "all";
   views = views.filter((v) => matchesFilter(v.status, filter));
   views.sort(SORTS[query.sort ?? (scope === "all" ? "oldest" : "newest")]);
+  // The plate builder's job search: prints with copies waiting come first, then the ones to print again.
+  if (filter === "printable") views.sort((a, b) => Number(hasWaiting(b, query)) - Number(hasWaiting(a, query)));
 
   const page = Math.max(1, Math.floor(query.page ?? 1));
   return { items: views.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), total: views.length, page, pageSize: PAGE_SIZE, counts };

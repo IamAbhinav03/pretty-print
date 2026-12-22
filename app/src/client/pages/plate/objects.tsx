@@ -19,8 +19,10 @@ type Row = {
   meshUrl: string;
   /** Asked for, in all. */
   quantity: number;
-  /** "P-XXXXX-07" for each copy on this plate. */
+  /** "P-XXXXX-07" for each of the job's own copies on this plate. */
   objectCodes: string[];
+  /** Copies beyond what the job asked for (a reprint). */
+  extras: number;
 };
 
 type Group = { jobCode: string; title: string; owner: Person | null; rows: Row[] };
@@ -40,7 +42,8 @@ function groupsOf(plate: PlateDetail): Group[] {
       pictureUrl: item?.pictureUrl ?? null,
       meshUrl: part.meshUrl,
       quantity: item?.quantity ?? part.objects.length,
-      objectCodes: part.objects.map((o) => o.code),
+      objectCodes: part.objects.filter((o) => !o.extra).map((o) => o.code),
+      extras: part.objects.filter((o) => o.extra).length,
     });
     out.set(part.jobCode, group);
   }
@@ -93,7 +96,10 @@ function JobGroup({ group }: { group: Group }) {
       <ul className="m-0 mt-2.5 flex list-none flex-col gap-2 p-0">
         {group.rows.map((row) => {
           const n = numbers(row);
-          const count = row.objectCodes.length;
+          const own = row.objectCodes.length;
+          const count = own + row.extras;
+          const ownWords = n ? copyWords(n, row.quantity) : own >= row.quantity ? (own === 1 ? "1 copy" : own === 2 ? "both copies" : `all ${own} copies`) : `${own} of ${row.quantity} copies`;
+          const extraWords = row.extras === 1 ? "1 extra copy" : `${row.extras} extra copies`;
           return (
             <li key={row.partId} className="flex items-center gap-3">
               <PartThumb part={{ id: row.partId, title: row.modelName, pictureUrl: row.pictureUrl, colourHex: row.colourHex }} size={44} draw={() => draw(row)} />
@@ -104,7 +110,7 @@ function JobGroup({ group }: { group: Group }) {
                 <div className="flex flex-wrap gap-x-1.5 text-[0.8rem] text-quiet">
                   <span className="font-mono">{row.partCode}</span>
                   <span aria-hidden>·</span>
-                  <span>{n ? copyWords(n, row.quantity) : count >= row.quantity ? (count === 1 ? "1 copy" : count === 2 ? "both copies" : `all ${count} copies`) : `${count} of ${row.quantity} copies`}</span>
+                  <span>{own === 0 ? extraWords : row.extras ? `${ownWords} + ${extraWords}` : ownWords}</span>
                 </div>
               </div>
               <span className="tnum flex-none font-mono text-[0.86rem] font-semibold" aria-label={`${count} on this plate`}>

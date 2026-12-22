@@ -14,25 +14,48 @@ export const onPlates = (c: Counts) => c.printing + c.planned;
 
 type Part = Pick<PartView, "counts"> & { rejected?: PartView["rejected"] };
 
-/** Only waiting copies of approved jobs can go on a plate, and never a rejected file's. */
-export const canPlate = (job: Pick<JobView, "state">, part: Part) => job.state === "active" && !part.rejected && part.counts.waiting > 0;
+/**
+ * Any part of a print in the queue or done can go on a plate, never a
+ * rejected file: its waiting copies, or with none waiting, an extra copy
+ * (a reprint, which does not count towards the print).
+ */
+export const canPlate = (job: Pick<JobView, "state">, part: Pick<Part, "rejected">) => (job.state === "active" || job.state === "done") && !part.rejected;
+
+/** A part with copies waiting for a plate: the everyday way onto one. */
+export const hasWaiting = (job: Pick<JobView, "state">, part: Part) => job.state === "active" && !part.rejected && part.counts.waiting > 0;
+
+/** What ticking a whole print picks: its parts with copies waiting, or every part when none has any (a reprint). */
+export function platePicks<P extends Part>(job: Pick<JobView, "state"> & { parts: P[] }): P[] {
+  const can = job.parts.filter((p) => canPlate(job, p));
+  const waiting = can.filter((p) => hasWaiting(job, p));
+  return waiting.length ? waiting : can;
+}
+
+/**
+ * What ticking several prints at once picks (a run, or the whole page):
+ * every waiting part among them. Only when none is waiting, each print's
+ * parts (reprints). One print alone picks as platePicks does.
+ */
+export function bulkPicks<J extends Pick<JobView, "state"> & { parts: Part[] }>(jobs: readonly J[]): Array<[J, J["parts"][number]]> {
+  const picks = jobs.flatMap((job) => platePicks(job).map((p): [J, J["parts"][number]] => [job, p]));
+  if (jobs.length === 1) return picks;
+  const waiting = picks.filter(([job, p]) => hasWaiting(job, p));
+  return waiting.length ? waiting : picks;
+}
 
 /** Why this part cannot go on a plate, or null if it can. */
-export function partLock(job: Pick<JobView, "state">, part: Part): string | null {
+export function partLock(job: Pick<JobView, "state">, part: Pick<Part, "rejected">): string | null {
   if (job.state === "review") return "In review: approve it first";
-  if (job.state === "rejected") return "The print is rejected";
+  if (job.state === "rejected" || job.state === "sent_back") return "The print is rejected";
   if (job.state === "withdrawn") return "Cancelled";
-  if (job.state === "done") return "Marked done";
   if (part.rejected) return "This file was rejected";
-  if (part.counts.waiting > 0) return null;
-  if (part.counts.printed >= part.counts.total) return "Every copy is printed";
-  return "Nothing waiting: every copy is on a plate";
+  return null;
 }
 
 /** Why no part of this job can go on a plate, or null if some can. */
 export function jobLock(job: JobView): string | null {
   if (job.parts.some((p) => canPlate(job, p))) return null;
-  return partLock(job, { counts: job.counts });
+  return partLock(job, {}) ?? "Every file was rejected";
 }
 
 /** Why the whole print cannot be rejected right now, or null if it can. */

@@ -20,7 +20,7 @@ import { useToast } from "@client/ui/toast";
 
 import { PartEditor } from "./part-editor";
 import type { RejectTarget } from "./reject";
-import { canPlate, plural, rejectLock, rejectPrintLock } from "./rules";
+import { canPlate, hasWaiting, plural, rejectLock, rejectPrintLock } from "./rules";
 
 /* One 3D view at a time, and only once a drawer opens: three.js is heavy. */
 const ModelViewer = lazy(() => import("@client/ui/model-viewer"));
@@ -494,6 +494,16 @@ function Actions({ job, onReject }: { job: JobView; onReject: (job: RejectTarget
     );
   }
 
+  // Copies waiting go on a plate; with none waiting, one extra copy of each part (it does not count towards the print).
+  const waiting = job.parts.filter((p) => hasWaiting(job, p));
+  const again = job.parts.filter((p) => canPlate(job, p));
+  const toPlate = (parts: PartView[]) => navigate(`/plates/new?parts=${parts.map((p) => p.code).join(",")}`);
+  const printAgain = again.length > 0 && (
+    <Button kind="main" icon="plate" title="Put one more copy of each part on a plate" onClick={() => toPlate(again)}>
+      Print again
+    </Button>
+  );
+
   if (job.state === "done" || job.state === "withdrawn") {
     return (
       <>
@@ -501,11 +511,11 @@ function Actions({ job, onReject }: { job: JobView; onReject: (job: RejectTarget
         <Button icon="undo" onClick={() => setState("active")} busy={doing === "active" && "Moving"}>
           Back to the queue
         </Button>
+        {job.state === "done" && printAgain}
       </>
     );
   }
 
-  const waiting = job.parts.filter((p) => canPlate(job, p));
   return (
     <>
       <RejectPrintButton job={job} onReject={onReject} />
@@ -514,14 +524,12 @@ function Actions({ job, onReject }: { job: JobView; onReject: (job: RejectTarget
           Mark done
         </Button>
       )}
-      {waiting.length > 0 && (
-        <Button
-          kind="main"
-          icon="plate"
-          onClick={() => navigate(`/plates/new?parts=${waiting.map((p) => p.code).join(",")}`)}
-        >
+      {waiting.length > 0 ? (
+        <Button kind="main" icon="plate" onClick={() => toPlate(waiting)}>
           Add to plate
         </Button>
+      ) : (
+        printAgain
       )}
     </>
   );

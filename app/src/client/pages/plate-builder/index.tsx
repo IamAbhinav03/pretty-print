@@ -1,5 +1,5 @@
 import { useQueries } from "@tanstack/react-query";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useParams, useSearchParams } from "react-router";
 
 import { keys, request, usePlate, usePrintOptions } from "@client/lib/api";
@@ -11,12 +11,15 @@ import type { JobView, PartView, PlateDetail, PrintOptions } from "@shared/api";
 import { colourOf } from "@shared/filaments";
 import { filamentKey, groupByFilament } from "@shared/progress";
 
-import { Builder, waitingNumbers, type Known, type Start } from "./builder";
+import { Builder, type Known, type Start } from "./builder";
 import { choicesOf } from "./choices";
+import { editNumbers, extraNumbers, waitingNumbers } from "./copies";
+import { canReprint } from "./offers";
 
 /*
  * The plate builder, for admins:
- *   /plates/new?parts=J-XXXXX-1,J-YYYYY-2   every waiting copy of those parts, one tab per filament
+ *   /plates/new?parts=J-XXXXX-1,J-YYYYY-2   every waiting copy of those parts (or one extra copy of a
+ *                                           part with nothing waiting), one tab per filament
  *   /plates/:code/edit                       a plate's own objects, where they are
  */
 export default function PlateBuilder() {
@@ -54,7 +57,7 @@ function NewPlate() {
             </ButtonLink>
           }
         >
-          Tick waiting parts in All prints, then choose Add to plate. Each filament gets its own plate.
+          Tick parts in All prints and choose Add to plate, or press New plate on the Plates page. Each filament gets its own plate.
         </EmptyState>
       </Shell>
     );
@@ -86,7 +89,11 @@ function StartNew({ wanted, jobs, options, live, onReload }: { wanted: string[];
     const found = wanted.flatMap((code) => {
       const job = jobs.find((j) => j.parts.some((p) => p.code === code));
       const part = job?.parts.find((p) => p.code === code);
-      return job && part && job.state === "active" && waitingNumbers(part).length ? [{ job, part, material: part.material, colourName: part.colourName }] : [];
+      if (!job || !part || !canReprint(job.state) || part.rejected) return [];
+      // Every waiting copy; with none waiting (all on plates, printed, or the print is done), one extra copy.
+      const pool = job.state === "active" ? waitingNumbers(part) : [];
+      const copies = pool.length ? pool : extraNumbers(part.quantity, [], 1);
+      return [{ job, part, material: part.material, colourName: part.colourName, copies, pool }];
     });
     if (found.length === 0) return null;
     const tabs = groupByFilament(found).map((g) => ({
@@ -94,9 +101,9 @@ function StartNew({ wanted, jobs, options, live, onReload }: { wanted: string[];
       material: g.material,
       colourName: g.colourName,
       colourHex: colourOf(g.material, g.colourName)?.hex ?? g.parts[0]!.part.colourHex,
-      parts: g.parts.map(({ part }) => ({ id: part.id, copies: waitingNumbers(part) })),
+      parts: g.parts.map(({ part, copies }) => ({ id: part.id, copies })),
     }));
-    const known: Known[] = found.map(({ job, part }) => ({ part, jobTitle: job.title, tab: filamentKey(part), pool: waitingNumbers(part) }));
+    const known: Known[] = found.map(({ job, part, copies, pool }) => ({ part, jobTitle: job.title, tab: filamentKey(part), pool: [...new Set([...pool, ...copies])] }));
     return { tabs, known, skipped: wanted.filter((code) => !found.some((f) => f.part.code === code)) };
   });
 
@@ -106,14 +113,14 @@ function StartNew({ wanted, jobs, options, live, onReload }: { wanted: string[];
         <EmptyState
           art="queue-empty"
           size="l"
-          title="Nothing left to put on a plate"
+          title="Nothing here can go on a plate"
           action={
             <ButtonLink to="/prints" kind="main" icon="table">
               Back to All prints
             </ButtonLink>
           }
         >
-          Every copy of {wanted.length === 1 ? "that part" : "those parts"} is already on a plate, printed, rejected or cancelled.
+          {wanted.length === 1 ? "That part is" : "Those parts are"} in review, rejected or cancelled. Only prints in the queue or done can go on a plate.
         </EmptyState>
       </Shell>
     );
@@ -129,19 +136,29 @@ function EditPlate({ code }: { code: string }) {
   const jobCodes = useMemo(() => [...new Set((plate.data?.parts ?? []).map((p) => p.jobCode))], [plate.data]);
   const queries = useJobsByCode(jobCodes);
   const [round, setRound] = useState(0);
+  // What the builder opened with. Saving, slicing or sending from it changes the plate (it may stop being
+  // editable, or gain a job), and the builder must stay put through that, so only the first load decides.
+  const opened = useRef<{ plate: PlateDetail; jobs: JobView[]; options: PrintOptions } | null>(null);
   const title = `Edit ${code}`;
 
   const jobs = queries.flatMap((q) => (q.data ? [q.data] : []));
-  if (plate.data && !plate.data.editable) return <Refused plate={plate.data} />;
-  const failed = (plate.error && !plate.data ? plate.error : null) ?? queries.find((q) => q.error && !q.data)?.error ?? (options.error && !options.data ? options.error : null);
-  if (failed) return <Broken title={title} error={failed} onRetry={() => void Promise.all([plate.refetch(), options.refetch(), ...queries.map((q) => q.refetch())])} />;
-  if (!plate.data || jobs.length < jobCodes.length || !options.data) return <Loading title={title} />;
+  if (!opened.current) {
+    if (plate.data && !plate.data.editable) return <Refused plate={plate.data} />;
+    const failed = (plate.error && !plate.data ? plate.error : null) ?? queries.find((q) => q.error && !q.data)?.error ?? (options.error && !options.data ? options.error : null);
+    if (failed) return <Broken title={title} error={failed} onRetry={() => void Promise.all([plate.refetch(), options.refetch(), ...queries.map((q) => q.refetch())])} />;
+    if (!plate.data || jobs.length < jobCodes.length || !options.data) return <Loading title={title} />;
+    opened.current = { plate: plate.data, jobs, options: options.data };
+  }
+  const start = opened.current;
 
   const reload = async () => {
     await Promise.all([plate.refetch(), ...queries.map((q) => q.refetch())]);
+    opened.current = null;
     setRound((n) => n + 1);
   };
-  return <StartEdit key={round} plate={plate.data} jobs={jobs} options={options.data} live={partsOf(jobs)} onReload={() => void reload()} />;
+  // The parts as they are now, over the ones it opened with.
+  const live = new Map([...partsOf(start.jobs), ...partsOf(jobs)]);
+  return <StartEdit key={round} plate={start.plate} jobs={start.jobs} options={start.options} live={live} onReload={() => void reload()} />;
 }
 
 function StartEdit({ plate, jobs, options, live, onReload }: { plate: PlateDetail; jobs: JobView[]; options: PrintOptions; live: Map<string, PartView>; onReload: () => void }) {
@@ -152,16 +169,10 @@ function StartEdit({ plate, jobs, options, live, onReload }: { plate: PlateDetai
       const job = jobs.find((j) => j.code === pp.jobCode);
       const part = job?.parts.find((p) => p.id === pp.partId);
       if (!job || !part) return [];
-      // Each object's copy number, from where its code sits in the part's copies.
-      const used = new Set<number>();
-      const numbers = pp.objects.map((o) => {
-        const i = part.copies.findIndex((c) => c.objectCode === o.code);
-        let n = i >= 0 ? i + 1 : part.quantity + o.n;
-        while (used.has(n)) n += 1;
-        used.add(n);
-        return n;
-      });
-      known.push({ part, jobTitle: job.title, tab: key, pool: [...new Set([...numbers, ...waitingNumbers(part)])] });
+      // Each object's copy number: from where its code sits in the part's copies; extra copies after the quantity.
+      const waiting = job.state === "active" && !part.rejected ? waitingNumbers(part) : [];
+      const numbers = editNumbers(part.quantity, pp.objects, part.copies.map((c) => c.objectCode), waiting);
+      known.push({ part, jobTitle: job.title, tab: key, pool: [...new Set([...numbers, ...waiting])] });
       return [{ id: part.id, copies: numbers, paint: pp.paint, matrices: pp.objects.map((o) => o.matrix) }];
     });
     return {

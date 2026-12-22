@@ -3,12 +3,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JobView, PartView } from "@shared/api";
 import type { Checked } from "@client/ui/checkbox";
 
-import { canPlate } from "./rules";
+import { bulkPicks, canPlate, platePicks } from "./rules";
 
 /*
  * Picked parts, by part code. Picks stay while you page, search and filter,
- * so a plate can gather parts from anywhere in the list. Only parts with
- * waiting copies can be picked: those are the ones a plate can take.
+ * so a plate can gather parts from anywhere in the list. Any part of a print
+ * in the queue or done can be picked: its waiting copies go on the plate, or
+ * with none waiting, one extra copy (a reprint).
  */
 
 export type Picked = { code: string; jobCode: string; jobTitle: string; owner: string };
@@ -45,26 +46,25 @@ export function useSelection(rows: JobView[]) {
     });
   }, []);
 
-  const pickable = (job: JobView): Array<[JobView, PartView]> => job.parts.filter((p) => canPlate(job, p)).map((p) => [job, p]);
+  const everyPart = (job: JobView): Array<[JobView, PartView]> => job.parts.filter((p) => canPlate(job, p)).map((p) => [job, p]);
 
   const jobChecked = (job: JobView): Checked => {
-    const can = job.parts.filter((p) => canPlate(job, p));
-    const n = can.filter((p) => picked.has(p.code)).length;
-    return n === 0 ? false : n === can.length ? true : "some";
+    if (!job.parts.some((p) => picked.has(p.code))) return false;
+    return platePicks(job).every((p) => picked.has(p.code)) ? true : "some";
   };
 
-  /** Tick a job: all its waiting parts. Shift-tick: every job between the last one ticked and this one. */
+  /** Tick a job: its waiting parts (or all of them). Untick: all of them. Shift-tick: every job between the last one ticked and this one. */
   const toggleJob = (job: JobView, on: boolean, shift: boolean) => {
     const from = shift && anchor.current ? rows.findIndex((r) => r.code === anchor.current) : -1;
     const to = rows.findIndex((r) => r.code === job.code);
     const run = from >= 0 && to >= 0 ? rows.slice(Math.min(from, to), Math.max(from, to) + 1) : [job];
-    setParts(run.flatMap(pickable), on);
+    setParts(on ? bulkPicks(run) : run.flatMap(everyPart), on);
     anchor.current = job.code;
   };
 
   const togglePart = (job: JobView, part: PartView, on: boolean) => setParts([[job, part]], on);
 
-  const pagePickable = rows.flatMap(pickable);
+  const pagePickable = bulkPicks(rows);
   const pageOn = pagePickable.filter(([, p]) => picked.has(p.code)).length;
   const all: Checked = pageOn === 0 ? false : pageOn === pagePickable.length ? true : "some";
   const onAll = (on: boolean) => setParts(pagePickable, on);

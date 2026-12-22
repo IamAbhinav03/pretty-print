@@ -1,6 +1,14 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+
 import { Client } from "basic-ftp";
 
-import type { Ack, PrinterLink } from "./link";
+import { DATA_DIR } from "@server/storage";
+
+import { DEV_MODE_HELP, ackError, ackSucceeded } from "./ack";
+import type { PrinterLink } from "./link";
+import { addPrinterPictures } from "./printer-picture";
 
 /**
  * Starting a print over the LAN, as Bambu Studio does it:
@@ -27,10 +35,13 @@ export type PrintOptions = {
   bedLevelling: boolean;
   flowCali: boolean;
   timelapse: boolean;
+  /**
+   * The pictures for the printer's screen (absolute paths to the 512 px and
+   * 128 px PNGs). Sent inside a copy of the file; the plate's own file is
+   * left as it is. Left out, or unreadable: the print goes without them.
+   */
+  pictures?: { large: string; small: string } | null;
 };
-
-const DEV_MODE_HELP =
-  "The printer rejected the command because it is not in Developer Mode. On the printer: Settings → Network → LAN Only Mode on, then Developer Mode on.";
 
 /** Copy the file to the printer's storage root. One connection at a time; the printer limits them. */
 export async function uploadToPrinter(host: string, accessCode: string, localFile: string, remoteName: string) {
@@ -78,17 +89,35 @@ function mapping(tray: number | null) {
   return { useAms: true, ams: [tray], ams2: [{ ams_id: Math.floor(tray / 4), slot_id: tray % 4 }] };
 }
 
-function failure(ack: Ack, what: string) {
-  const reason = `${ack.reason ?? ""} ${ack.errCode ?? ""}`;
-  if (/verify|sign/i.test(reason) || (ack.errCode && ack.errCode >= 84033543 && ack.errCode <= 84033548)) return new Error(DEV_MODE_HELP);
-  return new Error(`The printer would not ${what}${ack.reason ? `: ${ack.reason}` : ""}${ack.errCode ? ` (${ack.errCode})` : ""}.`);
+/**
+ * A copy of the plate with the printer's pictures in it, in DATA_DIR/work,
+ * or null when they could not be added (the print still goes, without them).
+ * The caller deletes the copy.
+ */
+function withPictures(localFile: string, pictures: { large: string; small: string }, copy: string): string | null {
+  try {
+    const bytes = addPrinterPictures(fs.readFileSync(localFile), { large: fs.readFileSync(pictures.large), small: fs.readFileSync(pictures.small) });
+    fs.mkdirSync(path.dirname(copy), { recursive: true });
+    fs.writeFileSync(copy, bytes, { flag: "wx" });
+    return copy;
+  } catch (error) {
+    console.warn(`[send] sending ${path.basename(localFile)} without its printer picture:`, (error as Error).message);
+    fs.rmSync(copy, { force: true });
+    return null;
+  }
 }
 
 /** Upload the plate, then tell the printer to print plate 1 of it. */
 export async function uploadAndPrint(link: PrinterLink, options: PrintOptions) {
   if (link.state.commandsAllowed === false) throw new Error(DEV_MODE_HELP);
   const remoteName = `${options.taskName}.gcode.3mf`;
-  await uploadToPrinter(options.host, options.accessCode, options.localFile, remoteName);
+  const copy = path.join(DATA_DIR, "work", `send-${crypto.randomUUID()}.gcode.3mf`);
+  try {
+    const file = (options.pictures && withPictures(options.localFile, options.pictures, copy)) || options.localFile;
+    await uploadToPrinter(options.host, options.accessCode, file, remoteName);
+  } finally {
+    fs.rmSync(copy, { force: true });
+  }
   const map = mapping(options.amsTray);
   const ack = await link.command(
     "project_file",
@@ -120,12 +149,22 @@ export async function uploadAndPrint(link: PrinterLink, options: PrintOptions) {
     15_000,
   );
   // No answer is not proof of failure (some firmware stays quiet); the tracker sees the job start.
-  if (ack && ack.result !== "success") throw failure(ack, "start the print");
+  if (ack && !ackSucceeded(ack)) throw ackError(ack, "start the print");
 }
 
 /** Pause, resume or stop whatever is printing. */
 export async function sendCommand(link: PrinterLink, action: "pause" | "resume" | "stop") {
   if (link.state.commandsAllowed === false) throw new Error(DEV_MODE_HELP);
   const ack = await link.command(action, { param: "" });
-  if (ack && ack.result !== "success") throw failure(ack, action);
+  if (ack && !ackSucceeded(ack)) throw ackError(ack, action);
+}
+
+/**
+ * Send the print head home, as Bambu Studio's axis control does when the
+ * printer is not printing: one G-code line, "G28 \n" (DevAxisCtrl.cpp).
+ */
+export async function goHome(link: PrinterLink) {
+  if (link.state.commandsAllowed === false) throw new Error(DEV_MODE_HELP);
+  const ack = await link.command("gcode_line", { param: "G28 \n" }, 8_000);
+  if (ack && !ackSucceeded(ack)) throw ackError(ack, "go home");
 }

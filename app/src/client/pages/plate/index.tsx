@@ -16,6 +16,7 @@ import type { SettablePlateStatus } from "@shared/status";
 import { PlateFacts } from "./facts";
 import { NowCard } from "./now";
 import { PlateObjects } from "./objects";
+import { PlateName } from "./rename";
 import { PlateStage } from "./stage";
 import { objects } from "./words";
 
@@ -26,7 +27,7 @@ const back = (
   </Link>
 );
 
-/** One plate: the thing in 3D, what is on it, where it is up to, and what to do next. */
+/** One plate: its name over its code, the thing in 3D, what is on it, where it is up to, and what to do next. */
 export default function PlatePage() {
   const { code = "" } = useParams();
   const plate = usePlate(code);
@@ -96,16 +97,18 @@ function Plate({ plate }: { plate: PlateDetail }) {
   const prints = new Set(plate.items.map((i) => i.jobCode)).size;
   return (
     <Page
-      title={plate.code}
-      mono
+      title={plate.name}
       kicker={back}
       scene="plates"
       lead={
-        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-          <PlateBadge status={plate.status} />
-          {plate.demo && <Tag>Demo</Tag>}
-          <span>
-            {objects(plate.objectCount)} from {prints === 1 ? "1 print" : `${prints} prints`}, on the {plate.printer.name}.
+        <span className="flex flex-col gap-2.5">
+          <PlateName plate={plate} />
+          <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+            <PlateBadge status={plate.status} />
+            {plate.demo && <Tag>Demo</Tag>}
+            <span>
+              {objects(plate.objectCount)} from {prints === 1 ? "1 print" : `${prints} prints`}, on the {plate.printer.name}.
+            </span>
           </span>
         </span>
       }

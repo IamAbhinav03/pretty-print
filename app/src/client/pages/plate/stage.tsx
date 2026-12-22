@@ -123,8 +123,14 @@ export function PlateStage({ plate }: { plate: PlateDetail }) {
           </Middle>
         ) : (
           <Middle>
-            <EmptyState art="no-results" title="Nothing sliced to show" size="s">
-              {plate.status === "failed" ? "Slicing failed. The reason is on the right." : plate.status === "cancelled" ? "It was taken apart." : "There is no sliced file for this plate."}
+            <EmptyState art="no-results" title={plate.status === "draft" ? "Not sliced yet" : "Nothing sliced to show"} size="s">
+              {plate.status === "draft"
+                ? "Slice it, and its layers show here."
+                : plate.status === "failed"
+                  ? "Slicing failed. The reason is on the right."
+                  : plate.status === "cancelled"
+                    ? "It was taken apart."
+                    : "There is no sliced file for this plate."}
             </EmptyState>
           </Middle>
         )}

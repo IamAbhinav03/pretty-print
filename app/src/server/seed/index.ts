@@ -10,6 +10,7 @@ import { withCode } from "@server/ids";
 import { removeStored, storeModel, writeModel } from "@server/storage";
 import { colourOf, type Colour } from "@shared/filaments";
 import { PRINTER_BEDS } from "@shared/geometry/printers";
+import { tidyPlateName, uniqueName } from "@shared/plate-name";
 import { DEFAULT_SETTINGS } from "@shared/print-settings";
 import type { JobState, PlateStatus } from "@shared/status";
 
@@ -519,8 +520,12 @@ export async function seedDemo(): Promise<boolean> {
   });
 
   const adminId = userIds[0]!;
+  // Each plate is named after the first print on it, kept unique as the plate builder does: "Coat hooks", "Coat hooks (1)"…
+  const names = (await db.select({ name: plates.name }).from(plates)).map((r) => r.name);
   for (const spec of plateSpecs.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
     const printer = printerOf(spec.printer);
+    const name = uniqueName(tidyPlateName(specs[spec.copies[0]!.copy.jobIndex]!.title), names);
+    names.push(name);
     const grams = Math.round(spec.copies.reduce((g, c) => g + c.copy.grams, 0) * 1.06 * 10) / 10;
     const sliced = !["slicing", "failed"].includes(spec.status) || Boolean(spec.printError);
     const [plate] = await withCode("plate", (code) =>
@@ -528,6 +533,7 @@ export async function seedDemo(): Promise<boolean> {
         .insert(plates)
         .values({
           code,
+          name,
           printerId: printer.id,
           createdBy: adminId,
           status: spec.status,

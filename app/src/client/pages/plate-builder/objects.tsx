@@ -1,6 +1,6 @@
 import { useEffect, useRef, type MouseEvent } from "react";
 
-import { Badge } from "@client/ui/badge";
+import { Badge, Tag } from "@client/ui/badge";
 import { PartThumb, type Thumbable } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
 
@@ -12,6 +12,8 @@ export type ObjectRow = {
   partCode: string;
   /** Copy number within the part. */
   n: number;
+  /** A copy beyond what the job asked for (a reprint). */
+  extra?: boolean;
   thumb: Thumbable;
 };
 
@@ -61,8 +63,15 @@ export function ObjectList({
                 <span className={`block truncate text-[0.9rem] font-semibold ${bad ? "text-back-deep" : "text-text"}`} title={row.name}>
                   {row.name}
                 </span>
-                <span className="block truncate font-mono text-[0.78rem] text-quiet">
-                  {row.partCode} · copy {row.n}
+                <span className="flex min-w-0 items-center gap-1.5 text-[0.78rem] text-quiet">
+                  <span className="truncate font-mono">
+                    {row.partCode} · copy {row.n}
+                  </span>
+                  {row.extra && (
+                    <span title="A copy beyond what the print asked for. It does not count towards the print.">
+                      <Tag tone="link">Extra</Tag>
+                    </span>
+                  )}
                 </span>
               </span>
               {bad ? (

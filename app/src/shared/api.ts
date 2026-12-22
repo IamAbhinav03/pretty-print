@@ -197,7 +197,10 @@ export type PlateItemView = {
   jobTitle: string;
   modelName: string;
   owner: Person;
+  /** Copies of it on this plate, extra ones included. */
   copies: number;
+  /** Of those, extra copies beyond what its job asked for (reprints). */
+  extras: number;
   quantity: number;
   colourHex: string;
   pictureUrl: string | null;
@@ -250,7 +253,8 @@ export type PlateView = {
   finishedAt: string | null;
 };
 
-export type PlateObjectView = { id: string; code: string; n: number; partId: string; matrix: number[] };
+/** `extra`: a copy beyond what its job asked for (a reprint). */
+export type PlateObjectView = { id: string; code: string; n: number; partId: string; matrix: number[]; extra: boolean };
 
 /** One plate, with every object and where it sits. */
 export type PlateDetail = PlateView & {
@@ -327,6 +331,10 @@ export type PlateUpdate = NewPlateInput;
 
 export type PlateStatusInput = { status: SettablePlateStatus };
 export type SendInput = { amsTray: number | null; bedLevelling: boolean; flowCali: boolean; timelapse: boolean };
+/** PATCH /plates/:code. Blank is "Untitled"; a name in use gets " (1)", " (2)"… */
+export type PlateRename = { name: string };
+/** POST /plates/:code/slice, for a plate not sliced yet: with `send`, it goes to its printer once sliced. */
+export type SliceInput = { send?: SendInput };
 export type ControlInput = { action: "pause" | "resume" | "stop" };
 
 /* ---------- printers (admins) ---------- */

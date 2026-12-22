@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 
+import { useSlicing } from "@client/lib/api";
 import { Creature } from "@client/ui/creature";
 import { PercentBar } from "@client/ui/progress";
-import type { SlicingView } from "@shared/api";
+import { PLATE_LABEL, PLATE_TONE, TONE_CLASS } from "@client/ui/status";
+import type { PlateView, SlicingView } from "@shared/api";
 
 /** "42 s", "3 min 05 s". */
 export function soFar(ms: number) {
@@ -31,6 +33,33 @@ export function aheadWords(ahead: number | null) {
 }
 
 /**
+ * Where a plate is up to, in a word or two for a tab: "42%", "Waiting",
+ * "Sliced", "Failed", "Not sliced", "Printing". A dot in its status colour
+ * goes with the word, never instead of it.
+ */
+export function SliceWord({ plate }: { plate: PlateView | undefined }) {
+  const slicing = useSlicing(plate?.code, plate?.status === "slicing");
+  const tone = plate ? TONE_CLASS[PLATE_TONE[plate.status]] : null;
+  const word = !plate
+    ? "…"
+    : plate.status === "slicing"
+      ? slicing.data?.state === "slicing"
+        ? `${Math.round(slicing.data.percent ?? 0)}%`
+        : "Waiting"
+      : plate.status === "failed" && !plate.hasFile
+        ? "Failed"
+        : plate.status === "ready" && plate.hasFile
+          ? "Sliced"
+          : PLATE_LABEL[plate.status];
+  return (
+    <span className={`inline-flex items-center gap-1 text-[0.76rem] font-semibold ${tone?.text ?? "text-quiet"}`}>
+      {tone && <span aria-hidden className={`size-[7px] rounded-full ${tone.dot}`} />}
+      <span className="tnum">{word}</span>
+    </span>
+  );
+}
+
+/**
  * A plate being sliced: its critter at work, a marker bar, how many are
  * ahead or which step it is on, and the time so far. `seed` picks the
  * critter (the plate's id gives each plate its own).
@@ -50,7 +79,16 @@ export function SlicingCard({ code, seed, slicing, again, action, compact }: { c
           <Creature seed={seed} size={compact ? 48 : 72} pose={waiting ? "sleep" : "walk"} title={waiting ? "Napping until its turn" : "Slicing away"} />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="text-[1.15rem] font-bold leading-tight">{title}</h2>
+          <h2 className="text-[1.15rem] font-bold leading-tight">
+            {waiting ? (
+              title
+            ) : (
+              <>
+                Slicing <span className="font-mono">{code}</span>
+                {again ? " again" : ""}
+              </>
+            )}
+          </h2>
           <p className="mt-1 text-[0.92rem] leading-snug text-quiet">{line}</p>
         </div>
         {!waiting && <span className="tnum font-hand text-[2.1rem] font-bold leading-none text-text">{Math.round(percent)}%</span>}

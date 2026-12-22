@@ -10,7 +10,7 @@ import type { PlateView } from "@shared/api";
 import { minutesLeft, objects } from "../plate/words";
 import { PlatePicture } from "./plate-picture";
 
-/** One plate: its picture, code and status, what it prints in and on, and how far along it is. */
+/** One plate: its picture, name over its code, status, what it prints in and on, and how far along it is. */
 export function PlateCard({ plate }: { plate: PlateView }) {
   const titles = [...new Set(plate.items.map((i) => i.jobTitle))];
   const prints = titles.length;
@@ -30,7 +30,10 @@ export function PlateCard({ plate }: { plate: PlateView }) {
       <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 max-sm:gap-2.5 max-sm:p-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="font-mono text-[1.02rem] font-semibold leading-tight group-hover:text-link">{plate.code}</div>
+            <div className="truncate text-[1.02rem] font-bold leading-tight group-hover:text-link" title={plate.name}>
+              {plate.name}
+            </div>
+            <div className="mt-0.5 font-mono text-[0.8rem] text-faint">{plate.code}</div>
             <div className="mt-1 truncate text-[0.88rem] text-quiet" title={titles.join(", ")}>
               {titles.length ? (prints > 2 ? `${titles.slice(0, 2).join(", ")} and ${prints - 2} more` : titles.join(", ")) : "Nothing on it"}
             </div>
@@ -64,6 +67,18 @@ export function PlateCard({ plate }: { plate: PlateView }) {
           <p className="flex items-start gap-1.5 text-[0.84rem] leading-snug text-back-deep">
             <PixelIcon name="warning" size={12} className="mt-[3px] flex-none" />
             <span className="line-clamp-2">{plate.printError ?? (plate.error ? "Slicing failed." : "It failed.")}</span>
+          </p>
+        )}
+        {plate.status === "ready" && plate.sendError && (
+          <p className="flex items-start gap-1.5 text-[0.84rem] leading-snug text-back-deep">
+            <PixelIcon name="warning" size={12} className="mt-[3px] flex-none" />
+            <span className="line-clamp-2">Not sent: {plate.sendError}</span>
+          </p>
+        )}
+        {plate.sendQueued && (plate.status === "slicing" || plate.status === "ready") && (
+          <p className="flex items-start gap-1.5 text-[0.84rem] leading-snug text-quiet">
+            <PixelIcon name="send" size={12} className="mt-[3px] flex-none" />
+            <span>Goes to the {plate.printer.name} once sliced</span>
           </p>
         )}
       </div>

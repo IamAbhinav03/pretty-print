@@ -11,6 +11,10 @@ RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 FROM node:22-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000
+# ffmpeg turns the printers' RTSPS camera streams into pictures for the Printers page.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 1001 app && useradd --system --uid 1001 --gid app app \
  && mkdir -p /data /models && chown app:app /data /models
 COPY --from=build --chown=app:app /app/package.json ./

@@ -63,6 +63,18 @@ export function printerProblem(printer: PrinterView | undefined, name: string): 
   return null;
 }
 
+/**
+ * What stops a plate going to this printer at all, or null: not set up, not
+ * answering, or not taking commands. A busy printer is not on the list: it
+ * may be free by the time a plate is sliced, so that stays a heads-up.
+ */
+export function cannotSend(printer: PrinterView | undefined, name: string): string | null {
+  if (!printer) return null;
+  const live = printer.live;
+  if (printer.configured && live?.connection === "online" && live.commandsAllowed !== false) return null;
+  return printerProblem(printer, name);
+}
+
 /** "A1", "HT1", or which outside spool. */
 export function slotName(tray: AmsTray, trays: AmsTray[]) {
   if (tray.unit < 0) {

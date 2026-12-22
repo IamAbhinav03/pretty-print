@@ -94,6 +94,7 @@ export const TONE_ICON: Record<Tone, IconName> = {
 
 /** Doodles for statuses that say more than their tone. */
 export const STATUS_ICON: Partial<Record<JobStatus | PlateStatus, IconName>> = {
+  draft: "note",
   slicing: "layers",
   ready: "flag",
   sending: "send",

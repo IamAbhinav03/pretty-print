@@ -1,0 +1,100 @@
+import { and, eq, isNotNull } from "drizzle-orm";
+
+import { getLink } from "@server/bambu/monitor";
+import { uploadAndPrint } from "@server/bambu/send";
+import { db } from "@server/db";
+import { plates } from "@server/db/schema";
+import { announce } from "@server/events";
+import { HttpError } from "@server/http";
+import { getPlateById, type PlateRow } from "@server/plates";
+import { dataPath } from "@server/storage";
+import type { SendInput } from "@shared/api";
+
+/** What a printer reports while it has nothing on: free to start a print. */
+const IDLE = new Set(["IDLE", "FINISH", "FAILED"]);
+
+/**
+ * Upload a ready plate's file to its printer and start it. The plate is
+ * "sending" until the printer reports it running; the tracker takes over
+ * from there. It is claimed before the upload, so a double click (or the
+ * automatic send and a person at once) cannot send it twice, and it goes
+ * back to ready if the upload or the start fails. Answers the HTTP error
+ * to show when it cannot.
+ */
+export async function sendPlate(plate: PlateRow, options: SendInput): Promise<void> {
+  if (plate.status !== "ready") throw new HttpError(409, "Only a ready plate can be sent.");
+  // A demo plate may have been sliced for a preview; it still belongs to nobody real.
+  if (plate.demo) throw new HttpError(409, plate.outputPath ? "This is a demo plate: it was sliced for a preview only, so it is not sent to a printer." : "This is a demo plate: it was never really sliced, so there is nothing to send.");
+  if (!plate.outputPath) throw new HttpError(409, "It has no sliced file yet.");
+  const { printer } = plate;
+  if (!printer.host || !printer.accessCode || !printer.serial) throw new HttpError(409, `The ${printer.name} is not set up yet. Add its details on the Printers page.`);
+  const link = getLink(printer.id);
+  if (!link || link.state.connection !== "online") throw new HttpError(409, `The ${printer.name} is not answering right now.`);
+  if (!IDLE.has(link.state.gcodeState ?? "IDLE")) throw new HttpError(409, `The ${printer.name} is busy with another print.`);
+
+  const claimed = await db
+    .update(plates)
+    .set({ status: "sending", taskName: plate.code, amsTray: options.amsTray, printError: null, sendOptions: null, sendError: null, sentAt: new Date(), progress: null })
+    .where(and(eq(plates.id, plate.id), eq(plates.status, "ready")))
+    .returning({ id: plates.id });
+  if (claimed.length === 0) throw new HttpError(409, "Someone else is already sending this plate.");
+  announce("plates", "queue");
+  try {
+    await uploadAndPrint(link, {
+      host: printer.host,
+      accessCode: printer.accessCode,
+      localFile: dataPath(plate.outputPath),
+      taskName: plate.code,
+      bedType: plate.bedType,
+      // The pictures the printer shows on its screen, when the plate builder drew them.
+      pictures: plate.printPicturePath && plate.printPictureSmallPath ? { large: dataPath(plate.printPicturePath), small: dataPath(plate.printPictureSmallPath) } : null,
+      ...options,
+    });
+  } catch (error) {
+    await db
+      .update(plates)
+      .set({ status: "ready", taskName: null, sentAt: null })
+      .where(and(eq(plates.id, plate.id), eq(plates.status, "sending")));
+    announce("plates", "queue");
+    throw new HttpError(502, (error as Error).message || "Sending failed.");
+  }
+}
+
+/**
+ * "Send to print": a plate that was sliced with send options goes to its
+ * printer as soon as it is ready. Tried once: the options are cleared
+ * first, whatever happens. If it cannot go, the plate stays ready and
+ * `sendError` says why, for the plate's page. Never throws.
+ */
+export async function sendQueued(plateId: string): Promise<void> {
+  try {
+    const plate = await getPlateById(plateId);
+    if (!plate?.sendOptions) return;
+    const options = plate.sendOptions;
+    // Whoever clears the ask sends it; anyone else (an edit a moment ago) leaves it be.
+    const took = await db
+      .update(plates)
+      .set({ sendOptions: null })
+      .where(and(eq(plates.id, plate.id), eq(plates.revision, plate.revision), isNotNull(plates.sendOptions)))
+      .returning({ id: plates.id });
+    if (took.length === 0) return;
+    if (plate.status !== "ready") {
+      announce("plates");
+      return;
+    }
+    try {
+      await sendPlate(plate, options);
+      console.log(`[plates] ${plate.code} sliced and sent to the ${plate.printer.name}`);
+    } catch (error) {
+      const message = error instanceof HttpError ? error.message : "Sending failed.";
+      console.warn(`[plates] ${plate.code} was sliced but not sent:`, message);
+      await db
+        .update(plates)
+        .set({ sendError: message })
+        .where(and(eq(plates.id, plate.id), eq(plates.revision, plate.revision), eq(plates.status, "ready")));
+      announce("plates");
+    }
+  } catch (error) {
+    console.error("[plates] sending a sliced plate stopped unexpectedly:", error);
+  }
+}

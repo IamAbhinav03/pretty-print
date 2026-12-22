@@ -1,4 +1,4 @@
-import { TransactionRollbackError, and, asc, count, desc, eq, inArray, ne, notInArray, type SQL } from "drizzle-orm";
+import { TransactionRollbackError, and, asc, count, desc, eq, ilike, inArray, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 
 import { getLink } from "@server/bambu/monitor";
 import { db, type Db } from "@server/db";
@@ -8,8 +8,9 @@ import { HttpError } from "@server/http";
 import { objectCode, partCode, withCode } from "@server/ids";
 import { partUrls, personOf, versionOf } from "@server/jobs";
 import { SlicerError, slicePlate, sliceProgress, slicerHealth } from "@server/slicer";
-import type { NewPlateInput, Person, PlateDetail, PlateView, SlicingView } from "@shared/api";
+import type { NewPlateInput, Person, PlateDetail, PlateView, SendInput, SlicingView } from "@shared/api";
 import { colourOf } from "@shared/filaments";
+import { stemOf, tidyPlateName, uniqueNames } from "@shared/plate-name";
 import { DEFAULT_PRINTER, PRINTER_BEDS, type PrinterId } from "@shared/geometry/printers";
 import { toBambuOverrides } from "@shared/print-settings";
 import { HOLDING_PLATE_STATUSES } from "@shared/progress";
@@ -114,6 +115,7 @@ export function toPlateView(plate: PlateRow): PlateView {
       modelName: part.modelName,
       owner,
       copies: copiesOf(part.id),
+      extras: plate.objects.filter((o) => o.partId === part.id && o.extra).length,
       quantity: part.quantity,
       colourHex: part.colourHex,
       pictureUrl: partUrls(part).pictureUrl,
@@ -141,7 +143,7 @@ export function toPlateDetail(plate: PlateRow): PlateDetail {
       paint,
       objects: plate.objects
         .filter((o) => o.partId === part.id)
-        .map((o) => ({ id: o.id, code: objectCode(plate.code, o.n), n: o.n, partId: o.partId, matrix: o.matrix })),
+        .map((o) => ({ id: o.id, code: objectCode(plate.code, o.n), n: o.n, partId: o.partId, matrix: o.matrix, extra: o.extra })),
     })),
   };
 }
@@ -161,11 +163,42 @@ const STATE_WORDS: Record<JobState, string> = {
 };
 
 /**
+ * What plates ask of one part: `copies` are the job's own and need that many
+ * waiting; `extras` are reprints beyond what the job asked for and need none.
+ * A bare number is copies only.
+ */
+export type Want = { copies: number; extras: number };
+
+const asWant = (want: number | Want): Want => (typeof want === "number" ? { copies: want, extras: 0 } : want);
+
+/** Jobs whose parts may get extra copies: in the queue, or done. */
+const REPRINTABLE: readonly JobState[] = ["active", "done"];
+
+/**
+ * Why a part cannot go on a plate as asked, or null if it can. `free` is how
+ * many of its copies are waiting. Pure: claimCopies asks it once it holds the rows.
+ */
+export function refusal(part: { code: string; jobCode: string; state: JobState; rejected: boolean; free: number }, want: number | Want): string | null {
+  const { copies, extras } = asWant(want);
+  if (copies <= 0 && extras <= 0) return null;
+  if (copies > 0 && part.state === "done") return `${part.jobCode} is done, so only extra copies of it can go on a plate.`;
+  const allowed: readonly JobState[] = copies > 0 ? ["active"] : REPRINTABLE;
+  if (!allowed.includes(part.state)) return `${part.jobCode} is ${STATE_WORDS[part.state]}, so it cannot go on a plate.`;
+  if (part.rejected) return `${part.code} was rejected, so it cannot go on a plate.`;
+  if (copies > part.free) {
+    const { free, code } = part;
+    return free <= 0 ? `Every copy of ${code} is already on a plate.` : `Only ${free} ${free === 1 ? "copy" : "copies"} of ${code} ${free === 1 ? "is" : "are"} waiting, not ${copies}.`;
+  }
+  return null;
+}
+
+/**
  * Make sure every part has enough copies waiting, holding each part's row so
  * two admins cannot plan the same copies at once. Copies on `exceptPlateId`
- * count as free (that plate is being changed). Answers 409 with the reason.
+ * count as free (that plate is being changed); extra copies hold nothing.
+ * Answers 409 with the reason.
  */
-export async function claimCopies(tx: Tx, wants: Map<string, number>, exceptPlateId?: string) {
+export async function claimCopies(tx: Tx, wants: ReadonlyMap<string, number | Want>, exceptPlateId?: string) {
   const ids = [...wants.keys()].sort();
   if (ids.length === 0) return;
   const rows = await tx
@@ -180,32 +213,45 @@ export async function claimCopies(tx: Tx, wants: Map<string, number>, exceptPlat
     .select({ partId: plateObjects.partId, n: count() })
     .from(plateObjects)
     .innerJoin(plates, eq(plates.id, plateObjects.plateId))
-    .where(and(inArray(plateObjects.partId, ids), inArray(plates.status, HOLDING_PLATE_STATUSES), exceptPlateId ? ne(plates.id, exceptPlateId) : undefined))
+    .where(
+      and(
+        inArray(plateObjects.partId, ids),
+        eq(plateObjects.extra, false),
+        inArray(plates.status, HOLDING_PLATE_STATUSES),
+        exceptPlateId ? ne(plates.id, exceptPlateId) : undefined,
+      ),
+    )
     .groupBy(plateObjects.partId);
   const heldOf = new Map(held.map((h) => [h.partId, h.n]));
   for (const row of rows) {
-    const code = partCode(row.jobCode, row.n);
-    if (row.state !== "active") throw new HttpError(409, `${row.jobCode} is ${STATE_WORDS[row.state]}, so it cannot go on a plate.`);
-    if (row.rejectedAt) throw new HttpError(409, `${code} was rejected, so it cannot go on a plate.`);
-    const free = row.quantity - (heldOf.get(row.id) ?? 0);
-    const want = wants.get(row.id)!;
-    if (want > free) {
-      throw new HttpError(409, free <= 0 ? `Every copy of ${code} is already on a plate.` : `Only ${free} ${free === 1 ? "copy" : "copies"} of ${code} ${free === 1 ? "is" : "are"} waiting, not ${want}.`);
-    }
+    const why = refusal(
+      { code: partCode(row.jobCode, row.n), jobCode: row.jobCode, state: row.state, rejected: Boolean(row.rejectedAt), free: row.quantity - (heldOf.get(row.id) ?? 0) },
+      wants.get(row.id)!,
+    );
+    if (why) throw new HttpError(409, why);
   }
 }
 
-/** How many copies of each part a set of plates asks for. */
-export function wanted(list: ReadonlyArray<Pick<NewPlateInput, "parts">>): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const plate of list) for (const part of plate.parts) out.set(part.partId, (out.get(part.partId) ?? 0) + part.matrices.length);
+/** A part's extra copies: the last `extras` of its matrices, never more than it has. */
+export const extrasOf = (part: Pick<NewPlateInput["parts"][number], "matrices" | "extras">) => Math.max(0, Math.min(Math.floor(part.extras ?? 0), part.matrices.length));
+
+/** How many copies of each part a set of plates asks for, the job's own and extra. */
+export function wanted(list: ReadonlyArray<Pick<NewPlateInput, "parts">>): Map<string, Want> {
+  const out = new Map<string, Want>();
+  for (const plate of list) {
+    for (const part of plate.parts) {
+      const extras = extrasOf(part);
+      const had = out.get(part.partId) ?? { copies: 0, extras: 0 };
+      out.set(part.partId, { copies: had.copies + part.matrices.length - extras, extras: had.extras + extras });
+    }
+  }
   return out;
 }
 
-/** The copies a plate already holds, per part. */
-export const heldBy = (plate: Pick<PlateRow, "objects">) => {
+/** The job's own copies a plate already holds, per part (to claim them back). Extra copies need no claim. */
+export const heldBy = (plate: { objects: ReadonlyArray<Pick<PlateObject, "partId" | "extra">> }) => {
   const out = new Map<string, number>();
-  for (const o of plate.objects) out.set(o.partId, (out.get(o.partId) ?? 0) + 1);
+  for (const o of plate.objects) if (!o.extra) out.set(o.partId, (out.get(o.partId) ?? 0) + 1);
   return out;
 };
 
@@ -223,11 +269,19 @@ export async function resolvePlateInput(input: NewPlateInput) {
   return { printer, colour };
 }
 
-/** Write a plate's parts and objects (numbered 1, 2, 3… in order). */
+/** A plate's objects, numbered 1, 2, 3… in order; the last `extras` of each part are extra copies. */
+export function objectsOf(parts: NewPlateInput["parts"]): Array<{ partId: string; n: number; matrix: number[]; extra: boolean }> {
+  let n = 0;
+  return parts.flatMap((p) => {
+    const regular = p.matrices.length - extrasOf(p);
+    return p.matrices.map((matrix, i) => ({ partId: p.partId, n: (n += 1), matrix, extra: i >= regular }));
+  });
+}
+
+/** Write a plate's parts and objects. */
 export async function writeContents(tx: Tx, plateId: string, parts: NewPlateInput["parts"]) {
   await tx.insert(plateParts).values(parts.map((p, position) => ({ plateId, partId: p.partId, paint: p.paint, position })));
-  let n = 0;
-  const objects = parts.flatMap((p) => p.matrices.map((matrix) => ({ plateId, partId: p.partId, n: (n += 1), matrix })));
+  const objects = objectsOf(parts).map((o) => ({ plateId, ...o }));
   for (let i = 0; i < objects.length; i += 500) await tx.insert(plateObjects).values(objects.slice(i, i + 500));
 }
 
@@ -254,6 +308,29 @@ export async function inTransaction<T>(run: (tx: Tx) => Promise<T>): Promise<T> 
   }
 }
 
+/* ---------- names ---------- */
+
+/** Held while names are picked, until the transaction ends: two saves cannot both take "Untitled (3)". */
+const NAMES_LOCK = 7_240_331;
+
+const escapeLike = (text: string) => text.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+
+/**
+ * The names plates about to be saved get: what was asked for (blank is
+ * "Untitled"), made unique among every other plate, taken-apart ones too,
+ * and among each other. `exceptId` is the plate being saved or renamed,
+ * which may keep its own name. See shared/plate-name.ts for the rules.
+ */
+export async function namesFor(tx: Tx, wanted: ReadonlyArray<string | null | undefined>, exceptId?: string): Promise<string[]> {
+  await tx.execute(sql`select pg_advisory_xact_lock(${NAMES_LOCK}::bigint)`);
+  const stems = [...new Set(wanted.map((name) => stemOf(tidyPlateName(name))))];
+  const rows = await tx
+    .select({ name: plates.name })
+    .from(plates)
+    .where(and(or(...stems.map((stem) => ilike(plates.name, `${escapeLike(stem)}%`))), exceptId ? ne(plates.id, exceptId) : undefined));
+  return uniqueNames(wanted, rows.map((r) => r.name));
+}
+
 /* ---------- slicing ---------- */
 
 /** The slicer's name for one version of a plate, so its progress can be asked for. */
@@ -273,7 +350,8 @@ const previewing = new Set<string>();
 /**
  * Slice a plate that is in the "slicing" state and record the outcome. Runs
  * in the background, so nothing here throws. If the plate was edited or
- * moved by hand meanwhile, the newer version stands.
+ * moved by hand meanwhile, the newer version stands. A plate that asked to
+ * be sent ("Send to print") goes to its printer once it is ready.
  *
  * With `keepStatus` it slices whatever the status (a printed demo plate, to
  * preview it) and only adds the file and what the slicer predicted.
@@ -286,6 +364,7 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
     ? and(eq(plates.id, plate.id), eq(plates.revision, revision))
     : and(eq(plates.id, plate.id), eq(plates.status, "slicing"), eq(plates.revision, revision));
   if (keepStatus) previewing.add(plate.id);
+  let sendNext = false;
   try {
     const result = await slicePlate({
       objects: plate.items.map(({ part, job, paint }) => ({
@@ -304,7 +383,7 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
       output: `plates/${plate.code}-r${revision}.3mf`,
       job: jobOf(plate),
     });
-    await db
+    const [done] = await db
       .update(plates)
       .set({
         ...(keepStatus ? {} : { status: "ready" as const, error: null, errorDetail: null }),
@@ -317,18 +396,25 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
         warnings: result.warnings,
         slicedAt: new Date(),
       })
-      .where(current);
+      .where(current)
+      .returning({ sendOptions: plates.sendOptions });
+    sendNext = !keepStatus && Boolean(done?.sendOptions);
   } catch (error) {
     const message = error instanceof SlicerError ? error.message : "Slicing stopped unexpectedly.";
     const detail = error instanceof SlicerError ? (error.detail ?? null) : String(error);
     console.error(`[plates] slicing ${plate.code} failed:`, message, detail ?? "");
     // Its copies go back to waiting by themselves: a failed plate holds none.
-    // A preview that failed leaves the plate as it was.
-    if (!keepStatus) await db.update(plates).set({ status: "failed", error: message, errorDetail: detail }).where(current);
+    // A preview that failed leaves the plate as it was. Nothing to send now either.
+    if (!keepStatus) await db.update(plates).set({ status: "failed", error: message, errorDetail: detail, sendOptions: null }).where(current);
   } finally {
     previewing.delete(plate.id);
   }
   announce("plates", "jobs", "queue");
+  if (sendNext) {
+    // Loaded here, not at the top: send-plate.ts builds on this file.
+    const { sendQueued } = await import("@server/send-plate");
+    await sendQueued(plate.id);
+  }
 }
 
 /**
@@ -371,6 +457,38 @@ export async function sliceDemo(plate: PlateRow): Promise<void> {
   });
   if (!claimed) throw new HttpError(409, "Someone else changed this plate a moment ago. Try again.");
   void runSlice(plate.id, { keepStatus });
+  announce("plates", "jobs", "queue");
+}
+
+/** Said when a demo plate is asked to go to a printer before it is even sliced. */
+export const DEMO_NEVER_SENT = "This is a demo plate, so it is never sent to a printer. Save it or slice it instead.";
+
+/** Not sliced, and may be: a draft, or a plate whose slicing failed (not its print). */
+export const sliceable = (plate: Pick<Plate, "status" | "outputPath" | "printError">) =>
+  plate.status === "draft" || (plate.status === "failed" && !plate.outputPath && !plate.printError);
+
+/**
+ * Slice a plate that has not been sliced: a draft, or one whose slicing
+ * failed. It is a new revision, so the slicer's work on an older one is
+ * thrown away. With `send` it goes to its printer once it is sliced.
+ * Answers the HTTP error to show when it cannot.
+ */
+export async function startSlicing(plate: PlateRow, send: SendInput | null = null): Promise<void> {
+  if (!sliceable(plate)) {
+    throw new HttpError(409, plate.status === "slicing" ? "It is being sliced right now." : plate.status === "cancelled" ? "This plate was taken apart, so there is nothing to slice." : "It is sliced already. Edit it to change what is on it.");
+  }
+  if (send && plate.demo) throw new HttpError(409, DEMO_NEVER_SENT);
+  await inTransaction(async (tx) => {
+    const [row] = await tx.select({ status: plates.status, revision: plates.revision }).from(plates).where(eq(plates.id, plate.id)).for("update");
+    if (!row || row.status !== plate.status || row.revision !== plate.revision) throw new HttpError(409, "Someone else changed this plate a moment ago. Try again.");
+    // A failed plate let go of its copies; slicing it takes them back.
+    if (plate.status === "failed") await claimCopies(tx, heldBy(plate), plate.id);
+    await tx
+      .update(plates)
+      .set({ status: "slicing", revision: row.revision + 1, error: null, errorDetail: null, finishedAt: null, sendOptions: send, sendError: null })
+      .where(eq(plates.id, plate.id));
+  });
+  void runSlice(plate.id);
   announce("plates", "jobs", "queue");
 }
 

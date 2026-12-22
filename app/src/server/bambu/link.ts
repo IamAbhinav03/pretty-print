@@ -160,6 +160,16 @@ export class PrinterLink {
     this.set({ connection: "offline" });
   }
 
+  /**
+   * The camera stream the printer says it offers (ipcam.rtsp_url): an
+   * rtsps:// address, "disable" while LAN Only Liveview is off, or null if it
+   * has not said (P1 and A1 printers never do).
+   */
+  get liveviewUrl(): string | null {
+    const ipcam = this.report.ipcam;
+    return isObject(ipcam) && typeof ipcam.rtsp_url === "string" ? ipcam.rtsp_url : null;
+  }
+
   onChange(listener: (state: PrinterState) => void) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

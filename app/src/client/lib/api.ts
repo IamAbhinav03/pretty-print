@@ -35,6 +35,7 @@ import type {
   Upload,
   Weighed,
 } from "@shared/api";
+import type { PrinterAction, PrinterControlInput } from "@shared/printer-controls";
 import type { PlateStatus, SettablePlateStatus } from "@shared/status";
 
 export const SIGN_IN_PATH = "/sign-in";
@@ -332,6 +333,14 @@ export const useTakeApart = () => usePlateChange((code: string) => request<Plate
 
 export const useRetryPlate = () => usePlateChange((code: string) => request<PlateDetail>(`/plates/${encodeURIComponent(code)}/retry`, { method: "POST" }));
 
+/** Slice a plate that is not sliced yet (or whose slicing failed). With `send`, it goes to its printer once sliced. */
+export const useSlicePlate = () =>
+  usePlateChange(({ code, send }: { code: string; send?: SendInput }) => request<PlateDetail>(`/plates/${encodeURIComponent(code)}/slice`, { method: "POST", json: send ? { send } : {} }));
+
+/** Rename a plate. The server keeps names unique: one in use comes back with " (1)", " (2)"… */
+export const useRenamePlate = () =>
+  usePlateChange(({ code, name }: { code: string; name: string }) => request<PlateDetail>(`/plates/${encodeURIComponent(code)}`, { method: "PATCH", json: { name } }));
+
 export const useSendPlate = () =>
   usePlateChange(({ code, ...options }: { code: string } & SendInput) => request<PlateDetail>(`/plates/${encodeURIComponent(code)}/send`, { method: "POST", json: options }));
 
@@ -371,9 +380,33 @@ export const plateFileUrl = (code: string) => `/api/plates/${encodeURIComponent(
 
 export const savePlatePicture = (code: string, png: Blob) => request<{ ok: true }>(`/plates/${encodeURIComponent(code)}/picture`, { method: "PUT", body: png });
 
+/** The pictures the printer shows on its screen for this plate (from drawPrinterPicture). */
+export async function savePrinterPicture(code: string, pictures: { large: Blob; small: Blob }): Promise<void> {
+  const form = new FormData();
+  form.append("large", pictures.large, "plate_1.png");
+  form.append("small", pictures.small, "plate_1_small.png");
+  await request<{ ok: true }>(`/plates/${encodeURIComponent(code)}/printer-picture`, { method: "PUT", body: form });
+}
+
 /* ---------- printers (admins) ---------- */
 
 export const usePrinters = () => useQuery({ queryKey: keys.printers, queryFn: () => request<PrinterView[]>("/printers") });
+
+/** A printer's live camera, for an <img>. `take` makes each start a fresh request. */
+export const cameraUrl = (code: string, take: number) => `/api/printers/${encodeURIComponent(code)}/camera?take=${take}`;
+
+/** Home, pause, resume or stop whatever a printer is running. `plate` is the plate a stop marked failed, if it was one of ours. */
+export function usePrinterControl() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ code, action }: { code: string; action: PrinterAction }) =>
+      request<{ ok: true; plate: string | null }>(`/printers/${encodeURIComponent(code)}/control`, { method: "POST", json: { action } satisfies PrinterControlInput }),
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: keys.printers }), client.invalidateQueries({ queryKey: ["plates"] })]),
+  });
+}
+
+/** Wait until the camera sends its first picture. Throws, with what to do, when it can't be shown. */
+export const checkCamera = (code: string, signal?: AbortSignal) => request<{ ok: true }>(`/printers/${encodeURIComponent(code)}/camera?check`, { signal });
 
 /** Printers with the profiles each can print with. Under its own key: live printer news does not change it. 502 while the slicer is away. */
 export const usePrintOptions = () => useQuery({ queryKey: keys.printOptions, queryFn: () => request<PrintOptions>("/printers/options"), staleTime: 5 * 60_000 });

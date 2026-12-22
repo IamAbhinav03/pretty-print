@@ -132,10 +132,12 @@ export function queuePlaces<J extends { id: string; code: string; state: JobStat
 /* ---------- the All prints filters ---------- */
 
 /**
- * "waiting" is not a tab: it is what the plate builder lists, approved jobs
- * with copies nobody has put on a plate yet.
+ * "waiting" and "printable" are not tabs. "waiting" is approved jobs with
+ * copies nobody has put on a plate yet. "printable" is what the plate
+ * builder's job search lists: every job that can go on a plate, in the queue
+ * or done (as extra copies, once nothing of it is waiting).
  */
-export const JOB_FILTERS = ["in_review", "in_queue", "printing", "done", "rejected", "all", "waiting"] as const;
+export const JOB_FILTERS = ["in_review", "in_queue", "printing", "done", "rejected", "all", "waiting", "printable"] as const;
 export type JobFilter = (typeof JOB_FILTERS)[number];
 
 /** The tabs on All prints, in order. Partly printed counts as printing; Completed holds done and cancelled prints. */
@@ -149,6 +151,7 @@ export const JOB_FILTER_LABEL: Record<JobFilter, string> = {
   rejected: "Rejected",
   all: "All",
   waiting: "Waiting for a plate",
+  printable: "Can go on a plate",
 };
 
 const FILTER_STATUSES: Record<Exclude<JobFilter, "all">, readonly JobStatus[]> = {
@@ -158,6 +161,8 @@ const FILTER_STATUSES: Record<Exclude<JobFilter, "all">, readonly JobStatus[]> =
   done: ["done", "withdrawn"],
   rejected: ["rejected"],
   waiting: ["queued", "partly_planned"],
+  // In the queue (whatever its copies are doing) or done: not in review, rejected or cancelled.
+  printable: ["queued", "partly_planned", "planned", "printing", "partly_printed", "done"],
 };
 
 export const matchesFilter = (status: JobStatus, filter: JobFilter) => filter === "all" || FILTER_STATUSES[filter].includes(status);

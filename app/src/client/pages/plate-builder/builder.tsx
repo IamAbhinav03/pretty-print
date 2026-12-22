@@ -1,13 +1,27 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { RequestError, savePlatePicture, useCreatePlates, useUpdatePlate } from "@client/lib/api";
+import {
+  RequestError,
+  keys,
+  request,
+  savePlatePicture,
+  savePrinterPicture,
+  useCreatePlates,
+  usePrinters,
+  useRenamePlate,
+  useSendPlate,
+  useSlicePlate,
+  useUpdatePlate,
+} from "@client/lib/api";
 import { drawMissingPart } from "@client/lib/pictures";
-import { drawPlate } from "@client/three/picture";
+import { drawPlate, drawPrinterPicture } from "@client/three/picture";
 import { useModels } from "@client/three/use-model";
+import { PlateBadge } from "@client/ui/badge";
 import { Button, IconButton } from "@client/ui/button";
 import { cheerBuddy, sadBuddy } from "@client/ui/creature";
+import { TextField } from "@client/ui/fields";
 import { Dialog } from "@client/ui/overlay";
 import { FilamentChip, type Thumbable } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
@@ -16,7 +30,8 @@ import { Page } from "@client/ui/shell";
 import { Card } from "@client/ui/surface";
 import { Tabs } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
-import type { NewPlateInput, PartView, PlateDetail, PrintOptions } from "@shared/api";
+import type { AfterSave, NewPlateInput, PartView, PlateDetail, PrintOptions, SendInput } from "@shared/api";
+import { DEFAULT_PLATE_NAME, PLATE_NAME_MAX, tidyPlateName } from "@shared/plate-name";
 import type { SupportPaint } from "@shared/geometry/paint";
 import { matrixOf } from "@shared/geometry/placement";
 import { PRINTER_BEDS } from "@shared/geometry/printers";
@@ -24,12 +39,18 @@ import type { Quat, Vec2 } from "@shared/geometry/types";
 
 import type { Tool } from "./bubble";
 import { startChoices, type Choices } from "./choices";
+import { isExtra, orderCopies } from "./copies";
 import { useHistory } from "./use-history";
 import { TROUBLE_WORD, addCopies, misfits, moveTo, placeAll, refit, removeCopies, settle, startLayout, tidy, troubles, turn, whyNot, type Models, type StartPart } from "./layout";
 import { ObjectList, type ObjectRow } from "./objects";
 import { Panel } from "./panel";
 import { Picker, type Offer, type Pick } from "./picker";
+import { stepFor } from "./save-plan";
+import { PlateNews, SlicedPane, newsOf } from "./sliced-pane";
 import { Stage } from "./stage";
+import { SendOptionsDialog, sliceAndSendWords } from "../plate/send";
+import { cannotSend, printerProblem } from "../plate/words";
+import { SliceWord } from "../sliced/slicing-card";
 
 /** A part the builder can place, and the copy numbers it may use: waiting ones, plus the plate's own when editing. */
 export type Known = { part: PartView; jobTitle: string; tab: string; pool: number[] };
@@ -38,12 +59,7 @@ export type TabStart = { key: string; material: string; colourName: string; colo
 
 export type Start = { plate?: PlateDetail; tabs: TabStart[]; known: Known[]; skipped: string[] };
 
-/** The copy numbers of a part still waiting (its copies list puts them last). */
-export function waitingNumbers(part: PartView): number[] {
-  const listed = part.copies.flatMap((c, i) => (c.state === "waiting" ? [i + 1] : []));
-  if (listed.length || part.counts.waiting === 0) return listed;
-  return Array.from({ length: part.counts.waiting }, (_, k) => part.quantity - part.counts.waiting + k + 1);
-}
+export { waitingNumbers } from "./copies";
 
 /** A ghost button that cannot be pressed just fades, without the grey box. */
 const QUIET_OFF = "disabled:bg-transparent! disabled:shadow-none! disabled:opacity-60";
@@ -58,6 +74,12 @@ function busyElsewhere(target: EventTarget | null) {
   return Boolean(el?.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="listbox"], [role="menu"], [role="combobox"]'));
 }
 
+/** A save turned away because some copies went onto another plate meanwhile: the "Someone got there first" dialog. */
+class Conflict extends Error {}
+
+/** The middle of the builder: the plate to edit, or its slice in the same place. */
+type View = "edit" | "sliced";
+
 export function Builder({ start, options, live, onReload }: { start: Start; options: PrintOptions; live: Map<string, PartView>; onReload: () => void }) {
   const editing = start.plate ?? null;
   const go = useNavigate();
@@ -71,6 +93,25 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   const here = tabs.find((t) => t.key === tab) ?? tabs[0]!;
   const [known, setKnown] = useState(() => new Map(start.known.map((k) => [k.part.id, k])));
   const partOf = (id: string) => live.get(id) ?? known.get(id)?.part;
+
+  /* ----- each tab's plate, once saved ----- */
+
+  // Later saves change that plate rather than make another. Editing starts with the plate's own code and name.
+  const [codes, setCodes] = useState<Record<string, string>>(() => (editing ? { [tabs[0]!.key]: editing.code } : {}));
+  const [names, setNames] = useState<Record<string, string>>(() => Object.fromEntries(tabs.map((t) => [t.key, editing?.name ?? DEFAULT_PLATE_NAME])));
+  const [views, setViews] = useState<Record<string, View>>({});
+  const plateQueries = useQueries({
+    queries: tabs.map((t) => ({
+      queryKey: keys.plate(codes[t.key] ?? ""),
+      queryFn: () => request<PlateDetail>(`/plates/${encodeURIComponent(codes[t.key]!)}`),
+      enabled: Boolean(codes[t.key]),
+    })),
+  });
+  const plateOf = (key: string): PlateDetail | undefined => (codes[key] ? plateQueries[tabs.findIndex((t) => t.key === key)]?.data : undefined);
+  // Sending, printing, printed or taken apart: nothing more to change or send from here.
+  const lockedOf = (key: string) => plateOf(key)?.editable === false;
+  const viewOf = (key: string): View => (lockedOf(key) ? "sliced" : (views[key] ?? "edit"));
+  const showAs = (list: string[], view: View) => setViews((all) => ({ ...all, ...Object.fromEntries(list.map((key) => [key, view])) }));
 
   /* ----- each tab's printer and settings ----- */
 
@@ -121,6 +162,21 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     [layouts, loaded, choices],
   );
 
+  // What each tab's plate was when last saved, to tell when it has changed since (and its slice is out of date).
+  const [savedAs, setSavedAs] = useState<Record<string, { layout: (typeof layouts)[string]; choices: Choices }>>({});
+  const changedSince = (key: string) => {
+    const was = savedAs[key];
+    return !was || was.layout !== layouts[key] || was.choices !== choices[key];
+  };
+  // Editing: the plate as it arrived counts as saved, once its models have loaded and settled into place.
+  useEffect(() => {
+    if (!editing) return;
+    const key = tabs[0]!.key;
+    const l = layouts[key]!;
+    if (savedAs[key] || l.copies.some((c) => !models[c.partId]) || settle(l, models, bedOf(key)) !== l) return;
+    setSavedAs((all) => ({ ...all, [key]: { layout: l, choices: choices[key]! } }));
+  }, [layouts, loaded]);
+
   const layout = layouts[tab]!;
   const { placed, trouble, advice } = checks[tab]!;
   const bed = bedOf(tab);
@@ -166,7 +222,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     setTool(null);
     const one = gone.length === 1;
     toast.note(
-      `${plural(gone.length, "object")} off the plate. ${editing ? `${one ? "It goes" : "They go"} back to waiting when you save.` : `${one ? "It stays" : "They stay"} waiting in the queue.`} Undo brings ${one ? "it" : "them"} back.`,
+      `${plural(gone.length, "object")} off the plate. ${codes[tab] ? `${one ? "It goes" : "They go"} back to waiting when you save.` : `${one ? "It stays" : "They stay"} waiting in the queue.`} Undo brings ${one ? "it" : "them"} back.`,
     );
   };
 
@@ -200,7 +256,8 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       const next = new Map(before);
       for (const p of picks) {
         const had = next.get(p.part.id);
-        next.set(p.part.id, had ? { ...had, pool: [...new Set([...had.pool, ...p.numbers])] } : { part: p.part, jobTitle: p.jobTitle, tab, pool: waitingNumbers(p.part) });
+        // Extra copies (numbered past the quantity) join the pool too, so undo and the picker know them.
+        next.set(p.part.id, { ...(had ?? { part: p.part, jobTitle: p.jobTitle, tab }), pool: [...new Set([...(had?.pool ?? []), ...p.pool, ...p.numbers])] });
       }
       return next;
     });
@@ -213,7 +270,8 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
 
   const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
   onKey.current = (e) => {
-    if (e.defaultPrevented || adding || busyElsewhere(e.target)) return;
+    // Looking at the slice, there is nothing here to pick or move.
+    if (e.defaultPrevented || adding || viewOf(tab) !== "edit" || busyElsewhere(e.target)) return;
     const mod = e.metaKey || e.ctrlKey;
     const key = e.key.toLowerCase();
     if ((e.key === "Delete" || e.key === "Backspace") && !mod && picked.size) remove([...picked]);
@@ -239,25 +297,53 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   const filled = tabs.filter((t) => layouts[t.key]!.copies.length > 0);
   const several = tabs.length > 1;
   const on = (key: string) => (several ? `${label(key)}: ` : "");
+  // Save and Slice take every plate that can still change; Send to print, the one on this tab.
+  const open = filled.filter((t) => !lockedOf(t.key));
 
-  const reason = ((): string | null => {
-    for (const t of filled) {
+  /** What stops these plates being saved as they are, or null. */
+  const problemOf = (list: TabStart[]): string | null => {
+    for (const t of list) {
       const bad = layouts[t.key]!.copies.find((c) => broken.has(c.partId));
       if (bad) return `${on(t.key)}Could not read ${known.get(bad.partId)?.part.modelName ?? "a model"}. Remove it from the plate.`;
     }
-    if (filled.length === 0)
-      return editing ? "A plate needs at least one object. To empty it, take it apart from its page." : "Every object is off the plates. Undo, or add parts.";
-    for (const t of filled) {
+    for (const t of list) {
       const l = layouts[t.key]!;
       if (l.copies.some((c) => !models[c.partId]) || checks[t.key]!.placed.length < l.copies.length) return "Loading the models.";
     }
-    for (const t of filled) if (checks[t.key]!.advice) return `${on(t.key)}${checks[t.key]!.advice}`;
-    for (const t of filled) if (!choices[t.key]!.filamentPreset) return `${on(t.key)}Pick a filament profile under More settings.`;
+    for (const t of list) if (checks[t.key]!.advice) return `${on(t.key)}${checks[t.key]!.advice}`;
+    for (const t of list) if (!choices[t.key]!.filamentPreset) return `${on(t.key)}Pick a filament profile under More settings.`;
     return null;
-  })();
+  };
 
-  const [busy, setBusy] = useState(false);
+  const reason =
+    filled.length === 0
+      ? editing
+        ? "A plate needs at least one object. To empty it, take it apart from its page."
+        : "Every object is off the plates. Undo, or add parts."
+      : open.length === 0
+        ? `${several ? "These plates are" : "This plate is"} with the printer now. Open ${several ? "their pages" : "its page"} to follow along.`
+        : problemOf(open);
+
+  const printers = usePrinters();
+  const printerView = printers.data?.find((p) => p.code === printer.code);
+  const locked = lockedOf(tab);
+  const plate = plateOf(tab);
+  const view = viewOf(tab);
+  const sendReason = locked
+    ? `It is with the ${plate?.printer.name ?? printer.name} now.`
+    : plate?.sendQueued
+      ? `It goes to the ${plate.printer.name} as soon as it is sliced.`
+      : layout.copies.length === 0
+        ? "There is nothing on this plate to print."
+        : (problemOf([here]) ?? (editing?.demo ? "A demo plate is never sent to a printer." : cannotSend(printerView, printer.name)));
+
+  // Looking at a slice of an older version of what is on screen: say so.
+  const news = newsOf(plate, view === "sliced" && savedAs[tab] !== undefined && changedSince(tab));
+
+  const [busy, setBusy] = useState<AfterSave | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [sendFailed, setSendFailed] = useState<Error | null>(null);
 
   const inputOf = (key: string): NewPlateInput => {
     const t = tabs.find((x) => x.key === key)!;
@@ -273,54 +359,173 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       bedType: c.bedType,
       settings: c.settings,
       notes: c.notes,
-      parts: Object.keys(l.poses).map((partId) => ({
-        partId,
-        paint: l.poses[partId]!.paint,
-        matrices: items.filter((p) => p.copy.partId === partId).map((p) => matrixOf(p.transform)),
-      })),
+      // The job's own copies first, then the extra ones (numbered past the quantity), and how many are extra.
+      parts: Object.keys(l.poses).map((partId) => {
+        const mine = items.filter((p) => p.copy.partId === partId).map((p) => ({ n: p.copy.n, matrix: matrixOf(p.transform) }));
+        const { ordered, extras } = orderCopies(mine, partOf(partId)?.quantity ?? Infinity);
+        return { partId, paint: l.poses[partId]!.paint, matrices: ordered.map((c) => c.matrix), extras };
+      }),
     };
   };
 
   /** The plates list shows this drawing. The plate is made either way. */
   const keepPicture = (code: string, key: string) => {
     const t = tabs.find((x) => x.key === key)!;
-    return drawPlate(
-      printerOf(key).bed,
-      checks[key]!.placed.map((p) => ({ model: p.model, colour: t.colourHex, matrix: matrixOf(p.transform) })),
-    )
-      .then((png) => savePlatePicture(code, png))
-      .catch((e) => console.warn("Could not keep the plate's picture:", e));
+    const items = checks[key]!.placed.map((p) => ({ model: p.model, colour: t.colourHex, matrix: matrixOf(p.transform) }));
+    return Promise.all([
+      drawPlate(printerOf(key).bed, items)
+        .then((png) => savePlatePicture(code, png))
+        .catch((e) => console.warn("Could not keep the plate's picture:", e)),
+      // What the printer shows on its screen while it prints this plate.
+      drawPrinterPicture(items)
+        .then((pictures) => savePrinterPicture(code, pictures))
+        .catch((e) => console.warn("Could not keep the printer's picture:", e)),
+    ]);
   };
 
-  async function slice() {
-    if (reason || busy) return;
-    setBusy(true);
-    try {
-      if (editing) {
-        const plate = await update.mutateAsync({ code: editing.code, plate: inputOf(tab) });
-        await keepPicture(plate.code, tab);
-        cheerBuddy();
-        toast.say(`${plate.code} is being sliced again.`);
-        go(`/plates/sliced?plates=${plate.code}`);
-        return;
+  /* ----- save, slice, send to print ----- */
+
+  const slicePlate = useSlicePlate();
+  const sendPlate = useSendPlate();
+  const renamePlate = useRenamePlate();
+
+  /**
+   * Save, slice or send the plates on these tabs, each the least way it can
+   * (save-plan.ts): made the first time, replaced once changed, otherwise
+   * sliced or sent as they are. Their pictures are drawn on every save.
+   * Answers each tab's plate as the server has it now.
+   */
+  async function act(list: string[], after: AfterSave, send?: SendInput): Promise<PlateDetail[]> {
+    const steps = new Map(list.map((key) => [key, stepFor({ code: codes[key] ?? null, plate: plateOf(key) ?? null, changed: changedSince(key), name: names[key] ?? "" }, after)]));
+    // As they are now: the layout and settings saved, and the name asked for.
+    const asked = new Map(list.map((key) => [key, { layout: layouts[key]!, choices: choices[key]!, name: names[key] ?? "" }]));
+    const body = (key: string): NewPlateInput => ({ ...inputOf(key), name: asked.get(key)!.name, after, send: after === "send" ? send : undefined });
+    const out = new Map<string, PlateDetail>();
+    const done = (key: string, plate: PlateDetail, wrote: boolean) => {
+      out.set(key, plate);
+      setCodes((all) => ({ ...all, [key]: plate.code }));
+      // The server may have numbered the name ("Untitled (2)"): show it, unless someone typed over it meanwhile.
+      setNames((all) => (all[key] === asked.get(key)!.name ? { ...all, [key]: plate.name } : all));
+      if (wrote) setSavedAs((all) => ({ ...all, [key]: { layout: asked.get(key)!.layout, choices: asked.get(key)!.choices } }));
+    };
+    const saving = async <T,>(work: Promise<T>) => {
+      try {
+        return await work;
+      } catch (error) {
+        throw error instanceof RequestError && error.status === 409 ? new Conflict(error.message) : error;
       }
-      const made = await create.mutateAsync({ plates: filled.map((t) => inputOf(t.key)) });
-      await Promise.allSettled(
-        filled.map((t, i) => {
-          const plate = made.find((p) => p.filament === t.material && p.colourName === t.colourName) ?? made[i];
-          return plate ? keepPicture(plate.code, t.key) : null;
-        }),
-      );
-      cheerBuddy();
-      toast.say(made.length === 1 ? `${made[0]!.code} is being sliced.` : `${made.length} plates are being sliced: ${made.map((p) => p.code).join(", ")}.`);
-      go(`/plates/sliced?plates=${made.map((p) => p.code).join(",")}`);
+    };
+
+    const fresh = list.filter((key) => steps.get(key)!.do === "create");
+    if (fresh.length) {
+      const made = await saving(create.mutateAsync({ plates: fresh.map(body) }));
+      fresh.forEach((key, i) => {
+        const t = tabs.find((x) => x.key === key)!;
+        done(key, made.find((p) => p.filament === t.material && p.colourName === t.colourName) ?? made[i]!, true);
+      });
+    }
+    for (const key of list) {
+      const step = steps.get(key)!;
+      const code = codes[key];
+      if (step.do === "create" || !code) continue;
+      if (step.do === "update") {
+        done(key, await saving(update.mutateAsync({ code, plate: body(key) })), true);
+        continue;
+      }
+      let plate = plateOf(key)!;
+      if (step.rename) plate = await renamePlate.mutateAsync({ code, name: asked.get(key)!.name });
+      // The printer gets its pictures from here, so they are drawn before anything goes to it.
+      if (step.do !== "keep") await keepPicture(code, key);
+      if (step.do === "slice") plate = await slicePlate.mutateAsync({ code, send: after === "send" ? send : undefined });
+      if (step.do === "send") plate = await sendPlate.mutateAsync({ code, ...send! });
+      done(key, plate, false);
+    }
+    await Promise.allSettled([...out].filter(([key]) => ["create", "update"].includes(steps.get(key)!.do)).map(([key, plate]) => keepPicture(plate.code, key)));
+    return list.map((key) => out.get(key)!);
+  }
+
+  /** One press at a time. A conflict opens its dialog; other errors show in the send dialog, or as a toast. */
+  async function run(action: AfterSave, work: () => Promise<void>) {
+    if (busy) return;
+    setBusy(action);
+    setSendFailed(null);
+    try {
+      await work();
     } catch (error) {
-      setBusy(false);
       sadBuddy();
-      if (error instanceof RequestError && error.status === 409) setConflict(error.message);
+      if (error instanceof Conflict) {
+        setAsking(false);
+        setConflict(error.message);
+      } else if (action === "send") setSendFailed(error instanceof Error ? error : new Error(String(error)));
       else toast.oops(error);
+    } finally {
+      setBusy(null);
     }
   }
+
+  /** Keep the plates as they are, not sliced, and go and look at them. */
+  const save = () =>
+    run("save", async () => {
+      const plates = await act(open.map((t) => t.key), "save");
+      cheerBuddy();
+      const one = plates.length === 1 ? plates[0]! : null;
+      toast.say(one ? `${one.name} is saved${one.status === "draft" ? ", not sliced yet" : ""}.` : `${plates.length} plates are saved.`);
+      void go(one ? `/plates/${one.code}` : "/plates");
+    });
+
+  /** Slice the plates and stay: each one's slice takes the editor's place as it is made. */
+  const slice = () =>
+    run("slice", async () => {
+      const list = open.map((t) => t.key);
+      const plates = await act(list, "slice");
+      showAs(list, "sliced");
+      const started = plates.filter((p) => p.status === "slicing");
+      if (started.length === 0) toast.note(plates.length === 1 ? "It is sliced already. Change something to slice it again." : "They are sliced already.");
+      else {
+        cheerBuddy();
+        toast.say(started.length === 1 ? `Slicing ${started[0]!.name}.` : `Slicing ${started.length} plates.`);
+      }
+    });
+
+  // Sliced and unchanged: Send to print sends it as it is, with no slicing first.
+  const directSend = stepFor({ code: codes[tab] ?? null, plate: plate ?? null, changed: changedSince(tab), name: names[tab] ?? "" }, "send").do === "send";
+
+  /** Send to print, with the options asked for: sliced first if need be, then off to its printer. */
+  const sendToPrint = (options: SendInput) =>
+    run("send", async () => {
+      const [plate] = await act([tab], "send", options);
+      setAsking(false);
+      showAs([tab], "sliced");
+      cheerBuddy();
+      toast.say(plate!.status === "slicing" ? `Slicing ${plate!.name}. It goes to the ${plate!.printer.name} as soon as it is done.` : `${plate!.name} is on its way to the ${plate!.printer.name}.`);
+    });
+
+  // News from the server while you watch: sliced, failed, not sent, printing.
+  const seen = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const t of tabs) {
+      const plate = plateOf(t.key);
+      if (!plate) continue;
+      const now = `${plate.status}|${plate.sendError ?? ""}`;
+      const before = seen.current.get(plate.code);
+      seen.current.set(plate.code, now);
+      if (!before || before === now) continue;
+      const was = before.split("|")[0];
+      if (was === "slicing" && plate.status === "ready" && !plate.sendQueued) {
+        cheerBuddy();
+        toast.say(`${plate.name} is sliced. Have a look round it.`);
+      } else if (was === "slicing" && plate.status === "failed") {
+        sadBuddy();
+        toast.oops(`${plate.name} could not be sliced.`);
+      } else if (plate.status === "ready" && plate.sendError && !before.endsWith(`|${plate.sendError}`)) {
+        sadBuddy();
+        toast.oops(`${plate.name} is sliced, but it was not sent: ${plate.sendError}`);
+      } else if (was !== "printing" && plate.status === "printing") {
+        cheerBuddy();
+        toast.say(`${plate.name} is printing on the ${plate.printer.name}.`);
+      }
+    }
+  });
 
   /* ----- the page ----- */
 
@@ -331,7 +536,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   };
   const rows: ObjectRow[] = layout.copies.flatMap((c) => {
     const part = partOf(c.partId);
-    return part ? [{ id: c.id, name: part.modelName, partCode: part.code, n: c.n, thumb: thumbOf(part) }] : [];
+    return part ? [{ id: c.id, name: part.modelName, partCode: part.code, n: c.n, extra: isExtra(c.n, part.quantity), thumb: thumbOf(part) }] : [];
   });
   const draw = useCallback(
     (thumb: Thumbable) => {
@@ -348,7 +553,9 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   const copies = filled.reduce((sum, t) => sum + layouts[t.key]!.copies.length, 0);
 
   const kicker = editing ? (
-    <BackLink to={`/plates/${editing.code}`}>{editing.code}</BackLink>
+    <BackLink to={`/plates/${editing.code}`}>
+      <span className="font-mono">{editing.code}</span>
+    </BackLink>
   ) : (
     <BackLink to="/prints">All prints</BackLink>
   );
@@ -361,15 +568,48 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       title={editing ? `Edit ${editing.code}` : several ? "New plates" : "New plate"}
       lead={
         editing
-          ? "Move, add or remove objects. Saving slices the plate again."
+          ? "Move, add or remove objects, then save it, slice it here, or send it to print."
           : several
-            ? "One plate per filament, each on its own tab. Slicing makes them all at once."
+            ? "One plate per filament, each on its own tab. Save and Slice do them all; Send to print sends the one you are looking at."
             : "Drag objects to move them. Click one to turn it, lay it flat or paint supports."
       }
       actions={
-        <Button kind="main" size="l" icon="plate" disabled={Boolean(reason)} busy={busy && "Sending to the slicer"} onClick={() => void slice()} title={reason ?? undefined}>
-          {editing ? "Save and slice" : filled.length > 1 ? `Slice ${filled.length} plates` : "Slice"}
-        </Button>
+        <>
+          <Button
+            kind="ghost"
+            size="l"
+            icon="file"
+            disabled={Boolean(reason) || (busy !== null && busy !== "save")}
+            busy={busy === "save" && "Saving"}
+            onClick={() => void save()}
+            title={reason ?? "Keep it as it is, not sliced, and open its page"}
+          >
+            {open.length > 1 ? "Save all" : "Save"}
+          </Button>
+          <Button
+            size="l"
+            icon="layers"
+            disabled={Boolean(reason) || (busy !== null && busy !== "slice")}
+            busy={busy === "slice" && "Starting"}
+            onClick={() => void slice()}
+            title={reason ?? "Slice it and look through its layers here"}
+          >
+            {open.length > 1 ? "Slice all" : "Slice"}
+          </Button>
+          <Button
+            kind="main"
+            size="l"
+            icon="send"
+            disabled={Boolean(sendReason) || busy !== null}
+            onClick={() => {
+              setSendFailed(null);
+              setAsking(true);
+            }}
+            title={sendReason ?? `Slice it and start it on the ${printer.name}`}
+          >
+            Send to print
+          </Button>
+        </>
       }
     >
       <div className="mb-4 flex items-start gap-3 bg-link-wash p-3 text-[0.9rem] text-text sm:hidden">
@@ -381,44 +621,98 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
         <p className="mb-4 flex items-start gap-2 text-[0.88rem] text-quiet">
           <PixelIcon name="info" size={18} className="mt-px flex-none" />
           <span>
-            Left out, nothing of it is waiting: <span className="font-mono">{start.skipped.join(", ")}</span>
+            Left out because {start.skipped.length === 1 ? "it's" : "they're"} in review, rejected or cancelled: <span className="font-mono">{start.skipped.join(", ")}</span>
           </span>
         </p>
       )}
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <Tabs
-          label="Plates, one per filament"
-          value={tab}
-          onChange={switchTab}
-          items={tabs.map((t) => ({
-            value: t.key,
-            lead: <FilamentChip material={t.material} colourName={t.colourName} colourHex={t.colourHex} />,
-            label: checks[t.key]!.trouble.size > 0 ? <PixelIcon name="warning" size={12} label="Needs attention" className="text-back" /> : null,
-            count: layouts[t.key]!.copies.length,
-          }))}
-        />
-        <p role="status" className={`flex items-center gap-2 text-[0.9rem] font-semibold ${reason ? (reason === "Loading the models." ? "text-quiet" : "text-back-deep") : "text-done-deep"}`}>
-          <PixelIcon name={reason ? (reason === "Loading the models." ? "clock" : "warning") : "check"} size={18} />
-          {reason ?? (filled.length > 1 ? `Ready: ${plural(copies, "object")} on ${filled.length} plates` : `Ready to slice: ${plural(copies, "object")}`)}
-        </p>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+          <TextField
+            label={several ? `Name of the ${label(tab)} plate` : "Plate name"}
+            value={names[tab] ?? ""}
+            onChange={(e) => setNames((all) => ({ ...all, [tab]: e.target.value }))}
+            // "Untitled" is only a start: one click picks it all, to type over.
+            onFocus={(e) => tidyPlateName(e.currentTarget.value) === DEFAULT_PLATE_NAME && e.currentTarget.select()}
+            placeholder={DEFAULT_PLATE_NAME}
+            maxLength={PLATE_NAME_MAX}
+            disabled={locked}
+            hint={codes[tab] ? <span className="font-mono text-[0.8rem] text-text">{codes[tab]}</span> : "It gets its code when you save it."}
+            className="w-[min(20rem,100%)]"
+          />
+          {!several && <FilamentChip material={here.material} colourName={here.colourName} colourHex={here.colourHex} />}
+        </div>
+        <div className="flex flex-col items-end gap-1 max-sm:items-start">
+          <p role="status" className={`flex items-center gap-2 text-[0.9rem] font-semibold ${reason ? (reason === "Loading the models." ? "text-quiet" : "text-back-deep") : "text-done-deep"}`}>
+            <PixelIcon name={reason ? (reason === "Loading the models." ? "clock" : "warning") : "check"} size={18} />
+            {reason ?? (filled.length > 1 ? `Ready: ${plural(copies, "object")} on ${filled.length} plates` : `Ready: ${plural(copies, "object")}`)}
+          </p>
+          {!reason && sendReason && !locked && (
+            <p className="flex max-w-[34rem] items-start gap-1.5 text-[0.84rem] leading-snug text-quiet">
+              <PixelIcon name="info" size={12} className="mt-[3px] flex-none" />
+              <span>Send to print is off: {sendReason}</span>
+            </p>
+          )}
+        </div>
       </div>
+
+      {several && (
+        <div className="mb-4 max-w-full overflow-x-auto pb-1">
+          <Tabs
+            label="Plates, one per filament"
+            value={tab}
+            onChange={switchTab}
+            items={tabs.map((t) => ({
+              value: t.key,
+              lead: <FilamentChip material={t.material} colourName={t.colourName} colourHex={t.colourHex} />,
+              label: (
+                <>
+                  {checks[t.key]!.trouble.size > 0 && <PixelIcon name="warning" size={12} label="Needs attention" className="text-back" />}
+                  {codes[t.key] && <SliceWord plate={plateOf(t.key)} />}
+                </>
+              ),
+              count: layouts[t.key]!.copies.length,
+            }))}
+          />
+        </div>
+      )}
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_23rem]">
         <Card className="flex flex-col lg:sticky lg:top-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule px-3 py-2">
+            {/* Once it has been sliced (or is slicing), its slice can take the editor's place. */}
+            {codes[tab] && !locked && plate?.status !== "draft" && (
+              <Tabs
+                label="Show the plate as"
+                size="s"
+                value={view}
+                onChange={(next) => showAs([tab], next)}
+                items={[
+                  { value: "edit", label: "Edit" },
+                  { value: "sliced", label: "Sliced" },
+                ]}
+              />
+            )}
+            {locked && plate && <PlateBadge status={plate.status} size="s" />}
             <span className="text-[0.86rem] text-quiet">
               <span className="font-semibold text-text">{printer.name}</span> · <span className="font-mono">{bed.width} × {bed.depth} mm</span>
             </span>
             <span className="flex-1" />
-            <IconButton size="s" icon="undo" label="Undo (Ctrl or ⌘ Z)" disabled={!canUndo(tab)} onClick={() => undo(tab)} className={QUIET_OFF} />
-            <IconButton size="s" icon="undo" label="Redo (Shift Ctrl or ⌘ Z)" disabled={!canRedo(tab)} onClick={() => redo(tab)} className={`${QUIET_OFF} [&_svg]:-scale-x-100`} />
-            <Button size="s" icon="grip" onClick={arrange} disabled={waitingHere || unreadable.length > 0 || layout.copies.length === 0}>
-              Auto-arrange
-            </Button>
+            {view === "edit" && (
+              <>
+                <IconButton size="s" icon="undo" label="Undo (Ctrl or ⌘ Z)" disabled={!canUndo(tab)} onClick={() => undo(tab)} className={QUIET_OFF} />
+                <IconButton size="s" icon="undo" label="Redo (Shift Ctrl or ⌘ Z)" disabled={!canRedo(tab)} onClick={() => redo(tab)} className={`${QUIET_OFF} [&_svg]:-scale-x-100`} />
+                <Button size="s" icon="grip" onClick={arrange} disabled={waitingHere || unreadable.length > 0 || layout.copies.length === 0}>
+                  Auto-arrange
+                </Button>
+              </>
+            )}
           </div>
-          <div className="relative h-[min(62dvh,100vw)] min-h-[20rem] bg-well lg:h-[calc(100dvh-19.5rem)] lg:min-h-[28rem]">
-            {layout.copies.length === 0 ? (
+          {plate && news && <PlateNews plate={plate} news={news} />}
+          <div className={`relative h-[min(62dvh,100vw)] min-h-[20rem] bg-well lg:min-h-[28rem] ${several ? "lg:h-[calc(100dvh-26rem)]" : "lg:h-[calc(100dvh-23rem)]"}`}>
+            {view === "sliced" ? (
+              <SlicedPane plate={plate} onEdit={locked ? null : () => showAs([tab], "edit")} />
+            ) : layout.copies.length === 0 ? (
               <div className="grid size-full place-items-center p-6">
                 <EmptyState
                   art="queue-empty"
@@ -475,9 +769,11 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
               />
             )}
           </div>
-          <p className="hidden border-t border-rule px-3 py-2 text-[0.8rem] text-quiet lg:block">
-            Drag an object to move it, or click it for more. Drag the empty bed to look around; scroll to zoom.
-          </p>
+          {view === "edit" && (
+            <p className="hidden border-t border-rule px-3 py-2 text-[0.8rem] text-quiet lg:block">
+              Drag an object to move it, or click it for more. Drag the empty bed to look around; scroll to zoom.
+            </p>
+          )}
         </Card>
 
         <div className="flex min-w-0 flex-col gap-5">
@@ -508,7 +804,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
               )}
             </div>
             <p className="border-t border-rule px-4 py-2 text-[0.78rem] leading-snug text-quiet">
-              <Kbd>Shift</Kbd> or <Kbd>⌘</Kbd>-click picks more, <Kbd>⌘ A</Kbd> picks all, <Kbd>Delete</Kbd> removes. {editing ? "Removed copies go back to waiting when you save." : "Removed copies stay waiting."}
+              <Kbd>Shift</Kbd> or <Kbd>⌘</Kbd>-click picks more, <Kbd>⌘ A</Kbd> picks all, <Kbd>Delete</Kbd> removes. {codes[tab] ? "Removed copies go back to waiting when you save." : "Removed copies stay waiting."}
             </p>
           </Card>
 
@@ -530,6 +826,18 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
         onAdd={add}
         thumbOf={thumbOf}
         draw={draw}
+      />
+
+      <SendOptionsDialog
+        open={asking}
+        onClose={() => setAsking(false)}
+        {...(directSend ? { title: `Send to the ${printer.name}`, confirm: "Start printing" } : sliceAndSendWords(printer.name))}
+        plate={{ what: <span className="font-semibold">{tidyPlateName(names[tab])}</span>, filament: here.material, colourName: here.colourName, colourHex: here.colourHex }}
+        printer={printerView}
+        busy={busy === "send" && (directSend ? "Sending" : "Starting")}
+        error={sendFailed}
+        problem={printerProblem(printerView, printer.name)}
+        onSend={(options) => void sendToPrint(options)}
       />
 
       <Dialog

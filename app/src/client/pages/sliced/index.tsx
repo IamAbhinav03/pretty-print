@@ -2,28 +2,30 @@ import { useQueries } from "@tanstack/react-query";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
-import { RequestError, keys, request, useSlicing } from "@client/lib/api";
+import { RequestError, keys, request, useSlicePlate, useSlicing } from "@client/lib/api";
 import { PlateBadge } from "@client/ui/badge";
-import { ButtonLink } from "@client/ui/button";
+import { Button, ButtonLink } from "@client/ui/button";
 import { cheerBuddy, sadBuddy } from "@client/ui/creature";
 import { FilamentChip } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { EmptyState } from "@client/ui/scene/empty-state";
 import { Page } from "@client/ui/shell";
-import { PLATE_LABEL, PLATE_TONE, TONE_CLASS } from "@client/ui/status";
+import { PLATE_LABEL } from "@client/ui/status";
 import { Card } from "@client/ui/surface";
 import { Tabs } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
 import type { PlateDetail } from "@shared/api";
 import { formatDuration, formatGrams } from "@shared/format";
 
+import { Notice } from "../plate/send";
 import { objects, plainSliceError } from "../plate/words";
-import { SlicingCard } from "./slicing-card";
+import { SliceWord, SlicingCard } from "./slicing-card";
 
 const SlicedView = lazy(() => import("@client/ui/sliced-view"));
 
 /*
- * Where the plate builder goes after Slice (or Save): one tab per plate.
+ * Plates being sliced, one tab per plate. The plate builder now slices in
+ * place, but links here still work.
  * While a plate slices, its tab shows its critter and a bar; once it is
  * done, the sliced preview takes its place, to turn round and look through
  * layer by layer before it is sent.
@@ -76,8 +78,19 @@ function Results({ codes }: { codes: string[] }) {
   const known = plates.filter(Boolean) as PlateDetail[];
   const slicing = known.some((p) => p.status === "slicing");
   const failed = known.length > 0 && known.every((p) => p.status === "failed" && !p.hasFile);
+  const drafts = known.length > 0 && known.every((p) => p.status === "draft");
   const many = codes.length > 1;
-  const title = slicing ? (many ? "Slicing your plates" : "Slicing your plate") : failed ? "Slicing failed" : known.length < codes.length ? "Sliced plates" : "Sliced";
+  const title = slicing
+    ? many
+      ? "Slicing your plates"
+      : "Slicing your plate"
+    : failed
+      ? "Slicing failed"
+      : drafts
+        ? "Not sliced yet"
+        : known.length < codes.length
+          ? "Sliced plates"
+          : "Sliced";
   const at = codes.indexOf(tab);
   const query = queries[at]!;
 
@@ -89,7 +102,9 @@ function Results({ codes }: { codes: string[] }) {
       lead={
         slicing
           ? `${many ? "Each plate is sliced in turn." : "This takes a moment."} The preview shows up here when it is done, so you can check it layer by layer.`
-          : "Turn it round, zoom in, and drag through the layers on the right to check it before it prints."
+          : drafts
+            ? "Saved, but not sliced. Slice it to look through its layers before it prints."
+            : "Turn it round, zoom in, and drag through the layers on the right to check it before it prints."
       }
     >
       {many && (
@@ -119,28 +134,15 @@ function Results({ codes }: { codes: string[] }) {
   );
 }
 
-/** The code, and where it is up to in words: "42%", "Ready", "Failed". */
+/** The name, the code under it, and where it is up to in words: "42%", "Sliced", "Failed". */
 function TabLabel({ code, plate }: { code: string; plate: PlateDetail | undefined }) {
-  const slicing = useSlicing(code, plate?.status === "slicing");
-  const tone = plate ? TONE_CLASS[PLATE_TONE[plate.status]] : null;
-  const word = !plate
-    ? "…"
-    : plate.status === "slicing"
-      ? slicing.data?.state === "slicing"
-        ? `${Math.round(slicing.data.percent ?? 0)}%`
-        : "Waiting"
-      : plate.status === "failed" && !plate.hasFile
-        ? "Failed"
-        : plate.hasFile
-          ? "Sliced"
-          : PLATE_LABEL[plate.status];
   return (
-    <span className="inline-flex items-center gap-2">
-      <span className="font-mono text-[0.84rem]">{code}</span>
-      <span className={`inline-flex items-center gap-1 text-[0.76rem] font-semibold ${tone?.text ?? "text-quiet"}`}>
-        {tone && <span aria-hidden className={`size-[7px] rounded-full ${tone.dot}`} />}
-        <span className="tnum">{word}</span>
+    <span className="inline-flex items-center gap-2.5">
+      <span className="flex flex-col items-start leading-[1.1]">
+        {plate && <span className="max-w-[12rem] truncate text-[0.84rem]">{plate.name}</span>}
+        <span className={plate ? "font-mono text-[0.68rem] font-medium text-faint" : "font-mono text-[0.84rem]"}>{code}</span>
       </span>
+      <SliceWord plate={plate} />
     </span>
   );
 }
@@ -157,10 +159,10 @@ function useCheerOnFinish(plates: Array<PlateDetail | undefined>) {
       if (before !== "slicing" || plate.status === "slicing") continue;
       if (plate.status === "ready") {
         cheerBuddy();
-        toast.say(`${plate.code} is sliced. Have a look round it.`);
+        toast.say(plate.sendQueued ? `${plate.name} is sliced. Sending it to the ${plate.printer.name}.` : `${plate.name} is sliced. Have a look round it.`);
       } else if (plate.status === "failed") {
         sadBuddy();
-        toast.oops(`${plate.code} could not be sliced.`);
+        toast.oops(`${plate.name} could not be sliced.`);
       }
     }
   });
@@ -178,13 +180,15 @@ function Result({ plate }: { plate: PlateDetail }) {
     );
   }
 
+  if (plate.status === "draft") return <Draft plate={plate} />;
+
   if (plate.status === "failed" && !plate.hasFile) {
     const raw = [plate.error, plate.errorDetail].filter(Boolean).join("\n");
     return (
       <Card className="mx-auto max-w-[40rem] p-5 sm:p-7">
         <EmptyState
           art="error"
-          title={`${plate.code} could not be sliced`}
+          title={`${plate.name} could not be sliced`}
           action={
             plate.editable && (
               <ButtonLink to={`/plates/${plate.code}/edit`} kind="main" icon="pencil">
@@ -213,7 +217,7 @@ function Result({ plate }: { plate: PlateDetail }) {
       <Card className="mx-auto max-w-[40rem] p-6">
         <EmptyState
           art="no-results"
-          title={`${plate.code} has no sliced file`}
+          title={`${plate.name} has no sliced file`}
           action={
             <ButtonLink to={`/plates/${plate.code}`} icon="plate">
               Open plate
@@ -228,6 +232,11 @@ function Result({ plate }: { plate: PlateDetail }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {plate.status === "ready" && plate.sendError && (
+        <Notice tone="back" title="It was sliced, but not sent">
+          {plate.sendError}
+        </Notice>
+      )}
       <Card className="squared relative h-[clamp(400px,calc(100dvh-17rem),820px)] overflow-hidden !bg-well">
         <Suspense
           fallback={
@@ -264,12 +273,58 @@ function Result({ plate }: { plate: PlateDetail }) {
   );
 }
 
+/** Saved without slicing: slice it here, or open it. */
+function Draft({ plate }: { plate: PlateDetail }) {
+  const toast = useToast();
+  const slice = useSlicePlate();
+  return (
+    <Card className="mx-auto max-w-[40rem] p-5 sm:p-7">
+      <EmptyState
+        art="queue-empty"
+        title={`${plate.name} is not sliced yet`}
+        action={
+          <span className="flex flex-wrap justify-center gap-2.5">
+            <ButtonLink to={`/plates/${plate.code}`} icon="plate">
+              Open plate
+            </ButtonLink>
+            <Button
+              kind="main"
+              icon="layers"
+              busy={slice.isPending && "Starting"}
+              onClick={() =>
+                slice.mutate(
+                  { code: plate.code },
+                  {
+                    onSuccess: () => toast.say(`Slicing ${plate.name}.`),
+                    onError: (error) => {
+                      sadBuddy();
+                      toast.oops(error);
+                    },
+                  },
+                )
+              }
+            >
+              Slice
+            </Button>
+          </span>
+        }
+      >
+        It was saved from the plate builder. Slice it to look through its layers here.
+      </EmptyState>
+      <PlateLine plate={plate} />
+    </Card>
+  );
+}
+
 /** What is on it and what it takes, in one line. */
 function PlateLine({ plate }: { plate: PlateDetail }) {
   return (
     <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.88rem] text-quiet">
       <PlateBadge status={plate.status} size="s" />
-      <span className="font-mono text-[0.84rem] text-text">{plate.code}</span>
+      <span className="flex flex-col leading-tight">
+        <span className="font-semibold text-text">{plate.name}</span>
+        <span className="font-mono text-[0.78rem]">{plate.code}</span>
+      </span>
       <span>
         {objects(plate.objectCount)} on the {plate.printer.name}
       </span>
@@ -284,6 +339,12 @@ function PlateLine({ plate }: { plate: PlateDetail }) {
         <span className="tnum inline-flex items-center gap-1 font-mono text-[0.82rem]">
           <PixelIcon name="weight" size={12} />
           {formatGrams(plate.grams)}
+        </span>
+      )}
+      {plate.sendQueued && (plate.status === "slicing" || plate.status === "ready") && (
+        <span className="inline-flex items-center gap-1 font-medium text-plan-deep">
+          <PixelIcon name="send" size={12} />
+          {plate.status === "ready" ? `Sending it to the ${plate.printer.name}` : `Goes to the ${plate.printer.name} once sliced`}
         </span>
       )}
     </div>
