@@ -186,6 +186,8 @@ export const plates = pgTable(
 
     processPreset: text("process_preset").notNull(),
     filamentPreset: text("filament_preset").notNull(),
+    /** Which nozzle or toolhead prints it, as the printer counts them from 0 (H2: 0 right, 1 left; U1: T1 is 0). Null: the printer's default. */
+    extruder: integer("extruder"),
     material: text("material").notNull(),
     colourName: text("colour_name").notNull(),
     colourHex: text("colour_hex").notNull(),

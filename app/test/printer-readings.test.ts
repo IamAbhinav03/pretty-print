@@ -63,8 +63,8 @@ describe("readingsOf", () => {
       chamberTemp: 38,
       chamberTarget: 0,
       nozzles: [
-        { id: 0, temp: 218, target: 220 },
-        { id: 1, temp: 31, target: 0 },
+        { id: 0, temp: 218, target: 220, diameter: null },
+        { id: 1, temp: 31, target: 0, diameter: null },
       ],
       activeNozzle: 0,
     });
@@ -97,7 +97,7 @@ describe("readingsOf", () => {
 
   it("leaves out what is missing and skips broken nozzle entries", () => {
     const r = readingsOf({ device: { extruder: { info: [{ id: 0 }, { id: 7, temp: 99 }, "x", { id: 0, temp: pack(25, 0) }] } } });
-    expect(r.nozzles).toEqual([{ id: 0, temp: 25, target: 0 }]);
+    expect(r.nozzles).toEqual([{ id: 0, temp: 25, target: 0, diameter: null }]);
     expect(r.nozzleTemp).toBe(25);
     expect(r.bedTemp).toBeNull();
     expect(r.chamberTemp).toBeNull();
@@ -110,8 +110,8 @@ describe("keepBothNozzles", () => {
     const patch = { device: { extruder: { info: [{ id: 1, temp: pack(150, 220) }] } } };
     keepBothNozzles(merged, patch);
     expect(nozzlesOf(patch)).toEqual([
-      { id: 0, temp: 218, target: 220 },
-      { id: 1, temp: 150, target: 220 },
+      { id: 0, temp: 218, target: 220, diameter: null },
+      { id: 1, temp: 150, target: 220, diameter: null },
     ]);
   });
 

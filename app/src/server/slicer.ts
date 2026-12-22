@@ -101,7 +101,7 @@ export type PresetsFor = {
   engine: "bambu" | "orca";
   defaultProcess: string;
   defaultFilament: string;
-  processes: Array<{ name: string; origin: "system" | "user"; layerHeight?: string }>;
+  processes: Array<{ name: string; origin: "system" | "user"; layerHeight?: string; /** The process keys behind the plain print settings, as the preset says them. */ values?: Record<string, string> }>;
   filaments: Array<{ name: string; origin: "system" | "user"; filamentType?: string; filamentColour?: string }>;
 };
 
@@ -158,6 +158,8 @@ export type SliceRequest = {
   engine?: "bambu" | "orca";
   process: string;
   filaments: string[];
+  /** The nozzle or toolhead it prints with (the printer's own index from 0); null for the default. */
+  extruder?: number | null;
   bedType: string;
   overrides: Record<string, string>;
   arrange: boolean;

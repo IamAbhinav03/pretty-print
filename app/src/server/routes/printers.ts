@@ -44,7 +44,7 @@ import type {
   PrinterView,
 } from "@shared/api";
 import { FILAMENT_IDS } from "@shared/filaments";
-import { BED_TYPES } from "@shared/print-settings";
+import { BED_TYPES, DEFAULT_BED_TYPE, bedTypeOf, settingsFromPreset } from "@shared/print-settings";
 import {
   isAccent,
   tidyAccent,
@@ -87,7 +87,7 @@ function toView(p: Printer, job: PrinterJobView | null): PrinterView {
     accent: accentOf(p),
     look: p.look ?? lookOf(p.brand, p.model),
     bed: bedOf(p),
-    bedType: p.bedType,
+    bedType: bedTypeOf(p.bedType),
     host: p.host ?? "",
     serial: p.serial ?? "",
     hasAccessCode: Boolean(p.accessCode),
@@ -210,6 +210,11 @@ const Patch = z.object({
   maintenance: z
     .object({ on: z.boolean(), note: z.string().trim().max(300).optional() })
     .optional(),
+  nozzle: z
+    .string()
+    .trim()
+    .regex(/^\d(\.\d{1,2})?$/, "A nozzle size like 0.4.")
+    .optional(),
 }) satisfies z.ZodType<PrinterPatch, unknown>;
 
 /** How the app reaches a model by default. */
@@ -243,6 +248,32 @@ async function namesInUse(except?: string): Promise<string[]> {
         : isNull(printers.archivedAt),
     );
   return rows.map((r) => r.name);
+}
+
+/**
+ * Switching a printer to another nozzle size: the catalogue's machine preset
+ * for that model and size, with its default process and bed. Not while one
+ * of its plates is being sliced (it would finish for the old size).
+ */
+async function nozzleProfile(printer: Printer, size: string): Promise<Partial<typeof printers.$inferInsert>> {
+  const list = await catalogue().catch((error) => {
+    throw new HttpError(502, error instanceof SlicerError ? error.message : "Could not load the printer list.");
+  });
+  const entry = list.find((e) => e.engine === printer.engine && e.model === printer.model);
+  const found = entry?.nozzles.find((n) => Number(n.nozzle) === Number(size));
+  if (!entry || !found) throw new HttpError(409, `There is no profile for a ${Number(size)} mm nozzle on the ${printer.name}.`);
+  const [{ slicing }] = await db
+    .select({ slicing: count() })
+    .from(plates)
+    .where(and(eq(plates.printerId, printer.id), eq(plates.status, "slicing")));
+  if (slicing > 0) throw new HttpError(409, `${slicing === 1 ? "A plate is" : "Plates are"} being sliced for the ${printer.name}. Wait for ${slicing === 1 ? "it" : "them"} to finish, then switch the nozzle.`);
+  return {
+    nozzle: found.nozzle,
+    machinePreset: found.machine,
+    defaultProcess: found.defaultProcess,
+    // A Custom printer's bed is whatever was typed in; the catalogue's own beds are exact.
+    ...(entry.brand === "Custom" ? {} : { bed: { ...found.bed, name: entry.model } }),
+  };
 }
 
 const ToolheadActionBody = z.discriminatedUnion("kind", [
@@ -507,9 +538,10 @@ async function loadOptions(): Promise<PrintOptions> {
         maintenance: p.maintenance,
         canSend: isConfigured(p) && !p.maintenance,
         bed: bedOf(p),
-        bedType: p.bedType,
+        bedType: bedTypeOf(p.bedType),
         defaultProcess: p.defaultProcess,
         processes: presets.processes.map((x) => x.name),
+        processSettings: Object.fromEntries(presets.processes.map((x) => [x.name, settingsFromPreset(x.values ?? {})])),
         filaments: presets.filaments
           .filter(
             (x) =>
@@ -618,7 +650,7 @@ export const printerRoutes = new Hono()
             ? ((input.look as PrinterLook | undefined) ?? null)
             : null,
           bed,
-          bedType: entry.engine === "bambu" ? "Textured PEI Plate" : "",
+          bedType: DEFAULT_BED_TYPE,
         })
         .returning(),
     );
@@ -643,6 +675,9 @@ export const printerRoutes = new Hono()
         await namesInUse(printer.id),
       );
     if (input.accent) set.accent = input.accent;
+    if (input.nozzle !== undefined && Number(input.nozzle) !== Number(printer.nozzle)) {
+      Object.assign(set, await nozzleProfile(printer, input.nozzle));
+    }
     if (input.maintenance?.on) {
       set.maintenance = true;
       set.maintenanceNote = input.maintenance.note || null;

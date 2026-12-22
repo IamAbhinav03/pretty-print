@@ -258,7 +258,7 @@ const xmlEscape = (s) => String(s).replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">
  * object's filament goes in Metadata/model_settings.config, as Bambu Studio
  * stores it.
  */
-export function writePlate3mf(objects) {
+export function writePlate3mf(objects, plate = null) {
   const parts = [];
   objects.forEach((object, index) => {
     const { vertices, triangles } = object.mesh;
@@ -295,7 +295,7 @@ export function writePlate3mf(objects) {
       (o, i) =>
         `<object id="${i + 1}"><metadata key="name" value="${xmlEscape(o.name ?? `object ${i + 1}`)}"/><metadata key="extruder" value="${Math.max(1, Number(o.filament) || 1)}"/></object>`,
     )
-    .join("")}</config>`;
+    .join("")}${plate ? `<plate><metadata key="plater_id" value="1"/>${Object.entries(plate).map(([k, v]) => `<metadata key="${xmlEscape(k)}" value="${xmlEscape(String(v))}"/>`).join("")}</plate>` : ""}</config>`;
 
   return zipSync(
     {

@@ -13,7 +13,7 @@ import { colourOf } from "@shared/filaments";
 import { stemOf, tidyPlateName, uniqueNames } from "@shared/plate-name";
 import type { PrinterBed } from "@shared/geometry/printers";
 import { lookOf, isAccent } from "@shared/printer-look";
-import { toBambuOverrides } from "@shared/print-settings";
+import { bedTypeOf, toBambuOverrides } from "@shared/print-settings";
 import { HOLDING_PLATE_STATUSES } from "@shared/progress";
 import { EDITABLE_PLATE_STATUSES, type JobState, type PlateStatus } from "@shared/status";
 
@@ -103,6 +103,7 @@ export function toPlateView(plate: PlateRow): PlateView {
     colourHex: plate.colourHex,
     processPreset: plate.processPreset,
     filamentPreset: plate.filamentPreset,
+    extruder: plate.extruder,
     bedType: plate.bedType,
     settings: plate.settings,
     notes: plate.notes,
@@ -392,7 +393,8 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
       engine: plate.printer.engine as "bambu" | "orca",
       process: plate.processPreset,
       filaments: [plate.filamentPreset],
-      bedType: plate.bedType,
+      extruder: plate.extruder,
+      bedType: bedTypeOf(plate.bedType),
       overrides: toBambuOverrides(plate.settings),
       arrange: false,
       output: `plates/${plate.code}-r${revision}.3mf`,

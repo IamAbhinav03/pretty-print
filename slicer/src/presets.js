@@ -295,6 +295,32 @@ export function matchesCondition(condition, config) {
   }
 }
 
+/** The process keys the app's plain print settings come from (see toBambuOverrides). */
+const SETTING_KEYS = [
+  "wall_loops",
+  "top_shell_layers",
+  "bottom_shell_layers",
+  "sparse_infill_density",
+  "sparse_infill_pattern",
+  "enable_support",
+  "support_type",
+  "support_threshold_angle",
+  "support_on_build_plate_only",
+  "brim_type",
+  "brim_width",
+  "raft_layers",
+];
+
+/** What a resolved process preset says for those keys, as plain strings. Keys it does not have are left out. */
+function settingValues(resolved) {
+  const out = {};
+  for (const key of SETTING_KEYS) {
+    const v = asList(resolved[key])[0];
+    if (v !== undefined && v !== null && String(v) !== "") out[key] = String(v);
+  }
+  return out;
+}
+
 /** Whether a process or filament preset goes with a machine, as the slicers decide. */
 function fits(own, resolved, machineName, machineConfig) {
   const list = asList(resolved.compatible_printers);
@@ -343,6 +369,8 @@ export function presetsFor(machine, engine = "bambu") {
         layerHeight: resolved.layer_height,
         filamentType: asList(resolved.filament_type)[0],
         filamentColour: asList(resolved.default_filament_colour)[0] || undefined,
+        // Processes only: what the preset says for the plate builder's plain settings.
+        ...(type === "process" ? { values: settingValues(resolved) } : {}),
       };
       (type === "process" ? processes : filaments).push(item);
     }

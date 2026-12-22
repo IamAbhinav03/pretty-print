@@ -4,7 +4,8 @@ import path from "node:path";
 import crypto from "node:crypto";
 
 import { runCli, cliVersion } from "./cli.js";
-import { ENGINES, listCatalogue, listPresets, materializePreset, presetsFor, reloadPresets } from "./presets.js";
+import { ENGINES, listCatalogue, listPresets, materializePreset, presetsFor, reloadPresets, resolvePreset } from "./presets.js";
+import { extruderPlan } from "./extruder.js";
 import { createProgress, createTiming } from "./progress.js";
 import { readSliceInfo } from "./threemf.js";
 import { moved, movement, readArranged } from "./arrange.js";
@@ -254,11 +255,14 @@ async function slicePlate(body, job) {
   const objects = Array.isArray(body.objects) ? body.objects : [];
   if (objects.length === 0) throw Object.assign(new Error("Nothing to slice"), { status: 400 });
   if (!body.machine || !body.process) throw Object.assign(new Error("machine and process are required"), { status: 400 });
-  const filaments = Array.isArray(body.filaments) && body.filaments.length ? body.filaments : [ESTIMATE_DEFAULTS.filament];
+  const asked = Array.isArray(body.filaments) && body.filaments.length ? body.filaments : [ESTIMATE_DEFAULTS.filament];
   const output = String(body.output ?? `plates/${crypto.randomUUID()}.3mf`);
   if (!OUTPUT_RE.test(output)) throw Object.assign(new Error("output must be plates/<name>.3mf"), { status: 400 });
   const arrange = body.arrange !== false;
   const engine = engineOf(body);
+  // A chosen nozzle or toolhead: which filament slot the objects take, and what else it needs.
+  const plan = extruderPlan({ extruder: body.extruder, filaments: asked, machineConfig: resolvePreset(body.machine, engine), engine });
+  const filaments = plan.filaments;
 
   const work = path.join(WORK_DIR, `slice-${crypto.randomUUID()}`);
   fs.mkdirSync(work, { recursive: true });
@@ -267,8 +271,9 @@ async function slicePlate(body, job) {
     const copies = objects.map((o, i) => (spots[i] ? spots[i].length : Math.max(1, Math.min(50, Number(o.copies) || 1))));
     // Copies stacked on one spot have to be spread out, whatever the caller asked.
     const spread = arrange || copies.some((c, i) => c > 1 && !spots[i]);
-    const slots = objects.map((o) => Math.max(1, Math.min(filaments.length, Number(o.filament) || 1)));
-    const overrides = body.overrides && typeof body.overrides === "object" ? body.overrides : {};
+    const chosen = body.extruder !== null && body.extruder !== undefined && plan.slot > 1 ? plan.slot : null;
+    const slots = objects.map((o) => chosen ?? Math.max(1, Math.min(filaments.length, Number(o.filament) || 1)));
+    const overrides = { ...(body.overrides && typeof body.overrides === "object" ? body.overrides : {}), ...plan.overrides };
 
     const plateObjects = objects.flatMap((o, i) => {
       const input = dataPath(o.file);
@@ -283,7 +288,7 @@ async function slicePlate(body, job) {
       }));
     });
     const input = path.join(work, "plate-input.3mf");
-    fs.writeFileSync(input, writePlate3mf(plateObjects));
+    fs.writeFileSync(input, writePlate3mf(plateObjects, plan.plate));
 
     // Level 4 prints every step with its percent; see progress.js.
     const triangles = plateObjects.reduce((n, o) => n + o.mesh.triangles.length / 3, 0);

@@ -231,6 +231,8 @@ export type PlateView = {
   colourHex: string;
   processPreset: string;
   filamentPreset: string;
+  /** Which nozzle or toolhead prints it (H2: 0 right, 1 left; toolchanger: 0 is T1). Null: the printer's default. */
+  extruder: number | null;
   bedType: string;
   settings: PrintSettings;
   notes: string;
@@ -321,6 +323,8 @@ export type NewPlateInput = {
   printerCode: string;
   processPreset: string;
   filamentPreset: string;
+  /** Which nozzle or toolhead: the printer's own index from 0. Missing or null: its default; ignored by one-nozzle printers. */
+  extruder?: number | null;
   filament: string;
   colourName: string;
   bedType: string;
@@ -490,7 +494,13 @@ export type NewPrinterInput = {
   bed?: { width: number; depth: number; height: number };
 };
 
-export type PrinterPatch = { name?: string; accent?: Accent; maintenance?: { on: boolean; note?: string } };
+export type PrinterPatch = {
+  name?: string;
+  accent?: Accent;
+  maintenance?: { on: boolean; note?: string };
+  /** Switch to the profile for this nozzle size, e.g. "0.6": the machine preset, process and bed follow. */
+  nozzle?: string;
+};
 
 /** What a plate can be made with, per printer. */
 export type PrintOptions = Array<{
@@ -506,6 +516,8 @@ export type PrintOptions = Array<{
   bedType: string;
   defaultProcess: string;
   processes: string[];
+  /** What each of those processes really sets, in plain settings (resolved through the preset's inheritance). */
+  processSettings: Record<string, PrintSettings>;
   /** Slicer filament profiles; `mine` marks the makerspace's own. */
   filaments: Array<{ name: string; type: string; mine: boolean }>;
 }>;

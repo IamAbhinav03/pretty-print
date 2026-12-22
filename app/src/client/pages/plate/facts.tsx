@@ -11,7 +11,7 @@ import { BRIM_MODES, INFILL_PATTERNS } from "@shared/print-settings";
 
 import { tidyPreset } from "./words";
 
-const SUPPORTS = { off: "None", auto: "Where needed", tree: "Tree, where needed", painted: "Only where painted" } as const;
+const SUPPORTS = { off: "None", auto: "Where needed", tree: "Tree, where needed", painted: "Only where painted", "painted-tree": "Trees, only where painted" } as const;
 
 const mono = (text: string) => <span className="font-mono text-[0.9rem]">{text}</span>;
 

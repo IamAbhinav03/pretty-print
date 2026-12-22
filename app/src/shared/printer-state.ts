@@ -27,6 +27,8 @@ export type NozzleReading = {
   temp: number;
   /** 0 when its heater is off. */
   target: number;
+  /** Nozzle diameter in mm, as the printer reports it. Null or missing when it has not said. */
+  diameter?: number | null;
 };
 
 export type ToolheadReading = {

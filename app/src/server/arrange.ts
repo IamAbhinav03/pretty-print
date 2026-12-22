@@ -6,6 +6,7 @@ import { jobParts, printers } from "@server/db/schema";
 import { HttpError } from "@server/http";
 import { SlicerError, arrangeObjects } from "@server/slicer";
 import type { ArrangeInput, ArrangeResult } from "@shared/api";
+import { bedTypeOf } from "@shared/print-settings";
 
 const MAX_OBJECTS = 200;
 
@@ -50,7 +51,7 @@ export async function arrangeOnBed(input: ArrangeInput): Promise<ArrangeResult> 
       machine: printer.machinePreset,
       engine: printer.engine as "bambu" | "orca",
       process: printer.defaultProcess,
-      bedType: printer.bedType,
+      bedType: bedTypeOf(printer.bedType),
       rotate: input.rotate,
       objects: input.objects.map((o) => ({ file: files.get(o.partId)!, matrix: o.matrix })),
     });

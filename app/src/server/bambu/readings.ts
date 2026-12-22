@@ -52,16 +52,54 @@ export function activeNozzleOf(print: Json): number | null {
   return index === 0 || index === 1 ? index : null;
 }
 
-/** Each nozzle from device.extruder.info[], right (0) first. */
+/** A nozzle size in mm, or null: a sane number only (0.1 to 2). */
+const sizeOf = (raw: unknown) => {
+  const n = num(raw);
+  return n !== null && n >= 0.1 && n <= 2 ? Math.round(n * 100) / 100 : null;
+};
+
+/**
+ * Nozzle sizes by id. The H2 series list them in device.nozzle.info[]
+ * ({ id, diameter, type, wear }); a size may also ride along in
+ * device.extruder.info[]. Single-nozzle printers send print.nozzle_diameter
+ * (a string like "0.4"), which counts as nozzle 0.
+ */
+export function nozzleDiametersOf(print: Json): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const list of [dig(print, "device", "nozzle", "info"), dig(print, "device", "extruder", "info")]) {
+    if (!Array.isArray(list)) continue;
+    for (const entry of list) {
+      if (!isObject(entry)) continue;
+      const id = num(entry.id);
+      const size = sizeOf(entry.diameter);
+      if ((id === 0 || id === 1) && size !== null && !out.has(id)) out.set(id, size);
+    }
+  }
+  const single = sizeOf(print.nozzle_diameter);
+  if (single !== null && out.size === 0) out.set(0, single);
+  return out;
+}
+
+/**
+ * Each nozzle from device.extruder.info[], right (0) first, with its size
+ * when the report has one. A printer with one nozzle sends no such list: it
+ * gets a single nozzle 0, built from the plain temperature fields, when it
+ * has told us its size.
+ */
 export function nozzlesOf(print: Json): NozzleReading[] {
+  const sizes = nozzleDiametersOf(print);
   const info = dig(print, "device", "extruder", "info");
-  if (!Array.isArray(info)) return [];
   const out: NozzleReading[] = [];
-  for (const entry of info) {
-    if (!isObject(entry)) continue;
-    const id = num(entry.id);
-    const temp = unpackTemp(entry.temp);
-    if ((id === 0 || id === 1) && temp && !out.some((n) => n.id === id)) out.push({ id, temp: temp.now, target: temp.target });
+  if (Array.isArray(info)) {
+    for (const entry of info) {
+      if (!isObject(entry)) continue;
+      const id = num(entry.id);
+      const temp = unpackTemp(entry.temp);
+      if ((id === 0 || id === 1) && temp && !out.some((n) => n.id === id)) out.push({ id, temp: temp.now, target: temp.target, diameter: sizes.get(id) ?? null });
+    }
+  }
+  if (out.length === 0 && sizes.has(0)) {
+    out.push({ id: 0, temp: num(print.nozzle_temper) ?? 0, target: num(print.nozzle_target_temper) ?? 0, diameter: sizes.get(0)! });
   }
   return out.sort((a, b) => a.id - b.id);
 }
@@ -144,7 +182,7 @@ export function supportOf(print: Json): ToolheadSupport {
     mqttAxis: funBit(print, 38),
     mqttBed: funBit(print, 39),
     newProtocol: ["cfg", "fun", "aux", "stat"].every((key) => key in print),
-    extruders: counted || nozzlesOf(print).length || 1,
+    extruders: counted || (Array.isArray(dig(print, "device", "extruder", "info")) ? nozzlesOf(print).length : 0) || 1,
   };
 }
 
@@ -154,11 +192,13 @@ export function supportOf(print: Json): ToolheadSupport {
  * id instead, before the rest of the report is merged.
  */
 export function keepBothNozzles(merged: Json, patch: Json) {
-  const now = dig(patch, "device", "extruder", "info");
-  const before = dig(merged, "device", "extruder", "info");
-  if (!Array.isArray(now) || !Array.isArray(before)) return;
-  const byId = new Map<unknown, unknown>();
-  for (const entry of before) if (isObject(entry)) byId.set(entry.id, entry);
-  for (const entry of now) if (isObject(entry)) byId.set(entry.id, { ...(isObject(byId.get(entry.id)) ? (byId.get(entry.id) as Json) : {}), ...entry });
-  ((patch.device as Json).extruder as Json).info = [...byId.values()];
+  for (const key of ["extruder", "nozzle"]) {
+    const now = dig(patch, "device", key, "info");
+    const before = dig(merged, "device", key, "info");
+    if (!Array.isArray(now) || !Array.isArray(before)) continue;
+    const byId = new Map<unknown, unknown>();
+    for (const entry of before) if (isObject(entry)) byId.set(entry.id, entry);
+    for (const entry of now) if (isObject(entry)) byId.set(entry.id, { ...(isObject(byId.get(entry.id)) ? (byId.get(entry.id) as Json) : {}), ...entry });
+    ((patch.device as Json)[key] as Json).info = [...byId.values()];
+  }
 }

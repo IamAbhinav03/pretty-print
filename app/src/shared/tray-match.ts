@@ -15,7 +15,7 @@ const FAMILY: Record<string, string> = {
   PC: "PC",
 };
 
-const family = (type: string | null) => (type ? (FAMILY[type.toUpperCase()] ?? type.toUpperCase()) : null);
+export const family = (type: string | null) => (type ? (FAMILY[type.toUpperCase()] ?? type.toUpperCase()) : null);
 
 function rgb(hex: string) {
   const n = Number.parseInt(hex.slice(1, 7), 16);

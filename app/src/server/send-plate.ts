@@ -9,11 +9,14 @@ import { db } from "@server/db";
 import { plates } from "@server/db/schema";
 import { announce } from "@server/events";
 import { HttpError } from "@server/http";
+import { linkKindOf } from "@server/links/config";
 import { extractGcode } from "@server/links/gcode-file";
 import type { OtherLink } from "@server/links/monitor";
 import { getPlateById, type PlateRow } from "@server/plates";
 import { DATA_DIR, dataPath } from "@server/storage";
 import type { SendInput } from "@shared/api";
+import { sendProblem } from "@shared/nozzles";
+import { lookOf } from "@shared/printer-look";
 
 /** What a printer reports while it has nothing on: free to start a print. */
 const IDLE = new Set(["IDLE", "FINISH", "FAILED"]);
@@ -42,6 +45,9 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<vo
   const link = getLink(printer.id);
   if (!link || link.state.connection !== "online") throw new HttpError(409, `The ${printer.name} is not answering right now.`);
   if (!IDLE.has(link.state.gcodeState ?? "IDLE")) throw new HttpError(409, `The ${printer.name} is busy with another print.`);
+
+  const trouble = sendProblem({ ...printer, look: printer.look ?? lookOf(printer.brand, printer.model), link: linkKindOf(printer) }, plate, printer.link === "bambu" ? options.amsTray : null, link.state);
+  if (trouble) throw new HttpError(409, trouble);
 
   const claimed = await db
     .update(plates)

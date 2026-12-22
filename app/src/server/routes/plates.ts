@@ -36,7 +36,7 @@ import { sendPlate } from "@server/send-plate";
 import { dataPath, removeStored, savePicture } from "@server/storage";
 import type { AfterSave, ControlInput, NewPlateInput, NewPlatesInput, PlateRename, PlateStatusInput, PrintAgainResult, SendInput, SliceInput } from "@shared/api";
 import { FILAMENT_IDS } from "@shared/filaments";
-import { BED_TYPES, PrintSettingsSchema } from "@shared/print-settings";
+import { BED_TYPES, DEFAULT_BED_TYPE, PrintSettingsSchema } from "@shared/print-settings";
 import { PLATE_COUNTS_AS } from "@shared/progress";
 import { EDITABLE_PLATE_STATUSES, PLATE_STATUSES, SETTABLE_PLATE_STATUSES, type PlateStatus } from "@shared/status";
 
@@ -56,9 +56,10 @@ const PlateInput = z
     printerCode: z.string().min(1, "Pick a printer."),
     processPreset: z.string().min(1).max(200),
     filamentPreset: z.string().min(1).max(200),
+    extruder: z.number().int().min(0).max(7).nullish(),
     filament: z.enum(FILAMENT_IDS, "Pick a material."),
     colourName: z.string().min(1, "Pick a colour."),
-    bedType: z.enum(BED_TYPES),
+    bedType: z.enum(BED_TYPES).catch(DEFAULT_BED_TYPE),
     settings: PrintSettingsSchema,
     notes: z.string().trim().max(1000).default(""),
     parts: z
@@ -159,6 +160,7 @@ export const plateRoutes = new Hono()
           createdBy: admin.id,
           processPreset: input.processPreset,
           filamentPreset: input.filamentPreset,
+          extruder: input.extruder ?? null,
           material: input.filament,
           colourName: colour.name,
           colourHex: colour.hex,
@@ -210,6 +212,7 @@ export const plateRoutes = new Hono()
           printerId: printer.id,
           processPreset: input.processPreset,
           filamentPreset: input.filamentPreset,
+          extruder: input.extruder ?? null,
           material: input.filament,
           colourName: colour.name,
           colourHex: colour.hex,
