@@ -20,7 +20,7 @@ export function PrintCard({ job, index }: { job: JobView; index: number }) {
     >
       <div className="flex w-full items-start justify-between gap-4">
         <h2 className="min-w-0 break-words text-[1.2rem] @2xl:text-[1.6rem]">{job.title}</h2>
-        {job.place && <p className="code flex-none pt-[0.2em] text-pencil">{placeInLine(job.place)}</p>}
+        {job.place && <p className="code flex-none pt-[0.2em] leading-tight text-pencil">{placeInLine(job.place)}</p>}
       </div>
       <p className="mt-1 text-pencil">{STATUS_HINT[job.status]}</p>
       <p className="mt-3 flex flex-wrap items-center gap-x-2 font-semibold">
