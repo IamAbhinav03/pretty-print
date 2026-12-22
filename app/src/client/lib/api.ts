@@ -11,6 +11,8 @@ import { useEffect } from "react";
 import type {
   Account,
   ApiError,
+  ArrangeInput,
+  ArrangeResult,
   ControlInput,
   JobPage,
   JobQuery,
@@ -134,7 +136,11 @@ export function useLiveUpdates() {
       opened = true;
     });
     source.addEventListener("changed", (event) => {
-      for (const topic of (event as MessageEvent<string>).data.split(",") as Topic[]) void client.invalidateQueries({ queryKey: [topic] });
+      for (const topic of (event as MessageEvent<string>).data.split(",") as Topic[]) {
+        void client.invalidateQueries({ queryKey: [topic] });
+        // Each printer's card shows the plate on it, or its last one.
+        if (topic === "plates") void client.invalidateQueries({ queryKey: keys.printers });
+      }
     });
     return () => source.close();
   }, [client]);
@@ -388,6 +394,11 @@ export function usePrintAgain() {
 
 /** The sliced 3MF, to download. */
 export const plateFileUrl = (code: string) => `/api/plates/${encodeURIComponent(code)}/file`;
+
+/** Bambu Studio's arranger, through the slicer: where each object should go. Nothing is saved. */
+export function arrangePlate(input: ArrangeInput): Promise<ArrangeResult> {
+  return request<ArrangeResult>("/plates/arrange", { method: "POST", json: input });
+}
 
 export const savePlatePicture = (code: string, png: Blob) => request<{ ok: true }>(`/plates/${encodeURIComponent(code)}/picture`, { method: "PUT", body: png });
 

@@ -13,7 +13,7 @@ type Step = { step: "off" } | { step: "connecting" } | { step: "live" } | { step
  * feed until someone stops it. The server is asked first, so a camera that
  * can't be shown says why (an <img> can't read an error).
  */
-export function LiveCamera({ printer }: { printer: Pick<PrinterView, "code" | "name"> }) {
+export function LiveCamera({ printer, request = 0 }: { printer: Pick<PrinterView, "code" | "name">; /** Goes up each time something else (the right-click menu) asks to start watching. */ request?: number }) {
   const [state, setState] = useState<Step>({ step: "off" });
   const [take, setTake] = useState(0);
   const start = () => {
@@ -21,6 +21,11 @@ export function LiveCamera({ printer }: { printer: Pick<PrinterView, "code" | "n
     setState({ step: "connecting" });
   };
   const stop = () => setState({ step: "off" });
+  useEffect(() => {
+    if (request > 0) start();
+    // Only when asked again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request]);
 
   useEffect(() => {
     if (state.step !== "connecting") return;

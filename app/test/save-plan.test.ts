@@ -85,6 +85,7 @@ const printer = (more: Partial<PrinterView> = {}): PrinterView => ({
   hasAccessCode: true,
   configured: true,
   live: live(),
+  job: null,
   ...more,
 });
 

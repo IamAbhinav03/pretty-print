@@ -14,14 +14,15 @@ import { announce } from "@server/events";
 import { HttpError, adminOnly, body, notFound } from "@server/http";
 import { normaliseCode } from "@server/ids";
 import { bedOf, listPrinters } from "@server/plates";
+import { printerJobs } from "@server/printer-jobs";
 import { SlicerError, listPresets } from "@server/slicer";
-import type { PrintOptions, PrinterInput, PrinterView } from "@shared/api";
+import type { PrintOptions, PrinterInput, PrinterJobView, PrinterView } from "@shared/api";
 import { FILAMENT_IDS } from "@shared/filaments";
 import { BED_TYPES } from "@shared/print-settings";
 import { PRINTER_ACTIONS, controlProblem, toolheadProblem, type PrinterControlInput } from "@shared/printer-controls";
 
 /** The access code is write-only: screens learn whether one is saved, never what it is. */
-function toView(p: Printer): PrinterView {
+function toView(p: Printer, job: PrinterJobView | null): PrinterView {
   return {
     id: p.id,
     code: p.code,
@@ -34,8 +35,12 @@ function toView(p: Printer): PrinterView {
     hasAccessCode: Boolean(p.accessCode),
     configured: Boolean(p.host && p.serial && p.accessCode),
     live: getLink(p.id)?.state ?? null,
+    job,
   };
 }
+
+/** One printer as the page shows it, with its job. */
+const viewOf = async (p: Printer) => toView(p, (await printerJobs([p.id])).get(p.id) ?? null);
 
 const Details = z.object({
   host: z.string().trim().max(253).regex(/^$|^[a-zA-Z0-9.-]+$/, "An address like 192.168.1.40."),
@@ -84,7 +89,10 @@ async function loadOptions(): Promise<PrintOptions> {
 export const printerRoutes = new Hono()
   .use(adminOnly)
 
-  .get("/", async (c) => c.json((await listPrinters()).map(toView)))
+  .get("/", async (c) => {
+    const [rows, jobs] = await Promise.all([listPrinters(), printerJobs()]);
+    return c.json(rows.map((p) => toView(p, jobs.get(p.id) ?? null)));
+  })
 
   .get("/options", async (c) => {
     options ??= loadOptions();
@@ -107,7 +115,7 @@ export const printerRoutes = new Hono()
     options = null;
     await syncPrinterLinks();
     announce("printers", "plates");
-    return c.json(toView(row));
+    return c.json(await viewOf(row));
   })
 
   /**
@@ -181,5 +189,5 @@ export const printerRoutes = new Hono()
     if (!row) throw notFound();
     await syncPrinterLinks();
     announce("printers", "plates");
-    return c.json(toView(row));
+    return c.json(await viewOf(row));
   });

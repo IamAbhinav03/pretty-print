@@ -66,9 +66,9 @@ export default function Printers() {
           </EmptyState>
         </Card>
       ) : (
-        <ul className="m-0 grid list-none gap-5 p-0 lg:grid-cols-2">
+        <ul className="m-0 grid list-none items-start gap-5 p-0 lg:grid-cols-2">
           {list.map((printer) => (
-            <li key={printer.id} className="min-w-0">
+            <li key={printer.id} className="min-w-0 self-start">
               <PrinterCard printer={printer} plate={onBed.get(printer.code) ?? null} ready={ready.get(printer.code) ?? 0} />
             </li>
           ))}

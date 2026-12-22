@@ -8,7 +8,7 @@ import { useToast } from "@client/ui/toast";
 import type { PrinterView } from "@shared/api";
 import { controlProblem, controlsShown, type PrinterAction } from "@shared/printer-controls";
 
-import { ToolheadControls } from "./toolhead";
+import { ControlsToggle } from "./toolhead";
 
 const LOOK: Record<PrinterAction, { icon: IconName; label: string; busy: string }> = {
   home: { icon: "nozzle", label: "Home", busy: "Homing" },
@@ -20,10 +20,23 @@ const LOOK: Record<PrinterAction, { icon: IconName; label: string; busy: string 
 /**
  * The printer's own buttons, for whatever it is running (a print from
  * Bambu Studio too): Pause or Resume and Cancel while printing; when idle,
- * one Controls dropdown with Home, the arrows, the heaters and filament.
+ * one Controls button that opens, inside the card, Home, the arrows, the heaters and filament.
  * A button that can't be used says why when you point at it.
  */
-export function PrinterControls({ printer, plateCode }: { printer: PrinterView; /** Our plate on its bed, if it is one. */ plateCode?: string | null }) {
+export function PrinterControls({
+  printer,
+  plateCode,
+  open,
+  onToggle,
+  panelId,
+}: {
+  printer: PrinterView;
+  /** Our plate on its bed, if it is one. */ plateCode?: string | null;
+  /** The Controls section in the card: whether it is open, how to toggle it, and its id. */
+  open: boolean;
+  onToggle: () => void;
+  panelId: string;
+}) {
   const control = usePrinterControl();
   const toast = useToast();
   const [cancelling, setCancelling] = useState(false);
@@ -50,7 +63,7 @@ export function PrinterControls({ printer, plateCode }: { printer: PrinterView; 
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {shown.includes("home") && <ToolheadControls printer={printer} />}
+      {shown.includes("home") && <ControlsToggle printer={printer} open={open} onToggle={onToggle} panelId={panelId} />}
       {shown.filter((action) => action !== "home").map((action) => {
         const problem = controlProblem(action, printer);
         const look = LOOK[action];

@@ -1,5 +1,6 @@
-import type { PrinterView } from "@shared/api";
+import type { PrintEnd, PrinterJobView, PrinterView } from "@shared/api";
 import type { AmsTray, PrinterState } from "@shared/printer-state";
+import type { IconName } from "@client/ui/pixel/icons";
 import type { Tone } from "@client/ui/status";
 
 /*
@@ -64,6 +65,50 @@ export function readingOf({ configured, live }: Pick<PrinterView, "configured" |
 
 /** Online and answering: what it says can be trusted. */
 export const onlineOf = (live: PrinterState | null) => (live?.connection === "online" ? live : null);
+
+/** Its job is still on the printer: sending or printing, by our own record. */
+export const onPrinter = (job: PrinterJobView | null): job is PrinterJobView => job !== null && job.ended === null;
+
+/** What the card's job section shows. */
+export type JobShown =
+  /** Our plate, on the printer now. `live`: the printer itself is saying how far along it is. */
+  | { kind: "now"; job: PrinterJobView; live: boolean }
+  /** A print started on the printer or from Bambu Studio, not one of our plates. */
+  | { kind: "other" }
+  /** The last plate it printed. */
+  | { kind: "last"; job: PrinterJobView }
+  /** It has printed nothing yet. */
+  | { kind: "none" };
+
+const RUNNING = new Set(["RUNNING", "PREPARE", "SLICING", "PAUSE"]);
+
+/**
+ * The printer's own word first: while it runs something, that is what shows,
+ * and it is our plate only if its task name is the plate's. Otherwise our
+ * record: the plate on it (progress as last saved), or the last one.
+ */
+export function jobShownOf({ live, job }: Pick<PrinterView, "live" | "job">): JobShown {
+  const online = onlineOf(live);
+  if (online && RUNNING.has(online.gcodeState ?? "")) {
+    return onPrinter(job) && online.subtask === (job.taskName ?? job.code) ? { kind: "now", job, live: true } : { kind: "other" };
+  }
+  if (onPrinter(job)) return { kind: "now", job, live: false };
+  return job ? { kind: "last", job } : { kind: "none" };
+}
+
+/** How the last print ended, as its sticker says it. */
+export const ENDED: Record<PrintEnd, { word: string; tone: Tone; icon: IconName }> = {
+  printed: { word: "Printed", tone: "done", icon: "check" },
+  failed: { word: "Failed", tone: "fail", icon: "x" },
+  cancelled: { word: "Cancelled", tone: "off", icon: "stop" },
+};
+
+/** How long a print took, from sending it to it ending, in seconds; null when either is not known. */
+export function tookOf(job: Pick<PrinterJobView, "sentAt" | "finishedAt">): number | null {
+  if (!job.sentAt || !job.finishedAt) return null;
+  const seconds = (Date.parse(job.finishedAt) - Date.parse(job.sentAt)) / 1000;
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
 
 /** Free to start a print: what "send" needs. */
 export const isFree = (live: PrinterView["live"]) => live?.connection === "online" && ["IDLE", "FINISH", "FAILED"].includes(live.gcodeState ?? "IDLE");

@@ -1,0 +1,165 @@
+import { Link } from "react-router";
+
+import { Badge } from "@client/ui/badge";
+import { FilamentChip } from "@client/ui/part-thumb";
+import { PixelIcon } from "@client/ui/pixel/icons";
+import { PercentBar } from "@client/ui/progress";
+import type { PrinterJobView, PrinterView } from "@shared/api";
+import { formatDuration, formatGrams } from "@shared/format";
+
+import { Temperatures } from "./temps";
+import { ENDED, jobShownOf, minutesLeft, onlineOf, tookOf } from "./words";
+
+/** "Mon 14 Dec, 16:05" */
+const when = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
+
+const Heading = ({ children }: { children: string }) => <h3 className="m-0 text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-faint">{children}</h3>;
+
+/** The plate's drawing, or a blank bed until it has one. */
+function Picture({ job }: { job: PrinterJobView }) {
+  return (
+    <span className="px grid size-[5.5rem] flex-none place-items-center overflow-hidden bg-card [--px-c:var(--color-rule)] sm:size-24">
+      {job.pictureUrl ? (
+        <img src={job.pictureUrl} alt={`Drawing of ${job.code} with ${job.objectCount === 1 ? "1 object" : `${job.objectCount} objects`} on it`} draggable={false} className="size-full object-contain" />
+      ) : (
+        <PixelIcon name="plate" size={28} className="text-faint" />
+      )}
+    </span>
+  );
+}
+
+/** Name over its code, the code linking to the plate. */
+function Who({ job }: { job: PrinterJobView }) {
+  return (
+    <div className="min-w-0">
+      <div className="truncate text-[1.02rem] font-bold">{job.name}</div>
+      <Link to={`/plates/${job.code}`} className="font-mono text-[0.9rem] font-semibold text-link hover:underline">
+        {job.code}
+      </Link>
+    </div>
+  );
+}
+
+/** What it printed in and how much: "42 g", "3 objects", the filament. */
+function Stats({ job, extra }: { job: PrinterJobView; extra?: string[] }) {
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[0.86rem] text-quiet">
+      <FilamentChip material={job.filament} colourName={job.colourName} colourHex={job.colourHex} />
+      {job.grams != null && <span className="font-mono">{formatGrams(job.grams)}</span>}
+      <span>
+        {job.objectCount} {job.objectCount === 1 ? "object" : "objects"}
+      </span>
+      {extra?.map((e) => (
+        <span key={e}>{e}</span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Under the loaded filament: the plate it is printing now, with how far
+ * along it is, or else the last plate it printed and how that ended.
+ */
+export function JobSection({ printer }: { printer: PrinterView }) {
+  const shown = jobShownOf(printer);
+  const online = onlineOf(printer.live);
+  const paused = online?.gcodeState === "PAUSE";
+
+  if (shown.kind === "none") {
+    return (
+      <section aria-label="Print" className="border-t border-rule pt-4">
+        <Heading>Last print</Heading>
+        <p className="mb-0 mt-2 text-[0.88rem] text-quiet">It has not printed a plate from here yet.</p>
+      </section>
+    );
+  }
+
+  if (shown.kind === "other") {
+    const percent = online?.percent ?? null;
+    return (
+      <section aria-label="Print" className="border-t border-rule pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Heading>Printing now</Heading>
+          <Badge tone={paused ? "plan" : "run"} live={!paused} size="s">
+            {paused ? "Paused" : "Printing"}
+          </Badge>
+        </div>
+        <div className="px mt-2.5 bg-well p-4 [--px-c:var(--color-rule)]">
+          <div className="font-semibold">{online?.subtask || "A print started on the printer"}</div>
+          <Progress percent={percent} layer={online?.layer ?? null} layers={online?.totalLayers ?? null} left={online?.remainingMinutes} />
+          {percent == null && <p className="mb-0 mt-2 text-[0.86rem] text-quiet">Started on the printer by hand, so it is not one of our plates.</p>}
+          {online && <Temperatures live={online} model={printer.model} className="mt-3 border-t border-dashed border-rule pt-3" />}
+        </div>
+      </section>
+    );
+  }
+
+  if (shown.kind === "now") {
+    const { job } = shown;
+    // The printer's own numbers while it answers, else what was last saved with the plate.
+    const src = shown.live && online ? { percent: online.percent, layer: online.layer, layers: online.totalLayers, left: online.remainingMinutes } : { percent: job.progress?.percent ?? null, layer: job.progress?.layer ?? null, layers: job.progress?.totalLayers ?? null, left: job.progress?.remainingMinutes };
+    const sending = job.status === "sending" && !shown.live;
+    return (
+      <section aria-label="Print" className="border-t border-rule pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Heading>Printing now</Heading>
+          <Badge tone={sending ? "plan" : paused ? "plan" : "run"} live={!sending && !paused} size="s">
+            {sending ? "Sending" : paused ? "Paused" : "Printing"}
+          </Badge>
+        </div>
+        <div className="px mt-2.5 flex gap-4 bg-well p-4 [--px-c:var(--color-rule)]">
+          <Picture job={job} />
+          <div className="min-w-0 flex-1">
+            <Who job={job} />
+            <Stats job={job} />
+          </div>
+        </div>
+        <div className="mt-3">
+          <Progress {...src} />
+          {!shown.live && src.percent != null && <p className="mb-0 mt-2 text-[0.8rem] text-faint">Last progress saved with the plate. It updates live once the printer is connected.</p>}
+          {shown.live && online && <Temperatures live={online} model={printer.model} className="mt-3 border-t border-dashed border-rule pt-3" />}
+        </div>
+      </section>
+    );
+  }
+
+  const { job } = shown;
+  const end = ENDED[job.ended ?? "failed"];
+  const took = tookOf(job);
+  return (
+    <section aria-label="Last print" className="border-t border-rule pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Heading>Last print</Heading>
+        <Badge tone={end.tone} icon={end.icon} size="s">
+          {end.word}
+        </Badge>
+      </div>
+      <div className="px mt-2.5 flex gap-4 bg-well p-4 [--px-c:var(--color-rule)]">
+        <Picture job={job} />
+        <div className="min-w-0 flex-1">
+          <Who job={job} />
+          <Stats job={job} extra={[when(job.finishedAt) && `${end.word} ${when(job.finishedAt)}`, took != null ? `Took ${formatDuration(took)}` : null].filter((x): x is string => Boolean(x))} />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** The bar with its percent, then "Layer 24 of 65" and what is left. */
+function Progress({ percent, layer, layers, left }: { percent: number | null; layer: number | null; layers: number | null; left?: number | null }) {
+  if (percent == null) return null;
+  const time = minutesLeft(left);
+  return (
+    <div className="mt-3.5 first:mt-0">
+      <div className="flex items-center gap-3">
+        <PercentBar percent={percent} className="flex-1" />
+        <span className="tnum w-11 text-right font-hand text-[1.35rem] leading-none">{Math.round(percent)}%</span>
+      </div>
+      <div className="mt-2 flex flex-wrap justify-between gap-x-4 font-mono text-[0.8rem] text-quiet">
+        <span>{layer != null && layers ? `Layer ${layer} of ${layers}` : "\u00a0"}</span>
+        {time && <span>{time}</span>}
+      </div>
+    </div>
+  );
+}

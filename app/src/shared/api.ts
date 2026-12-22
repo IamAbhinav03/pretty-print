@@ -384,6 +384,36 @@ export type PrinterView = {
   /** Has everything it needs to be reached over the LAN. */
   configured: boolean;
   live: PrinterState | null;
+  /** The plate on it now, or else the last one it printed. Null when it has printed nothing. */
+  job: PrinterJobView | null;
+};
+
+/** How a print ended: the Printers page says Printed, Failed or Cancelled. */
+export type PrintEnd = "printed" | "failed" | "cancelled";
+
+/** A plate as a printer's card shows it: the one on it now, or the last one it printed. */
+export type PrinterJobView = {
+  code: string;
+  name: string;
+  status: PlateStatus;
+  /** How it ended. Null while it is still on the printer (sending or printing). */
+  ended: PrintEnd | null;
+  revision: number;
+  pictureUrl: string | null;
+  objectCount: number;
+  filament: string;
+  colourName: string;
+  colourHex: string;
+  grams: number | null;
+  /** How long the slicer thinks it takes. */
+  seconds: number | null;
+  /** What the printer is told the print is called; its reports say it back. */
+  taskName: string | null;
+  /** The last progress saved from the printer's reports, while it prints. */
+  progress: PlateProgressView | null;
+  printError: string | null;
+  sentAt: string | null;
+  finishedAt: string | null;
 };
 
 export type PrinterInput = { host: string; serial: string; /** Empty keeps the saved one. */ accessCode: string; bedType: string };

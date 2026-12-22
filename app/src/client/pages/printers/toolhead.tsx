@@ -1,5 +1,5 @@
-import { Dialog as Sheet, Popover } from "radix-ui";
-import { useId, useState, useSyncExternalStore, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useState, type ReactNode } from "react";
 
 import { usePrinterControl, useToolhead } from "@client/lib/api";
 import { Button, IconButton } from "@client/ui/button";
@@ -24,90 +24,51 @@ import {
 import { Temperatures } from "./temps";
 import { onlineOf } from "./words";
 
-/** Phones get the controls as a sheet from the bottom; wider screens a dropdown under the button. */
-const NARROW = "(max-width: 639px)";
-function useNarrow() {
-  return useSyncExternalStore(
-    (changed) => {
-      const list = window.matchMedia(NARROW);
-      list.addEventListener("change", changed);
-      return () => list.removeEventListener("change", changed);
-    },
-    () => window.matchMedia(NARROW).matches,
-    () => false,
-  );
-}
-
-/** Above the walking critter (z-15/20), like the kit's dialogs. Rises in, unless motion is turned down. */
-const SURFACE = "px px-card z-50 flex flex-col outline-none [--px-c:var(--color-ink)] [--px-b:2px] [--px-dc:var(--color-ink)] motion-safe:animate-[px-rise_140ms_ease-out]";
-
 /**
- * "Controls" on an idle printer's card: one dropdown with everything for
- * the toolhead (move, home, the bed, heat, filament). Greyed out, with the
- * reason, when the printer can't be moved. Escape or a click outside closes
- * it, focus stays inside while it is open and goes back to the button after.
+ * The "Controls" button on an idle printer's card. It opens the controls
+ * in the card itself (ControlsPanel), making the card taller. Greyed out,
+ * with the reason, when the printer can't be moved.
  */
-export function ToolheadControls({ printer }: { printer: PrinterView }) {
-  const [open, setOpen] = useState(false);
-  const narrow = useNarrow();
-  const titleId = useId();
+export function ControlsToggle({ printer, open, onToggle, panelId }: { printer: PrinterView; open: boolean; onToggle: () => void; panelId: string }) {
   const blocked = toolheadBlocked(printer);
-  const title = (
-    <>
-      Controls <span className="text-quiet">· {printer.name}</span>
-    </>
-  );
-  const trigger = (
-    <Button size="s" icon="gear" trail="down" disabled={blocked !== null} title={blocked ?? "Move, home, heat and load filament"}>
+  return (
+    <Button
+      size="s"
+      icon="gear"
+      trail={open ? "up" : "down"}
+      disabled={blocked !== null}
+      aria-expanded={open}
+      aria-controls={panelId}
+      title={blocked ?? "Move, home, heat and load filament"}
+      onClick={onToggle}
+    >
       Controls
     </Button>
   );
-
-  if (narrow) {
-    return (
-      <Sheet.Root open={open} onOpenChange={setOpen}>
-        <Sheet.Trigger asChild>{trigger}</Sheet.Trigger>
-        <Sheet.Portal>
-          <Sheet.Overlay className="fixed inset-0 z-50 bg-on-marker/45" />
-          <Sheet.Content aria-describedby={undefined} className={`${SURFACE} fixed inset-x-0 bottom-0 max-h-[90dvh] [--px-d:0px] [--px-r:14px]`}>
-            <Header title={<Sheet.Title className="m-0 font-hand text-[1.3rem] leading-tight">{title}</Sheet.Title>} close={<Sheet.Close asChild><IconButton icon="x" label="Close" size="s" /></Sheet.Close>} />
-            <div className="min-h-0 overflow-y-auto px-4 pb-5 pt-1">
-              <Panel printer={printer} />
-            </div>
-          </Sheet.Content>
-        </Sheet.Portal>
-      </Sheet.Root>
-    );
-  }
-
-  return (
-    <Popover.Root open={open} onOpenChange={setOpen} modal>
-      <Popover.Trigger asChild>{trigger}</Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          side="bottom"
-          align="end"
-          sideOffset={8}
-          collisionPadding={12}
-          aria-labelledby={titleId}
-          className={`${SURFACE} w-[min(23.5rem,calc(100vw-24px))] max-h-[var(--radix-popover-content-available-height)] [--px-d:5px] [--px-r:12px]`}
-        >
-          <Header title={<h2 id={titleId} className="m-0 font-hand text-[1.3rem] leading-tight">{title}</h2>} close={<Popover.Close asChild><IconButton icon="x" label="Close" size="s" /></Popover.Close>} />
-          <div className="min-h-0 overflow-y-auto px-4 pb-4 pt-1">
-            <Panel printer={printer} />
-          </div>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  );
 }
 
-function Header({ title, close }: { title: ReactNode; close: ReactNode }) {
+/** The controls, inside the card: slides open under the button, the card growing with it. */
+export function ControlsPanel({ printer, open, id }: { printer: PrinterView; open: boolean; id: string }) {
   return (
-    <div className="flex flex-none items-center justify-between gap-3 px-4 pb-1 pt-3">
-      {title}
-      <span className="-mr-1.5">{close}</span>
-    </div>
+    <AnimatePresence initial={false}>
+      {open && (
+        <motion.div
+          key="controls"
+          id={id}
+          role="region"
+          aria-label={`Controls for ${printer.name}`}
+          initial={{ height: 0, opacity: 0 }}
+          animate={{ height: "auto", opacity: 1 }}
+          exit={{ height: 0, opacity: 0 }}
+          transition={{ duration: 0.22, ease: "easeOut" }}
+          className="overflow-hidden"
+        >
+          <div className="px bg-well p-3 [--px-c:var(--color-rule)] sm:p-4">
+            <Panel printer={printer} />
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
