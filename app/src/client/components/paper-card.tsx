@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { random, seedOf } from "@client/lib/sketch";
 
@@ -32,14 +32,14 @@ export function PaperCard({ seed, index = 0, straight, picture, panel = "var(--c
   return (
     <motion.div
       layout="position"
-      initial={{ opacity: 0, y: 30, rotate: tilt * 3 }}
-      animate={{ opacity: 1, y: 0, rotate: tilt }}
+      initial={{ opacity: 0, y: 30, rotate: tilt * 2 }}
+      animate={{ opacity: 1, y: 0, rotate: 0 }}
       exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.15 } }}
-      whileHover={straight ? undefined : { y: -5, x: -3, rotate: 0, transition: { type: "spring", stiffness: 420, damping: 26 } }}
+      whileHover={straight ? undefined : { y: -5, x: -3, transition: { type: "spring", stiffness: 420, damping: 26 } }}
       transition={{ type: "spring", stiffness: 240, damping: 26, delay: Math.min(index, 8) * 0.05 }}
       className="@container h-full min-w-0"
     >
-      <Sketch seed={number} radius={16} shadow={picked ? 9 : 6} shadowColour={picked ? "var(--color-yellow)" : undefined} cap={picture ? panel : undefined} className={`flex h-full flex-col ${straight ? "" : "card-lift"} ${picture ? "@2xl:flex-row" : ""}`}>
+      <Sketch seed={number} radius={16} shadow={picked ? 9 : 6} shadowColour={picked ? "var(--color-yellow)" : undefined} cap={picture ? panel : undefined} style={{ "--tilt": `${tilt}deg` } as CSSProperties} className={`flex h-full flex-col ${straight ? "" : "card-lift"} ${picture ? "@2xl:flex-row" : ""}`}>
         {picture && (
           <div data-cap className="relative h-[230px] flex-none @2xl:h-auto @2xl:min-h-[250px] @2xl:w-[46%]">
             {picture}

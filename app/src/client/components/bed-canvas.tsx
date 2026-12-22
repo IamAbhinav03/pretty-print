@@ -33,7 +33,7 @@ export function BedCanvas({
   children: ReactNode;
 }) {
   return (
-    <Canvas flat dpr={[1, 2]} frameloop="demand" camera={{ fov: FOV, up: [0, 0, 1] }} onPointerMissed={onEmptyClick}>
+    <Canvas flat gl={{ stencil: true }} dpr={[1, 2]} frameloop="demand" camera={{ fov: FOV, up: [0, 0, 1] }} onPointerMissed={onEmptyClick}>
       <Bed bed={bed} onReady={onReady} />
       <View bed={bed} roomOnRight={roomOnRight} justLooking={justLooking} />
       {justLooking && <LetScroll />}

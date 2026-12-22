@@ -32,23 +32,23 @@ type Item = { model: LoadedModel; colour: string; /** Column-major 4×4 onto the
 
 async function shoot(items: Item[], bed: PrinterId | null, width: number, height: number, view: Vec3): Promise<Blob> {
   const scene = new Scene();
-  const box = new Box3();
+  const boxes: Array<{ min: Vec3; max: Vec3 }> = [];
   const models = items.map(({ model, colour, matrix }) => {
     const ink = makeInkModel(model.geometry, colour);
     const m = matrix ? new Matrix4().fromArray(matrix) : new Matrix4();
     ink.object.applyMatrix4(m);
     scene.add(ink.object);
-    box.union(new Box3().setFromArray([...model.bounds.min, ...model.bounds.max]).applyMatrix4(m));
+    const box = new Box3().setFromArray([...model.bounds.min, ...model.bounds.max]).applyMatrix4(m);
+    boxes.push({ min: box.min.toArray(), max: box.max.toArray() });
     return ink;
   });
   if (bed) {
     const { width: w, depth: d } = PRINTER_BEDS[bed];
     scene.add(await makeBed(PRINTER_BEDS[bed]));
-    box.expandByPoint(box.min.clone().set(-BED_MARGIN, -BED_MARGIN, 0));
-    box.expandByPoint(box.max.clone().set(w + BED_MARGIN, d + BED_MARGIN, 0));
+    boxes.push({ min: [-BED_MARGIN, -BED_MARGIN, 0], max: [w + BED_MARGIN, d + BED_MARGIN, 0] });
   }
   const camera = new PerspectiveCamera(FOV, width / height);
-  frame(camera, { min: box.min.toArray(), max: box.max.toArray() }, view, bed ? 1.02 : 1.1);
+  frame(camera, boxes, view, bed ? 1.02 : 1.1);
   const gl = studio(width, height);
   gl.render(scene, camera);
   const blob = await new Promise<Blob | null>((resolve) => gl.domElement.toBlob(resolve, "image/png"));

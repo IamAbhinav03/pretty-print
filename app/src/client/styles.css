@@ -125,7 +125,20 @@
     transform: translate(1px, 1px);
     transition-duration: 40ms;
   }
-  /* A card's shadow grows as the card rises to meet the pointer. */
+  /* Cards lie a little crooked, wide ones less so, and straighten under the pointer. */
+  .card-lift {
+    rotate: var(--tilt, 0deg);
+    transition: rotate 200ms ease-out;
+  }
+  @container (min-width: 42rem) {
+    .card-lift {
+      rotate: calc(var(--tilt, 0deg) * 0.35);
+    }
+  }
+  .card-lift:hover {
+    rotate: 0deg;
+  }
+  /* The shadow grows as the card rises to meet the pointer. */
   .card-lift:hover > .sketch-lines .sketch-shadow {
     transform: translate(calc(var(--drop) + 4px), calc(var(--drop) + 5px));
   }

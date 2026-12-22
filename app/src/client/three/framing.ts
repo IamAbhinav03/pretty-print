@@ -4,18 +4,23 @@ import type { Bounds, Vec3 } from "@shared/geometry/types";
 
 export const FOV = 30;
 
+type Box = Pick<Bounds, "min" | "max">;
+
 /**
- * Put the camera where the whole box just fits, looking from `direction`.
- * Exact for all eight corners, so nothing is cut off and nothing is tiny.
+ * Put the camera where the box (or every one of several) just fits, looking
+ * from `direction`. Exact for all their corners, so nothing is cut off and
+ * nothing is tiny.
  * Returns the point it looks at: the spot that leaves equal room all round,
  * or with `onAxis` the middle of the box, for models that spin.
  */
-export function frame(camera: PerspectiveCamera, box: Pick<Bounds, "min" | "max">, direction: Vec3, margin = 1.12, onAxis = false): Vector3 {
-  const target = new Vector3((box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, (box.min[2] + box.max[2]) / 2);
+export function frame(camera: PerspectiveCamera, boxes: Box | Box[], direction: Vec3, margin = 1.12, onAxis = false): Vector3 {
+  const all = Array.isArray(boxes) ? boxes : [boxes];
+  const middle = (axis: 0 | 1 | 2) => (Math.min(...all.map((b) => b.min[axis])) + Math.max(...all.map((b) => b.max[axis]))) / 2;
+  const target = new Vector3(middle(0), middle(1), middle(2));
   const back = new Vector3(...direction).normalize();
   const right = new Vector3().crossVectors(new Vector3(0, 0, 1), back).normalize();
   const up = new Vector3().crossVectors(back, right);
-  const corners = Array.from({ length: 8 }, (_, i) => new Vector3(i & 1 ? box.max[0] : box.min[0], i & 2 ? box.max[1] : box.min[1], i & 4 ? box.max[2] : box.min[2]).sub(target));
+  const corners = all.flatMap(({ min, max }) => Array.from({ length: 8 }, (_, i) => new Vector3(i & 1 ? max[0] : min[0], i & 2 ? max[1] : min[1], i & 4 ? max[2] : min[2]).sub(target)));
   const tall = Math.tan((camera.fov * Math.PI) / 360) / margin;
 
   // Along one screen direction: how far each side reaches, counting that nearer corners look bigger.

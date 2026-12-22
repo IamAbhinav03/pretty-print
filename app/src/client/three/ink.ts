@@ -1,4 +1,4 @@
-import { Color, DoubleSide, BackSide, LessDepth, BufferAttribute, Group, Mesh, ShaderMaterial, Vector2, type BufferGeometry, type Object3D, type WebGLRenderer } from "three";
+import { Color, DoubleSide, BackSide, NotEqualStencilFunc, ReplaceStencilOp, BufferAttribute, Group, Mesh, ShaderMaterial, Vector2, type BufferGeometry, type Object3D, type WebGLRenderer } from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
@@ -225,8 +225,12 @@ export function makeShadow(geometry: BufferGeometry): Mesh<BufferGeometry, Shade
     new ShaderMaterial({
       transparent: true,
       side: DoubleSide,
-      // Every bit of the shadow is at one height, so it never darkens twice.
-      depthFunc: LessDepth,
+      // Each spot is darkened once, however many triangles lie over it. Needs a canvas with a stencil.
+      depthWrite: false,
+      stencilWrite: true,
+      stencilRef: 1,
+      stencilFunc: NotEqualStencilFunc,
+      stencilZPass: ReplaceStencilOp,
       vertexShader: /* glsl */ `
         void main() {
           vec4 at = modelMatrix * vec4(position, 1.0);
