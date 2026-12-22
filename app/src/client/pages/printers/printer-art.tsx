@@ -1,122 +1,85 @@
 import { useId, type CSSProperties } from "react";
 
-import { SpritePaths } from "@client/ui/pixel/sprite";
+import { Glint, Hatch, INK_CSS, Ink, InkScope, MK, Shape, Tube, arc, blob, dashes, hash, hatch, line, poly, rbox, ring, smooth, zed, type Pt } from "@client/ui/scene/ink";
+import { WOBBLE_URL, useWobble } from "@client/ui/wobble";
 import type { PrinterId } from "@shared/geometry/printers";
 import type { AmsTray } from "@shared/printer-state";
 
 import type { Doing } from "./words";
 
 /*
- * A printer as pixel art, front on, with its filament box on top. The bed
- * sinks as the print grows, as on the real machines, and the head only runs
- * while it prints. Both machines share one canvas, so the H2C stands taller
- * than the P2S. Every shape is whole art-pixels at a whole-number scale.
+ * A printer as a marker doodle, front on, with its filament box on top, in
+ * the same hand as the background scenes: ink lines that boil a little,
+ * marker fills that sit a hair off the line, pencil hatching in the shade.
+ * The bed sinks as the print grows, as on the real machines, and the head
+ * only runs while it prints. Both machines share one canvas, so the H2C
+ * stands taller than the P2S.
+ *
+ * The canvas is 336 × 260, drawn at 3/4 size on small screens and full size
+ * from `lg`, the same footprint as the pixel printers it replaces.
  */
 
-const INK = "#17172b";
-const W = 84;
-const H = 65;
-const CX = 42;
+const W = 336;
+const H = 260;
+const CX = W / 2;
+/** Where the feet stand: a hair past the bottom, onto the floor line drawn under the canvas. */
+const FLOOR = H + 1;
 
 type Model = {
   w: number;
   h: number;
   body: string;
-  shade: string;
+  /** Hatching on the shaded side: ink is too faint on a dark body. */
+  shade?: string;
   trim: string;
-  trimShade: string;
   head: number;
   nozzles: number[];
+  /** Seconds for one pass of the head, so two printers side by side keep their own time. */
+  pace: number;
 };
 
 const MODELS: Record<PrinterId, Model> = {
-  H2C: {
-    w: 64,
-    h: 50,
-    body: "#ffffff",
-    shade: "#e2dfee",
-    trim: "#f2552c",
-    trimShade: "#b93a19",
-    head: 14,
-    nozzles: [-3, 3],
-  },
-  P2S: {
-    w: 50,
-    h: 44,
-    body: "#4a4966",
-    shade: "#36354f",
-    trim: "#f2a516",
-    trimShade: "#a86f00",
-    head: 10,
-    nozzles: [0],
-  },
+  H2C: { w: 256, h: 196, body: "#efedf7", trim: MK.orange, head: 52, nozzles: [-12, 12], pace: 1.6 },
+  P2S: { w: 200, h: 172, body: MK.pencil, shade: "#0d0b1f", trim: MK.yellow, head: 40, nozzles: [0], pace: 1.25 },
 };
 
+const DIM = "#a6a1bd";
 const LAMP: Record<Doing, string> = {
-  printing: "#f2a516",
-  paused: "#7c5cff",
-  trouble: "#d64545",
-  idle: "#23a26d",
-  finished: "#23a26d",
-  connecting: "#3b5bdb",
-  asleep: "#8a89a3",
-  unknown: "#8a89a3",
+  printing: MK.orange,
+  paused: MK.violet,
+  trouble: MK.oops,
+  idle: MK.mint,
+  finished: MK.mint,
+  connecting: MK.sky,
+  asleep: DIM,
+  unknown: DIM,
 };
 
-/** A little boat, the print everyone tests with. Printed from the bottom row up. */
-const BENCHY = [
-  "...ooo..........",
-  "...ofo..........",
-  "..oooooooo......",
-  "..offffffo......",
-  "..ofwwfwwo....oo",
-  "..offffffo...ofo",
-  "oooooooooooooffo",
-  "offfffffffffffso",
-  ".offfffffffffso.",
-  "..ossssssssssso.",
-  "...oooooooooo...",
-];
-const BENCHY_W = 16;
+const VARS = { "--sc-ink": MK.ink, "--sc-paper": "#ffffff", "--sc-glint": "#ffffff" } as CSSProperties;
+const SLIP: Pt = [1.8, 1.4];
 
-const Z_BIG = ["oooo", "..o.", ".o..", "oooo"];
-const Z_SMALL = ["ooo", ".o.", "ooo"];
+/** The head runs this far either side of the print. */
+const RUN = 22;
 
 const CSS = `
-@keyframes ppp-head { 0%, 100% { transform: translateX(-5px); } 50% { transform: translateX(5px); } }
-@keyframes ppp-lamp { 50% { opacity: 0.3; } }
-@keyframes ppp-z { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
-@media (prefers-reduced-motion: no-preference) {
-  .ppp-head { animation: ppp-head 2.6s steps(10, end) infinite; }
-  .ppp-lamp { animation: ppp-lamp 1.1s steps(2, end) infinite; }
-  .ppp-z { animation: ppp-z 2.4s steps(2, end) infinite; }
-  .ppp-z2 { animation-delay: -1.2s; }
-  .ppp-bed { transition: transform 700ms steps(6, end); }
+.ppa-spin{transform-box:view-box}
+@keyframes ppa-head{from{transform:translateX(-${RUN}px)}to{transform:translateX(${RUN}px)}}
+@keyframes ppa-blink{from{opacity:1}to{opacity:.22}}
+@keyframes ppa-breathe{from{opacity:.7}to{opacity:1}}
+@keyframes ppa-spin{to{transform:rotate(360deg)}}
+@keyframes ppa-z{0%{opacity:0;transform:translate(-3px,6px)}25%,70%{opacity:1}100%{opacity:0;transform:translate(4px,-8px)}}
+@media (prefers-reduced-motion:no-preference){
+  .ppa-head{animation:ppa-head 1.5s cubic-bezier(.45,0,.55,1) infinite alternate}
+  .ppa-blink{animation:ppa-blink .95s ease-in-out infinite alternate}
+  .ppa-glow{animation:ppa-blink .5s ease-in-out infinite alternate}
+  .ppa-breathe{animation:ppa-breathe 2.8s ease-in-out infinite alternate}
+  .ppa-z{animation:ppa-z 3.3s ease-in-out infinite both}
+  .ppa-spin{animation:ppa-spin 7s linear infinite}
+  .ppa-bed{transition:transform .9s cubic-bezier(.33,1,.68,1)}
+  .ppa-park{transition:transform .8s cubic-bezier(.65,0,.35,1)}
 }`;
 
-/** "#rrggbb" toward `to` by t (0–1). */
-function mix(hex: string, to: string, t: number) {
-  const a = parseInt(hex.slice(1), 16);
-  const b = parseInt(to.slice(1), 16);
-  const ch = (n: number, s: number) => (n >> s) & 255;
-  const out = [16, 8, 0].map((s) => Math.round(ch(a, s) + (ch(b, s) - ch(a, s)) * t));
-  return `#${out.map((n) => n.toString(16).padStart(2, "0")).join("")}`;
-}
-
 const isHex = (c: string | null | undefined): c is string => Boolean(c && /^#[0-9a-f]{6}$/i.test(c));
-
-/** A box with its corner pixels left out, like every pixel box on the page. */
-function Box({ x, y, w, h, fill, edge = INK }: { x: number; y: number; w: number; h: number; fill: string; edge?: string }) {
-  return (
-    <>
-      <rect x={x + 1} y={y} width={w - 2} height={1} fill={edge} />
-      <rect x={x + 1} y={y + h - 1} width={w - 2} height={1} fill={edge} />
-      <rect x={x} y={y + 1} width={1} height={h - 2} fill={edge} />
-      <rect x={x + w - 1} y={y + 1} width={1} height={h - 2} fill={edge} />
-      <rect x={x + 1} y={y + 1} width={w - 2} height={h - 2} fill={fill} />
-    </>
-  );
-}
 
 export type Spool = {
   colour: string | null;
@@ -130,6 +93,89 @@ export function slotsOf(trays: AmsTray[] | undefined, using: AmsTray | undefined
   const mine = trays.filter((t) => t.unit === unit);
   return Array.from({ length: 4 }, (_, i) => (mine[i]?.type ? { colour: mine[i]!.colour, remain: mine[i]!.remain } : null));
 }
+
+/* ---------- the print: a little boat, everyone's first ---------- */
+
+const BOAT_S = 24;
+/** Keel to the top of the funnel. */
+const BOAT_H = BOAT_S * 1.85;
+
+/** The boat with its keel on y 0, centred on cx, with its layer lines showing. */
+function Boat({ cx, c }: { cx: number; c: string }) {
+  const s = BOAT_S;
+  const deck = s * 0.68;
+  let hull = "";
+  for (let y = -4.5; y > -deck + 3; y -= 4.5) {
+    const t = -y / deck;
+    hull += line(cx - s * (0.95 + 0.3 * t) + 4, y, cx + s * (0.95 + 0.4 * t) - 4, y, 0.15);
+  }
+  let cabin = "";
+  for (let y = -s * 0.72 - 4.5; y > -s * 1.4 + 3; y -= 4.5) cabin += line(cx - s * 0.55 + 3, y, cx + s * 0.45 - 3, y, 0.15);
+  return (
+    <>
+      <Shape d={rbox(cx + s * 0.12, -BOAT_H, s * 0.3, s * 0.55, 2)} fill={c} />
+      <Shape d={rbox(cx - s * 0.55, -s * 1.4, s * 1.0, s * 0.8, 3)} fill={c} hatch={cabin} />
+      <Shape d={blob(cx - s * 0.17, -s * 1.04, s * 0.16, s * 0.16)} w={1.5} />
+      <Shape
+        d={poly([
+          [cx - s * 1.25, -s * 0.65],
+          [cx + s * 1.35, -s * 0.72],
+          [cx + s * 0.95, 0],
+          [cx - s * 0.95, 0],
+        ])}
+        fill={c}
+        hatch={hull}
+      />
+    </>
+  );
+}
+
+/* ---------- the filament box ---------- */
+
+const SPOOL_R = 15;
+const HUB_R = 5.5;
+/** The widest the wound filament gets, inside the rims. */
+const WOUND_R = 13.2;
+
+/** One slot, seen face on: the rim, the filament wound as thick as what is left, the hub. Empty slots are a dashed ring. */
+function Slot({ cx, cy, spool, turning }: { cx: number; cy: number; spool: Spool | null; turning: boolean }) {
+  if (!spool) return <path d={ring(cx, cy, SPOOL_R - 1.5, SPOOL_R - 1.5, 0.03, 10)} className="ppsc-l" style={{ strokeWidth: 1.6, strokeDasharray: "3.5 4.5", opacity: 0.4 }} />;
+  const fill = isHex(spool.colour) ? spool.colour : "#c9c4dc";
+  const left = Math.max(0, Math.min(100, spool.remain ?? 80)) / 100;
+  // By area, so a spool half used looks half used.
+  const wound = Math.sqrt(HUB_R * HUB_R + (WOUND_R * WOUND_R - HUB_R * HUB_R) * left);
+  return (
+    <>
+      <Shape d={blob(cx, cy, SPOOL_R, SPOOL_R, 0.02, 10)} ink={ring(cx, cy, SPOOL_R, SPOOL_R, 0.02, 10)} fill="#f6f4fd" slip={false} w={1.8} />
+      {wound > HUB_R + 0.8 && (
+        <>
+          <Shape d={blob(cx, cy, wound, wound, 0.03, 9)} fill={fill} w={1.3} />
+          <Hatch d={arc(cx, cy, wound * 0.68, wound * 0.68, 15, 95)} w={1.1} />
+        </>
+      )}
+      <g className={turning ? "ppa-spin" : undefined} style={turning ? { transformOrigin: `${cx}px ${cy}px` } : undefined}>
+        <Shape d={blob(cx, cy, HUB_R, HUB_R, 0.03, 7)} slip={false} w={1.4} />
+        <Ink d={line(cx, cy - 1, cx, cy - HUB_R + 1.4, 0)} w={1.4} />
+      </g>
+      <Glint d={arc(cx, cy, SPOOL_R - 3, SPOOL_R - 3, 200, 245)} w={1.8} />
+    </>
+  );
+}
+
+/** Three Zs drifting up to the right from x, y, each fading in and away in turn. Spread out, they still read as asleep when nothing moves. */
+function Zzz({ x, y }: { x: number; y: number }) {
+  return (
+    <>
+      {[0, 1, 2].map((i) => (
+        <g key={i} className="ppa-z" style={{ animationDelay: `${i * 1.1 - 3.3}s` }}>
+          <Ink d={zed(x + i * 11, y - 8 - i * 13, 8 + i * 3)} w={2.1} />
+        </g>
+      ))}
+    </>
+  );
+}
+
+/* ---------- the machine ---------- */
 
 export function PrinterArt({
   bed,
@@ -153,166 +199,208 @@ export function PrinterArt({
   unplugged?: boolean;
   className?: string;
 }) {
-  const clip = `ppp${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  useWobble();
+  const id = `ppa${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const m = MODELS[bed];
-  const x0 = CX - m.w / 2;
-  const x1 = x0 + m.w - 1;
-  const y1 = H - 3;
-  const y0 = y1 - m.h + 1;
 
-  // The chamber behind the glass.
-  const gx0 = x0 + 4;
-  const gx1 = x1 - 4;
-  const gy0 = y0 + 10;
-  const gy1 = y1 - 4;
-  const gw = gx1 - gx0 + 1;
+  // The body stands on its feet; the filament box sits on top.
+  const bx0 = CX - m.w / 2;
+  const bx1 = CX + m.w / 2;
+  const by1 = FLOOR - 5;
+  const by0 = by1 - m.h;
+
+  // The door, and the chamber behind it.
+  const dx0 = bx0 + 13;
+  const dx1 = bx1 - 13;
+  const dy0 = by0 + 40;
+  const dy1 = by1 - 18;
+  const dw = dx1 - dx0;
+  const door = rbox(dx0, dy0, dw, dy1 - dy0, 6);
   const lit = on || doing === "printing" || doing === "paused" || doing === "finished";
-  const glass = lit ? "#fff6db" : "#d9d6e6";
+  const glass = lit ? "#fff3cf" : "#dedaec";
 
-  // How much of the boat is printed, and where the bed is.
-  const busy = doing === "printing" || doing === "paused";
-  const rows = doing === "finished" ? BENCHY.length : busy ? Math.max(1, Math.round((Math.max(0, Math.min(100, percent)) / 100) * BENCHY.length)) : 0;
-  const tip = gy0 + 8;
-  const bedY = doing === "finished" ? tip + 2 + rows : busy ? tip + 1 + rows : gy1 - 3;
+  // The gantry, the nozzle's tip, and the rods the bed rides on.
+  const rail = dy0 + 20;
+  const tip = rail + 24;
+  const rodL = dx0 + 14;
+  const rodR = dx1 - 14;
 
-  const colour = isHex(thread) ? thread : "#f2552c";
-  const palette = {
-    o: INK,
-    f: colour,
-    s: mix(colour, "#000000", 0.28),
-    w: glass,
-    l: mix(colour, "#ffffff", 0.45),
-  };
-  const shown = BENCHY.slice(BENCHY.length - rows).map((row, i) => (i === 0 && doing !== "finished" ? row.replace(/[fs]/g, "l") : row));
+  // How much of the boat is printed. The bed sinks so its top layer is always at the nozzle.
+  const printing = doing === "printing";
+  const busy = printing || doing === "paused";
+  const done = doing === "finished";
+  const shown = done ? BOAT_H + 4 : busy ? Math.max(3, (Math.max(0, Math.min(100, percent)) / 100) * BOAT_H) : 0;
+  const bedY = done || busy ? tip + shown : dy1 - 16;
+  const colour = isHex(thread) ? thread : MK.orange;
 
   // The head: over the print while it works, parked at the side otherwise.
-  const headCx = busy ? CX : gx1 - Math.ceil(m.head / 2) - 2;
+  const headX = busy ? CX : dx1 - m.head / 2 - 20;
 
   // The filament box.
-  const ax0 = CX - 20;
-  const ay0 = y0 - 13;
+  const ax0 = CX - 80;
+  const at = by0 - 46;
+  let turned = false;
+
+  const lamp = LAMP[doing];
+  const screen = doing === "trouble" ? MK.pink : MK.mint;
 
   return (
     <svg
       aria-hidden
       viewBox={`0 0 ${W} ${H}`}
-      shapeRendering="crispEdges"
-      className={`pixelated block h-[calc(var(--h)*3px)] w-[calc(var(--w)*3px)] flex-none lg:h-[calc(var(--h)*4px)] lg:w-[calc(var(--w)*4px)] ${className}`}
-      style={{ "--w": W, "--h": H } as CSSProperties}
+      className={`ppsc ppsc-live block h-[195px] w-[252px] flex-none overflow-visible lg:h-[260px] lg:w-[336px] ${className}`}
+      style={VARS}
     >
-      <style>{CSS}</style>
+      <style>{INK_CSS + CSS}</style>
       <defs>
-        <clipPath id={clip}>
-          <rect x={gx0} y={gy0} width={gw} height={gy1 - gy0 + 1} />
+        <clipPath id={`${id}-door`}>
+          <path d={door} />
         </clipPath>
+        {/* Only what is below the nozzle has been printed. */}
+        <clipPath id={`${id}-cut`}>
+          <rect x={dx0} y={tip} width={dw} height={dy1 - tip + 8} />
+        </clipPath>
+        <radialGradient id={`${id}-light`} cx="0.5" cy="0" r="0.75">
+          <stop offset="0" stopColor={MK.yellow} stopOpacity="0.7" />
+          <stop offset="0.55" stopColor={MK.orange} stopOpacity="0.14" />
+          <stop offset="1" stopColor={MK.orange} stopOpacity="0" />
+        </radialGradient>
       </defs>
 
-      {/* feet */}
-      <rect x={x0 + 3} y={y1 + 1} width={6} height={2} fill={INK} />
-      <rect x={x1 - 8} y={y1 + 1} width={6} height={2} fill={INK} />
+      <InkScope id={id} slip={SLIP}>
+        {/* a shadow scribbled on the floor */}
+        <Hatch d={dashes(bx0 + 2, bx1 - 2, FLOOR + 4, 2, 3.5)} />
 
-      {/* the filament box on top: a clear lid over four spools, and its base */}
-      <Box x={ax0} y={ay0} w={40} h={13} fill="#f4f2ff" />
-      {slots.map((spool, i) => {
-        if (!spool) return null;
-        const sx = ax0 + 3 + i * 9;
-        // Seen edge on: two rims, and the wound filament between them, as fat as what is left.
-        const tall = 2 + Math.round(5 * Math.sqrt((spool.remain ?? 80) / 100));
-        const sy = ay0 + 1 + Math.floor((7 - tall) / 2);
-        const fill = isHex(spool.colour) ? spool.colour : "#c9c6da";
-        return (
-          <g key={i}>
-            <rect x={sx + 1} y={ay0 + 4} width={5} height={1} fill="#8d8ba6" />
-            <rect x={sx + 1} y={sy} width={5} height={tall} fill={fill} />
-            <rect x={sx + 1} y={sy} width={1} height={tall} fill={mix(fill, "#ffffff", 0.4)} />
-            <rect x={sx + 5} y={sy} width={1} height={tall} fill={mix(fill, "#000000", 0.25)} />
-            <rect x={sx} y={ay0 + 1} width={1} height={7} fill="#55546e" />
-            <rect x={sx + 6} y={ay0 + 1} width={1} height={7} fill="#55546e" />
+        <g filter={WOBBLE_URL}>
+          {/* feet */}
+          <Shape d={rbox(bx0 + 14, by1 - 3, 30, FLOOR - by1 + 3, 2)} fill={MK.ink} slip={false} />
+          <Shape d={rbox(bx1 - 44, by1 - 3, 30, FLOOR - by1 + 3, 2)} fill={MK.ink} slip={false} />
+
+          {/* the filament box on top: a clear lid over four spools, on its base */}
+          <Shape d={rbox(ax0 - 3, at + 31, 166, 17, 4)} fill={MK.pencil} />
+          <Shape d={rbox(ax0, at, 160, 37, 8)} fill="#eef0ff" />
+          {slots.slice(0, 4).map((spool, i) => {
+            const turning = printing && !turned && !!spool && isHex(spool.colour) && spool.colour.toLowerCase() === colour.toLowerCase();
+            if (turning) turned = true;
+            return <Slot key={i} cx={ax0 + 20 + i * 40} cy={at + 18} spool={spool} turning={turning} />;
+          })}
+          <Hatch d={[0, 1, 2, 3, 4, 5].map((i) => line(ax0 + 26 + i * 22, at + 40, ax0 + 36 + i * 22, at + 40, 0)).join("")} colour="#d9d4ee" w={2} />
+
+          {/* body */}
+          <Shape d={rbox(bx0, by0, m.w, m.h, 10)} fill={m.body} hatch={m.shade ? undefined : hatch(bx1 - 13, by0 + 9, 10, m.h - 20, 6)} />
+          {m.shade && <Hatch d={hatch(bx1 - 13, by0 + 9, 10, m.h - 20, 6)} colour={m.shade} />}
+          <Shape d={rbox(bx0 + 13, by1 - 12, m.w - 26, 6, 3)} fill={m.trim} />
+
+          {/* screen and status lamp */}
+          <Shape d={rbox(bx0 + 15, by0 + 11, 50, 20, 4)} fill="#2a2648" slip={false} />
+          {lit && <path d={line(bx0 + 22, by0 + 18, bx0 + 46, by0 + 18, 0.2) + line(bx0 + 22, by0 + 24.5, bx0 + 34, by0 + 24.5, 0.2)} fill="none" stroke={screen} strokeWidth={2.6} strokeLinecap="round" />}
+          <g className={printing || doing === "connecting" ? "ppa-blink" : undefined}>
+            {lamp !== DIM && <circle cx={bx1 - 28} cy={by0 + 21} r={12} fill={lamp} opacity={0.3} />}
+            <Shape d={blob(bx1 - 28, by0 + 21, 6.5, 6.5)} fill={lamp} slip={false} w={1.8} />
           </g>
-        );
-      })}
-      <rect x={ax0 + 1} y={ay0 + 8} width={38} height={1} fill={INK} />
-      <rect x={ax0 + 1} y={ay0 + 9} width={38} height={3} fill="#4a4966" />
-      {Array.from({ length: 7 }, (_, i) => (
-        <rect key={i} x={ax0 + 3 + i * 5} y={ay0 + 10} width={3} height={1} fill="#8d8ba6" />
-      ))}
 
-      {/* body */}
-      <Box x={x0} y={y0} w={m.w} h={m.h} fill={m.body} />
-      <rect x={x1 - 2} y={y0 + 2} width={1} height={m.h - 4} fill={m.shade} />
-      <rect x={x0 + 1} y={y1 - 1} width={m.w - 2} height={1} fill={m.shade} />
+          {/* the door, and what is inside */}
+          <Shape d={door} fill={glass} slip={false} />
+          <g clipPath={`url(#${id}-door)`}>
+            {lit && <ellipse cx={CX} cy={dy0} rx={dw * 0.62} ry={(dy1 - dy0) * 0.95} fill={`url(#${id}-light)`} className={printing ? "ppa-breathe" : undefined} />}
+            <Ink d={line(rodL, rail, rodL, dy1, 0.1) + line(rodR, rail, rodR, dy1, 0.1)} w={2.4} o={0.5} />
 
-      {/* screen and status light */}
-      <Box x={x0 + 3} y={y0 + 2} w={12} h={5} fill="#26253d" />
-      {lit && (
-        <>
-          <rect x={x0 + 5} y={y0 + 3} width={6} height={1} fill={doing === "trouble" ? "#ff8a8a" : "#7ce3b0"} />
-          <rect x={x0 + 5} y={y0 + 5} width={3} height={1} fill={doing === "trouble" ? "#ff8a8a" : "#7ce3b0"} />
-        </>
-      )}
-      <Box x={x1 - 12} y={y0 + 2} w={9} h={4} fill="#26253d" />
-      <rect x={x1 - 11} y={y0 + 3} width={7} height={2} fill={LAMP[doing]} className={doing === "printing" || doing === "connecting" ? "ppp-lamp" : undefined} />
-
-      {/* the door, and what is inside */}
-      <Box x={x0 + 3} y={y0 + 9} w={m.w - 6} h={m.h - 12} fill={glass} />
-      <g clipPath={`url(#${clip})`}>
-        <rect x={gx0 + 2} y={gy0 + 3} width={1} height={gy1 - gy0} fill="#b9b6cc" />
-        <rect x={gx1 - 2} y={gy0 + 3} width={1} height={gy1 - gy0} fill="#b9b6cc" />
-
-        <g className="ppp-bed" style={{ transform: `translateY(${bedY}px)` }}>
-          {rows > 0 && <SpritePaths grid={shown} palette={palette} x={CX - BENCHY_W / 2} y={-rows} />}
-          <rect x={gx0 + 3} y={0} width={gw - 6} height={1} fill="#6e6d8a" />
-          <rect x={gx0 + 3} y={1} width={gw - 6} height={1} fill={INK} />
-        </g>
-
-        <rect x={gx0} y={gy0 + 3} width={gw} height={1} fill="#6e6d8a" />
-        <rect x={gx0} y={gy0 + 4} width={gw} height={1} fill="#4a4966" />
-        <g transform={`translate(${headCx} 0)`}>
-          <g className={doing === "printing" ? "ppp-head" : undefined}>
-            <Box x={-Math.floor(m.head / 2)} y={gy0 + 1} w={m.head} h={6} fill={m.trim} />
-            <rect x={Math.ceil(m.head / 2) - 2} y={gy0 + 2} width={1} height={4} fill={m.trimShade} />
-            {m.nozzles.map((n) => (
-              <g key={n}>
-                <rect x={n - 1} y={gy0 + 7} width={2} height={1} fill="#c9c6da" />
-                <rect x={n - 1} y={gy0 + 8} width={2} height={1} fill={doing === "printing" ? "#f2a516" : "#8d8ba6"} />
+            <g className="ppa-bed" style={{ transform: `translateY(${bedY}px)` }}>
+              <Shape d={rbox(rodL - 6, -2, 13, 13, 3)} fill={MK.drop} slip={false} w={1.6} />
+              <Shape d={rbox(rodR - 7, -2, 13, 13, 3)} fill={MK.drop} slip={false} w={1.6} />
+              <Shape d={rbox(dx0 + 20, 0, dw - 40, 7, 2)} fill={MK.pencil} slip={false} />
+            </g>
+            {shown > 0 && (
+              <g clipPath={`url(#${id}-cut)`}>
+                <g className="ppa-bed" style={{ transform: `translateY(${bedY}px)` }}>
+                  <Boat cx={CX} c={colour} />
+                </g>
               </g>
-            ))}
-          </g>
-        </g>
+            )}
 
-        {/* light on the glass */}
-        <g fill="#ffffff" opacity={lit ? 0.9 : 0.55}>
-          <rect x={gx0 + 5} y={gy0 + 6} width={1} height={1} />
-          <rect x={gx0 + 4} y={gy0 + 7} width={1} height={1} />
-          <rect x={gx0 + 3} y={gy0 + 8} width={1} height={1} />
-          <rect x={gx0 + 4} y={gy0 + 10} width={1} height={1} />
-          <rect x={gx0 + 3} y={gy0 + 11} width={1} height={1} />
+            <Tube d={line(dx0 - 4, rail, dx1 + 4, rail, 0.15)} c={MK.drop} w={4} />
+            <g className="ppa-park" style={{ transform: `translateX(${headX}px)` }}>
+              <g className={printing ? "ppa-head" : undefined} style={printing ? { animationDuration: `${m.pace}s`, animationDelay: `${-m.pace / 2}s` } : undefined}>
+                {m.nozzles.map((n) => (
+                  <g key={n}>
+                    <Shape
+                      d={poly([
+                        [n - 5, rail + 13],
+                        [n + 5, rail + 13],
+                        [n + 3, rail + 22],
+                        [n - 3, rail + 22],
+                      ])}
+                      fill={MK.drop}
+                      slip={false}
+                      w={1.6}
+                    />
+                    {printing && <circle cx={n} cy={rail + 24} r={3.4} fill={MK.yellow} className="ppa-glow" />}
+                  </g>
+                ))}
+                <Shape d={rbox(-m.head / 2, rail - 12, m.head, 27, 5)} fill={m.trim} hatch={hatch(m.head / 2 - 13, rail - 9, 10, 21, 4)} />
+                <Ink d={ring(-m.head / 2 + 12, rail + 1.5, 5, 5, 0.03, 8)} w={1.5} />
+              </g>
+            </g>
+
+            {/* light on the glass */}
+            <g opacity={lit ? 0.95 : 0.7}>
+              <Glint d={line(dx0 + 11, dy0 + 52, dx0 + 38, dy0 + 15) + line(dx0 + 13, dy0 + 72, dx0 + 25, dy0 + 56)} />
+            </g>
+          </g>
+          <Ink d={door} />
+
+          {/* not set up: its network cable lies unplugged on the bench */}
+          {unplugged && (
+            <>
+              <Tube
+                d={smooth([
+                  [bx1 - 2, by1 - 46],
+                  [bx1 + 9, by1 - 43],
+                  [bx1 + 13, by1 - 28],
+                  [bx1 + 8, FLOOR - 9],
+                  [bx1 + 14, FLOOR - 3],
+                  [bx1 + 22, FLOOR - 3.5],
+                ])}
+                c={MK.sky}
+                w={3}
+              />
+              <Shape d={rbox(bx1 + 22, FLOOR - 10, 13, 9, 2)} fill="#eef0ff" slip={false} w={1.7} />
+              <Ink d={line(bx1 + 26, FLOOR - 11.5, bx1 + 32, FLOOR - 11.5, 0)} w={1.6} />
+              <path d={[0, 1, 2].map((i) => line(bx1 + 34.5, FLOOR - 7.5 + i * 2.4, bx1 + 37, FLOOR - 7.5 + i * 2.4, 0)).join("")} fill="none" stroke={MK.yellow} strokeWidth={1.3} strokeLinecap="round" />
+            </>
+          )}
+
+          {/* offline: it dozes */}
+          {doing === "asleep" && <Zzz x={ax0 + 170} y={by0 - 8} />}
         </g>
+      </InkScope>
+    </svg>
+  );
+}
+
+/**
+ * The floor the printer stands on, drawn along the bottom of its parent:
+ * a marker line that lifts now and then, a pale wash under it and a few
+ * specks. It keeps its line weight at any width.
+ */
+export function ArtFloor({ className = "" }: { className?: string }) {
+  useWobble();
+  const w = 1400;
+  let d = "";
+  let specks = "";
+  for (let x = -10; x < w; ) {
+    const end = Math.min(x + 150 + hash(x, 1) * 240, w + 10);
+    d += line(x, 1.8 + hash(x, 2) * 0.5, end, 1.8 + hash(end, 2) * 0.5, 0.4);
+    specks += line(x + 40, 11, x + 58, 11, 0.3) + line(x + (end - x) * 0.62, 16, x + (end - x) * 0.62 + 11, 16, 0.3);
+    x = end + 9 + hash(x, 3) * 14;
+  }
+  return (
+    <svg aria-hidden viewBox={`0 0 ${w} 24`} preserveAspectRatio="xMidYMin slice" className={`pointer-events-none block ${className}`}>
+      <rect x={0} y={2} width={w} height={22} fill="#f1eef9" />
+      <g filter={WOBBLE_URL} fill="none" stroke={MK.ink} strokeLinecap="round">
+        <path d={d} strokeWidth={2.25} />
+        <path d={specks} strokeWidth={1.3} opacity={0.35} />
       </g>
-
-      {/* not set up: its network cable lies unplugged on the bench */}
-      {unplugged && (
-        <g fill={INK}>
-          <rect x={x1 + 1} y={y1 - 9} width={2} height={1} />
-          <rect x={x1 + 3} y={y1 - 9} width={1} height={11} />
-          <rect x={x1 + 3} y={H - 1} width={3} height={1} />
-          <Box x={x1 + 5} y={H - 4} w={4} h={4} fill="#4a4966" />
-          <rect x={x1 + 9} y={H - 3} width={1} height={1} fill="#c9c6da" />
-          <rect x={x1 + 9} y={H - 2} width={1} height={1} fill="#c9c6da" />
-        </g>
-      )}
-
-      {/* offline: it dozes */}
-      {doing === "asleep" && (
-        <>
-          <g className="ppp-z">
-            <SpritePaths grid={Z_BIG} palette={{ o: "#8a89a3" }} x={CX + 23} y={2} />
-          </g>
-          <g className="ppp-z ppp-z2">
-            <SpritePaths grid={Z_SMALL} palette={{ o: "#b9b6cc" }} x={CX + 29} y={0} />
-          </g>
-        </>
-      )}
     </svg>
   );
 }

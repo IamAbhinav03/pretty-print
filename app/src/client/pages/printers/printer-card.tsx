@@ -12,7 +12,7 @@ import type { PlateView, PrinterView } from "@shared/api";
 import { PRINTER_BEDS } from "@shared/geometry/printers";
 import type { AmsTray } from "@shared/printer-state";
 
-import { PrinterArt, slotsOf } from "./printer-art";
+import { ArtFloor, PrinterArt, slotsOf } from "./printer-art";
 import { SetUp } from "./set-up";
 import { DEVELOPER_MODE, minutesLeft, onlineOf, readingOf, slotName, type Doing } from "./words";
 
@@ -41,7 +41,7 @@ export function PrinterCard({
   return (
     <Card as="article" className="flex h-full flex-col" aria-labelledby={`printer-${printer.code}`}>
       <div className="ground relative flex h-[235px] flex-none items-end justify-center overflow-hidden lg:h-[304px]">
-        <span aria-hidden className="absolute inset-x-0 bottom-0 h-[24px] border-t-2 border-[#cfcbe0] bg-[#e9e6f3]" />
+        <ArtFloor className="absolute inset-x-0 bottom-0 h-[24px] w-full" />
         <PrinterArt
           bed={printer.bed}
           doing={doing}
@@ -58,7 +58,7 @@ export function PrinterCard({
         <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h2 id={`printer-${printer.code}`} className="font-pixel text-[1.7rem] leading-none">
+              <h2 id={`printer-${printer.code}`} className="font-hand text-[1.7rem] leading-none">
                 {printer.name}
               </h2>
               <IdChip code={printer.code} />
@@ -96,7 +96,7 @@ export function PrinterCard({
             <Fact label="Access code">
               {printer.hasAccessCode ? (
                 <span className="inline-flex items-center gap-1.5">
-                  <PixelIcon name="lock" size={12} className="text-done" />
+                  <PixelIcon name="lock" size={12} className="text-done-deep" />
                   Saved
                 </span>
               ) : (
@@ -160,7 +160,7 @@ function OnTheBed({ printer, plate, doing }: { printer: PrinterView; plate: Plat
         <div className="mt-3.5">
           <div className="flex items-center gap-3">
             <PercentBar percent={percent} className="flex-1" />
-            <span className="tnum w-11 text-right font-pixel text-[1.35rem] leading-none">{Math.round(percent)}%</span>
+            <span className="tnum w-11 text-right font-hand text-[1.35rem] leading-none">{Math.round(percent)}%</span>
           </div>
           <div className="mt-2 flex flex-wrap justify-between gap-x-4 font-mono text-[0.8rem] text-quiet">
             <span>{layer != null && layers ? `Layer ${layer} of ${layers}` : "\u00a0"}</span>

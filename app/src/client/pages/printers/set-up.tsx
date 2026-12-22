@@ -101,7 +101,9 @@ function Form({ id, printer, save, onDone }: { id: string; printer: PrinterView;
             </>,
           ].map((step, i) => (
             <li key={i} className="flex gap-2.5">
-              <span className="grid size-5 flex-none place-items-center bg-text font-mono text-[0.72rem] font-semibold text-white">{i + 1}</span>
+              <span className="grid size-[1.3rem] flex-none place-items-center rounded-[52%_48%_55%_45%/48%_55%_45%_52%] border-2 border-text bg-flame font-hand text-[0.74rem] leading-none text-text">
+                {i + 1}
+              </span>
               <span>{step}</span>
             </li>
           ))}
