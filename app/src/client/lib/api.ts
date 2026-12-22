@@ -438,6 +438,17 @@ export function useToolhead() {
   });
 }
 
+/** What a toolchanger's toolhead can be told to do. `index` is 0-based; the screens call it T1 and up. */
+export type ToolheadActionInput = { kind: "pick" } | { kind: "park" } | { kind: "temp"; celsius: number } | { kind: "load" } | { kind: "unload" };
+
+/** Pick up, park, heat, load or unload one toolhead of a printer that is idle. Its news comes back by itself. */
+export function useToolheadAction() {
+  return useMutation({
+    mutationFn: ({ code, index, action }: { code: string; index: number; action: ToolheadActionInput }) =>
+      request<{ ok: true }>(`/printers/${encodeURIComponent(code)}/toolheads/${index}`, { method: "POST", json: action }),
+  });
+}
+
 /** Wait until the camera sends its first picture. Throws, with what to do, when it can't be shown. */
 export const checkCamera = (code: string, signal?: AbortSignal) => request<{ ok: true }>(`/printers/${encodeURIComponent(code)}/camera?check`, { signal });
 

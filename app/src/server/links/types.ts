@@ -5,6 +5,13 @@ import type { PrinterState } from "@shared/printer-state";
  * current job's file name without folder or extension, so it matches a plate's
  * taskName; state.gcodeState uses Bambu's words so the tracker works unchanged.
  */
+export type ToolheadActionInput =
+  | { kind: "pick" }
+  | { kind: "park" }
+  | { kind: "temp"; celsius: number }
+  | { kind: "load" }
+  | { kind: "unload" };
+
 export interface Link {
   readonly kind: "bambu" | "moonraker" | "prusalink";
   state: PrinterState;
@@ -18,9 +25,20 @@ export interface Link {
   home?(): Promise<void>;
   jog?(axis: "x" | "y" | "z", mm: number): Promise<void>;
   extrude?(mm: number): Promise<void>;
-  setTemp?(heater: "nozzle" | "bed", celsius: number, tool?: number): Promise<void>;
-  /** Where its camera is, if it has one. */
-  camera(): Promise<{ kind: "mjpeg"; url: string } | { kind: "rtsp"; url: string } | null>;
+  setTemp?(
+    heater: "nozzle" | "bed",
+    celsius: number,
+    tool?: number,
+  ): Promise<void>;
+  /** Pick up, park, heat, load or unload one toolhead of a toolchanger (0-based index). Undefined when the printer is not one. */
+  toolheadAction?(index: number, action: ToolheadActionInput): Promise<void>;
+  /** Where its camera is, if it has one. A snapshot is a JPEG to fetch again and again. */
+  camera(): Promise<
+    | { kind: "mjpeg"; url: string }
+    | { kind: "rtsp"; url: string }
+    | { kind: "snapshot"; url: string }
+    | null
+  >;
 }
 
 /** A state with nothing known yet, for a link that has not heard from its printer. */

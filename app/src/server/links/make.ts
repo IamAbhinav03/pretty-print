@@ -15,13 +15,26 @@ export function makeLink(p: LinkRow): AnyLink | null {
   if (!linkConfigKey(p)) return null;
   switch (linkKindOf(p)) {
     case "bambu":
-      return new PrinterLink({ host: p.host!, serial: p.serial!, accessCode: p.accessCode! });
+      return new PrinterLink({
+        host: p.host!,
+        serial: p.serial!,
+        accessCode: p.accessCode!,
+      });
     case "moonraker":
-      return new MoonrakerLink({ host: p.host!, port: p.port, apiKey: p.apiKey });
+      return new MoonrakerLink({
+        host: p.host!,
+        port: p.port,
+        apiKey: p.apiKey,
+        model: p.model,
+      });
     case "prusalink":
-      return new PrusaLinkLink({ host: p.host!, port: p.port, apiKey: p.apiKey!, cameraUrl: p.cameraUrl });
+      return new PrusaLinkLink({
+        host: p.host!,
+        port: p.port,
+        apiKey: p.apiKey!,
+        cameraUrl: p.cameraUrl,
+      });
     default:
       return null;
   }
 }
-

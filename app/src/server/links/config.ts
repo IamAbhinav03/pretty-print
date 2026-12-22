@@ -7,11 +7,15 @@ export type LinkRow = {
   apiKey: string | null;
   port: number | null;
   cameraUrl: string | null;
+  model?: string | null;
 };
 
 export type LinkKind = "bambu" | "moonraker" | "prusalink" | "none";
 
-export const linkKindOf = (p: Pick<LinkRow, "link">): LinkKind => (p.link === "bambu" || p.link === "moonraker" || p.link === "prusalink" ? p.link : "none");
+export const linkKindOf = (p: Pick<LinkRow, "link">): LinkKind =>
+  p.link === "bambu" || p.link === "moonraker" || p.link === "prusalink"
+    ? p.link
+    : "none";
 
 /** Has what its link needs to be reached: Bambu wants all three, Klipper an address, Prusa an address and a password. */
 export function linkConfigured(p: LinkRow): boolean {
@@ -31,6 +35,11 @@ export function linkConfigured(p: LinkRow): boolean {
 export function linkConfigKey(p: LinkRow): string | null {
   if (!linkConfigured(p)) return null;
   const kind = linkKindOf(p);
-  const parts = kind === "bambu" ? [p.host, p.serial, p.accessCode] : kind === "moonraker" ? [p.host, p.port, p.apiKey] : [p.host, p.port, p.apiKey, p.cameraUrl];
+  const parts =
+    kind === "bambu"
+      ? [p.host, p.serial, p.accessCode]
+      : kind === "moonraker"
+        ? [p.host, p.port, p.apiKey, p.model]
+        : [p.host, p.port, p.apiKey, p.cameraUrl];
   return [kind, ...parts.map((x) => x ?? "")].join("|");
 }

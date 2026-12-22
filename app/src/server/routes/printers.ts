@@ -2,10 +2,20 @@ import { and, count, eq, isNull, ne } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
-import { CameraError, mjpegResponse, openCamera, type CameraTarget } from "@server/bambu/camera";
+import {
+  CameraError,
+  mjpegResponse,
+  openCamera,
+  type CameraTarget,
+} from "@server/bambu/camera";
 import { cameraKindOf, rtspUrlOf } from "@server/bambu/camera-frames";
 import { markStoppedPlate } from "@server/bambu/controls";
-import { getBambuLink, getLink, syncPrinterLinks, type OtherLink } from "@server/bambu/monitor";
+import {
+  getBambuLink,
+  getLink,
+  syncPrinterLinks,
+  type OtherLink,
+} from "@server/bambu/monitor";
 import { sendCommand } from "@server/bambu/send";
 import { ToolheadBody, goHome, moveToolhead } from "@server/bambu/toolhead";
 import { db } from "@server/db";
@@ -17,13 +27,45 @@ import { HttpError, adminOnly, body, notFound } from "@server/http";
 import { normaliseCode } from "@server/ids";
 import { bedOf, listPrinters } from "@server/plates";
 import { printerJobs } from "@server/printer-jobs";
-import { SlicerError, catalogue, presetsFor, type CatalogueEntry } from "@server/slicer";
-import type { CatalogueModel, NewPrinterInput, PrintOptions, PrinterInput, PrinterJobView, PrinterLinkKind, PrinterPatch, PrinterView } from "@shared/api";
+import {
+  SlicerError,
+  catalogue,
+  presetsFor,
+  type CatalogueEntry,
+} from "@server/slicer";
+import type {
+  CatalogueModel,
+  NewPrinterInput,
+  PrintOptions,
+  PrinterInput,
+  PrinterJobView,
+  PrinterLinkKind,
+  PrinterPatch,
+  PrinterView,
+} from "@shared/api";
 import { FILAMENT_IDS } from "@shared/filaments";
 import { BED_TYPES } from "@shared/print-settings";
-import { ACCENTS, lookOf, nextAccent, type Accent, type PrinterLook } from "@shared/printer-look";
-import { PRINTER_NAME_MAX, tidyPrinterName, uniquePrinterName } from "@shared/printer-name";
-import { EXTRUDE_MM, PRINTER_ACTIONS, controlProblem, toolheadProblem, type PrinterControlInput, type ToolheadInput } from "@shared/printer-controls";
+import {
+  ACCENTS,
+  lookOf,
+  nextAccent,
+  type Accent,
+  type PrinterLook,
+} from "@shared/printer-look";
+import {
+  PRINTER_NAME_MAX,
+  tidyPrinterName,
+  uniquePrinterName,
+} from "@shared/printer-name";
+import {
+  EXTRUDE_MM,
+  PRINTER_ACTIONS,
+  PRINTING_STATES,
+  controlProblem,
+  toolheadProblem,
+  type PrinterControlInput,
+  type ToolheadInput,
+} from "@shared/printer-controls";
 
 const kindOf = (p: Printer): PrinterLinkKind => linkKindOf(p);
 const isConfigured = (p: Printer) => linkConfigured(p);
@@ -51,7 +93,11 @@ function toView(p: Printer, job: PrinterJobView | null): PrinterView {
     hasApiKey: Boolean(p.apiKey),
     port: p.port,
     cameraUrl: p.cameraUrl,
-    maintenance: { on: p.maintenance, note: p.maintenanceNote, since: p.maintenanceSince?.toISOString() ?? null },
+    maintenance: {
+      on: p.maintenance,
+      note: p.maintenanceNote,
+      since: p.maintenanceSince?.toISOString() ?? null,
+    },
     configured,
     canSend: configured && !p.maintenance,
     live: getLink(p.id)?.state ?? null,
@@ -59,21 +105,57 @@ function toView(p: Printer, job: PrinterJobView | null): PrinterView {
   };
 }
 
-const accentOf = (p: Printer): Accent => (ACCENTS as readonly string[]).includes(p.accent) ? (p.accent as Accent) : "orange";
+const accentOf = (p: Printer): Accent =>
+  (ACCENTS as readonly string[]).includes(p.accent)
+    ? (p.accent as Accent)
+    : "orange";
 
 /** One printer as the page shows it, with its job. */
-const viewOf = async (p: Printer) => toView(p, (await printerJobs([p.id])).get(p.id) ?? null);
+const viewOf = async (p: Printer) =>
+  toView(p, (await printerJobs([p.id])).get(p.id) ?? null);
 
 const Details = z.object({
-  host: z.string().trim().max(253).regex(/^$|^[a-zA-Z0-9.-]+$/, "An address like 192.168.1.40."),
+  host: z
+    .string()
+    .trim()
+    .max(253)
+    .regex(/^$|^[a-zA-Z0-9.-]+$/, "An address like 192.168.1.40."),
   /** Bambu only. */
-  serial: z.string().trim().toUpperCase().regex(/^$|^[A-Z0-9]{8,20}$/, "8 to 20 letters and digits, from the printer's settings.").optional(),
+  serial: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(
+      /^$|^[A-Z0-9]{8,20}$/,
+      "8 to 20 letters and digits, from the printer's settings.",
+    )
+    .optional(),
   /** Bambu only. Empty means "keep the one saved". */
-  accessCode: z.string().trim().regex(/^$|^[A-Za-z0-9]{6,12}$/, "The 8 characters under Settings, Network on the printer.").optional(),
+  accessCode: z
+    .string()
+    .trim()
+    .regex(
+      /^$|^[A-Za-z0-9]{6,12}$/,
+      "The 8 characters under Settings, Network on the printer.",
+    )
+    .optional(),
   /** PrusaLink and Moonraker. Empty means "keep the one saved". */
   apiKey: z.string().trim().max(200).optional(),
-  port: z.number().int().min(1, "A port from 1 to 65535.").max(65535, "A port from 1 to 65535.").nullish(),
-  cameraUrl: z.string().trim().max(500).regex(/^$|^(https?|rtsps?):\/\/\S+$/i, "An address starting with http://, https://, rtsp:// or rtsps://.").optional(),
+  port: z
+    .number()
+    .int()
+    .min(1, "A port from 1 to 65535.")
+    .max(65535, "A port from 1 to 65535.")
+    .nullish(),
+  cameraUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .regex(
+      /^$|^(https?|rtsps?):\/\/\S+$/i,
+      "An address starting with http://, https://, rtsp:// or rtsps://.",
+    )
+    .optional(),
   /** Bambu only. */
   bedType: z.enum(BED_TYPES).optional(),
 }) satisfies z.ZodType<PrinterInput, unknown>;
@@ -85,7 +167,15 @@ const NewPrinter = z.object({
   accent: z.enum(ACCENTS).optional(),
   look: z
     .object({
-      base: z.enum(["voron2", "voron0", "ender", "prusa", "snapmaker", "bambu-h2", "bambu-p2"]),
+      base: z.enum([
+        "voron2",
+        "voron0",
+        "ender",
+        "prusa",
+        "snapmaker",
+        "bambu-h2",
+        "bambu-p2",
+      ]),
       extruders: z.union([z.literal(1), z.literal(2)]),
       ams: z.boolean(),
       spools: z.union([z.literal(0), z.literal(1), z.literal(4)]),
@@ -101,42 +191,92 @@ const NewPrinter = z.object({
 }) satisfies z.ZodType<NewPrinterInput, unknown>;
 
 const Patch = z.object({
-  name: z.string().trim().min(1, "Give it a name.").max(PRINTER_NAME_MAX).optional(),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Give it a name.")
+    .max(PRINTER_NAME_MAX)
+    .optional(),
   accent: z.enum(ACCENTS).optional(),
-  maintenance: z.object({ on: z.boolean(), note: z.string().trim().max(300).optional() }).optional(),
+  maintenance: z
+    .object({ on: z.boolean(), note: z.string().trim().max(300).optional() })
+    .optional(),
 }) satisfies z.ZodType<PrinterPatch, unknown>;
 
 /** How the app reaches a model by default. */
 function defaultLink(entry: CatalogueEntry): PrinterLinkKind {
   const brand = entry.brand.toLowerCase();
   if (brand.includes("bambu")) return "bambu";
-  if (brand.includes("prusa") || entry.nozzles.some((n) => n.hostType === "prusalink")) return "prusalink";
-  if (/voron|creality|custom/.test(brand) || /\bu1\b/i.test(entry.model)) return "moonraker";
+  if (
+    brand.includes("prusa") ||
+    entry.nozzles.some((n) => n.hostType === "prusalink")
+  )
+    return "prusalink";
+  if (/voron|creality|custom/.test(brand) || /\bu1\b/i.test(entry.model))
+    return "moonraker";
   return "none";
 }
 
-const toCatalogueModel = (e: CatalogueEntry): CatalogueModel => ({ ...e, look: lookOf(e.brand, e.model), link: defaultLink(e) });
+const toCatalogueModel = (e: CatalogueEntry): CatalogueModel => ({
+  ...e,
+  look: lookOf(e.brand, e.model),
+  link: defaultLink(e),
+});
 
 /** The names of the printers in use, apart from one that is being renamed. */
 async function namesInUse(except?: string): Promise<string[]> {
-  const rows = await db.select({ name: printers.name }).from(printers).where(except ? and(isNull(printers.archivedAt), ne(printers.id, except)) : isNull(printers.archivedAt));
+  const rows = await db
+    .select({ name: printers.name })
+    .from(printers)
+    .where(
+      except
+        ? and(isNull(printers.archivedAt), ne(printers.id, except))
+        : isNull(printers.archivedAt),
+    );
   return rows.map((r) => r.name);
 }
 
-const Control = z.object({ action: z.enum(PRINTER_ACTIONS) }) satisfies z.ZodType<PrinterControlInput, unknown>;
+const ToolheadActionBody = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("pick") }),
+  z.object({ kind: z.literal("park") }),
+  z.object({
+    kind: z.literal("temp"),
+    celsius: z.number().int().min(0).max(350),
+  }),
+  z.object({ kind: z.literal("load") }),
+  z.object({ kind: z.literal("unload") }),
+]);
+
+const Control = z.object({
+  action: z.enum(PRINTER_ACTIONS),
+}) satisfies z.ZodType<PrinterControlInput, unknown>;
 
 let options: Promise<PrintOptions> | null = null;
 
-const LIVEVIEW_OFF = "Its camera is off for the network. On the printer's screen, open Settings, then Network, and turn on LAN Only Liveview.";
+const LIVEVIEW_OFF =
+  "Its camera is off for the network. On the printer's screen, open Settings, then Network, and turn on LAN Only Liveview.";
 
 /** How to reach a printer's camera, or why it can't be. */
 function cameraOf(p: Printer): CameraTarget {
-  if (!p.host || !p.accessCode) throw new HttpError(409, "Add the printer's address and access code first.");
+  if (!p.host || !p.accessCode)
+    throw new HttpError(
+      409,
+      "Add the printer's address and access code first.",
+    );
   const link = getBambuLink(p.id);
-  if (link?.state.connection === "offline") throw new HttpError(502, "The printer is not answering, so its camera can't be reached.");
-  if (link?.state.connection === "error") throw new HttpError(502, link.state.error ?? "Can't connect to the printer.");
+  if (link?.state.connection === "offline")
+    throw new HttpError(
+      502,
+      "The printer is not answering, so its camera can't be reached.",
+    );
+  if (link?.state.connection === "error")
+    throw new HttpError(
+      502,
+      link.state.error ?? "Can't connect to the printer.",
+    );
   const kind = cameraKindOf(p.model);
-  if (kind === "chamber") return { id: p.id, kind, host: p.host, accessCode: p.accessCode };
+  if (kind === "chamber")
+    return { id: p.id, kind, host: p.host, accessCode: p.accessCode };
   const url = rtspUrlOf(link?.liveviewUrl, p.host, p.accessCode);
   if (!url) throw new HttpError(409, LIVEVIEW_OFF);
   return { id: p.id, kind, host: p.host, accessCode: p.accessCode, url };
@@ -144,7 +284,8 @@ function cameraOf(p: Printer): CameraTarget {
 
 /** A toolhead move on a Klipper or Prusa printer, or a 409 when its link cannot do it. */
 async function moveOther(link: OtherLink, input: ToolheadInput, name: string) {
-  const cannot = (what: string) => new HttpError(409, `${name} cannot ${what} from here.`);
+  const cannot = (what: string) =>
+    new HttpError(409, `${name} cannot ${what} from here.`);
   switch (input.kind) {
     case "jog":
       if (!link.jog) throw cannot("be moved");
@@ -158,7 +299,8 @@ async function moveOther(link: OtherLink, input: ToolheadInput, name: string) {
   }
 }
 
-const NO_CAMERA = (p: Printer) => `${p.name} has no camera set up. Add its stream address under LAN details.`;
+const NO_CAMERA = (p: Printer) =>
+  `${p.name} has no camera set up. Add its stream address under LAN details.`;
 
 /** The live link of a Klipper or Prusa printer, if it has one. */
 function getOtherLink(id: string): OtherLink | null {
@@ -167,30 +309,154 @@ function getOtherLink(id: string): OtherLink | null {
 }
 
 /** Where a Klipper or Prusa printer's camera is: the address saved on the printer wins, else whatever the link knows. */
-async function otherCameraOf(p: Printer, link: OtherLink | null): Promise<{ kind: "mjpeg" | "rtsp"; url: string }> {
-  if (p.cameraUrl) return { kind: /^https?:\/\//i.test(p.cameraUrl) ? "mjpeg" : "rtsp", url: p.cameraUrl };
+async function otherCameraOf(
+  p: Printer,
+  link: OtherLink | null,
+): Promise<{ kind: "mjpeg" | "rtsp" | "snapshot"; url: string }> {
+  if (p.cameraUrl) {
+    if (/\.jpe?g(\?.*)?$/i.test(p.cameraUrl))
+      return { kind: "snapshot", url: p.cameraUrl };
+    return {
+      kind: /^https?:\/\//i.test(p.cameraUrl) ? "mjpeg" : "rtsp",
+      url: p.cameraUrl,
+    };
+  }
   const found = link ? await link.camera().catch(() => null) : null;
   if (!found) throw new HttpError(409, NO_CAMERA(p));
   return found;
 }
 
 /** The printer's own MJPEG stream passed straight on, or, with ?check, one look to see that it answers. */
-async function proxyMjpeg(p: Printer, url: string, check: boolean, signal: AbortSignal): Promise<Response> {
+async function proxyMjpeg(
+  p: Printer,
+  url: string,
+  check: boolean,
+  signal: AbortSignal,
+): Promise<Response> {
   let upstream: Response;
   try {
-    upstream = await fetch(url, { signal: check ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : signal });
+    upstream = await fetch(url, {
+      signal: check
+        ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
+        : signal,
+    });
   } catch {
-    throw new HttpError(502, `${p.name}'s camera did not answer. Check it is switched on and the address under LAN details is right.`);
+    throw new HttpError(
+      502,
+      `${p.name}'s camera did not answer. Check it is switched on and the address under LAN details is right.`,
+    );
   }
   if (!upstream.ok || !upstream.body) {
     void upstream.body?.cancel();
-    throw new HttpError(502, `${p.name}'s camera refused the request (${upstream.status}).`);
+    throw new HttpError(
+      502,
+      `${p.name}'s camera refused the request (${upstream.status}).`,
+    );
   }
   if (check) {
     void upstream.body.cancel();
     return Response.json({ ok: true });
   }
-  return new Response(upstream.body, { headers: { "content-type": upstream.headers.get("content-type") ?? "multipart/x-mixed-replace", "cache-control": "no-store" } });
+  return new Response(upstream.body, {
+    headers: {
+      "content-type":
+        upstream.headers.get("content-type") ?? "multipart/x-mixed-replace",
+      "cache-control": "no-store",
+    },
+  });
+}
+
+const SNAPSHOT_EVERY_MS = 500;
+
+/** One JPEG from a snapshot camera, or null when it did not answer with one. */
+async function fetchSnapshot(
+  url: string,
+  signal: AbortSignal,
+): Promise<Uint8Array | null> {
+  try {
+    const res = await fetch(
+      `${url}${url.includes("?") ? "&" : "?"}t=${Date.now()}`,
+      {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+        headers: { "cache-control": "no-cache" },
+      },
+    );
+    if (
+      !res.ok ||
+      !/image\/jpeg/i.test(res.headers.get("content-type") ?? "")
+    ) {
+      void res.body?.cancel();
+      return null;
+    }
+    return new Uint8Array(await res.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+/** A snapshot camera as an MJPEG stream: a fresh picture about every half second until the page goes away. With ?check, one look. */
+async function streamSnapshots(
+  p: Printer,
+  url: string,
+  check: boolean,
+  signal: AbortSignal,
+): Promise<Response> {
+  const first = await fetchSnapshot(url, signal);
+  if (!first)
+    throw new HttpError(
+      502,
+      `${p.name}'s camera did not answer. Check it is switched on and on the network.`,
+    );
+  if (check) return Response.json({ ok: true });
+  const boundary = "ppframe";
+  const encoder = new TextEncoder();
+  const frame = (jpeg: Uint8Array) => {
+    const head = encoder.encode(
+      `--${boundary}\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpeg.length}\r\n\r\n`,
+    );
+    const out = new Uint8Array(head.length + jpeg.length + 2);
+    out.set(head, 0);
+    out.set(jpeg, head.length);
+    out.set(encoder.encode("\r\n"), head.length + jpeg.length);
+    return out;
+  };
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let next: Uint8Array | null = first;
+      let misses = 0;
+      while (!signal.aborted) {
+        const began = Date.now();
+        if (next) {
+          misses = 0;
+          try {
+            controller.enqueue(frame(next));
+          } catch {
+            return;
+          }
+        } else if (++misses >= 6) break;
+        const wait = Math.max(0, SNAPSHOT_EVERY_MS - (Date.now() - began));
+        await new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, wait);
+          signal.addEventListener("abort", () => (clearTimeout(t), resolve()), {
+            once: true,
+          });
+        });
+        if (signal.aborted) break;
+        next = await fetchSnapshot(url, signal);
+      }
+      try {
+        controller.close();
+      } catch {
+        /* already closed */
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "content-type": `multipart/x-mixed-replace; boundary=${boundary}`,
+      "cache-control": "no-store",
+    },
+  });
 }
 
 /** What each printer can print with, from the slicer's profiles for its machine. Asked for once; cleared when printers change. */
@@ -214,8 +480,16 @@ async function loadOptions(): Promise<PrintOptions> {
         defaultProcess: p.defaultProcess,
         processes: presets.processes.map((x) => x.name),
         filaments: presets.filaments
-          .filter((x) => FILAMENT_IDS.includes(x.filamentType ?? "") && !/support for/i.test(x.name))
-          .map((x) => ({ name: x.name, type: x.filamentType!, mine: x.origin === "user" })),
+          .filter(
+            (x) =>
+              FILAMENT_IDS.includes(x.filamentType ?? "") &&
+              !/support for/i.test(x.name),
+          )
+          .map((x) => ({
+            name: x.name,
+            type: x.filamentType!,
+            mine: x.origin === "user",
+          })),
       };
     }),
   );
@@ -235,7 +509,12 @@ export const printerRoutes = new Hono()
       return c.json(await options);
     } catch (error) {
       options = null;
-      throw new HttpError(502, error instanceof SlicerError ? error.message : "Could not load the printer profiles.");
+      throw new HttpError(
+        502,
+        error instanceof SlicerError
+          ? error.message
+          : "Could not load the printer profiles.",
+      );
     }
   })
 
@@ -244,7 +523,12 @@ export const printerRoutes = new Hono()
     try {
       return c.json((await catalogue()).map(toCatalogueModel));
     } catch (error) {
-      throw new HttpError(502, error instanceof SlicerError ? error.message : "Could not load the printer list.");
+      throw new HttpError(
+        502,
+        error instanceof SlicerError
+          ? error.message
+          : "Could not load the printer list.",
+      );
     }
   })
 
@@ -252,15 +536,38 @@ export const printerRoutes = new Hono()
   .post("/", async (c) => {
     const input = await body(c, NewPrinter);
     const list = await catalogue().catch((error) => {
-      throw new HttpError(502, error instanceof SlicerError ? error.message : "Could not load the printer list.");
+      throw new HttpError(
+        502,
+        error instanceof SlicerError
+          ? error.message
+          : "Could not load the printer list.",
+      );
     });
-    const entry = list.find((e) => e.engine === input.engine && e.nozzles.some((n) => n.machine === input.machine));
+    const entry = list.find(
+      (e) =>
+        e.engine === input.engine &&
+        e.nozzles.some((n) => n.machine === input.machine),
+    );
     const nozzle = entry?.nozzles.find((n) => n.machine === input.machine);
-    if (!entry || !nozzle) throw new HttpError(400, "That printer is not in the list.");
+    if (!entry || !nozzle)
+      throw new HttpError(400, "That printer is not in the list.");
     const custom = entry.brand === "Custom";
-    const name = uniquePrinterName(tidyPrinterName(input.name ?? "") || entry.model, await namesInUse());
-    const accent = input.accent ?? nextAccent((await listPrinters()).map((p) => p.accent));
-    const bed = custom && input.bed ? { ...nozzle.bed, name: entry.model, ...input.bed, excludeAreas: [], keepClearAreas: [] } : { ...nozzle.bed, name: entry.model };
+    const name = uniquePrinterName(
+      tidyPrinterName(input.name ?? "") || entry.model,
+      await namesInUse(),
+    );
+    const accent =
+      input.accent ?? nextAccent((await listPrinters()).map((p) => p.accent));
+    const bed =
+      custom && input.bed
+        ? {
+            ...nozzle.bed,
+            name: entry.model,
+            ...input.bed,
+            excludeAreas: [],
+            keepClearAreas: [],
+          }
+        : { ...nozzle.bed, name: entry.model };
     const [row] = await withCode("printer", (code) =>
       db
         .insert(printers)
@@ -276,7 +583,9 @@ export const printerRoutes = new Hono()
           defaultProcess: nozzle.defaultProcess,
           nozzle: nozzle.nozzle,
           accent,
-          look: custom ? (input.look as PrinterLook | undefined) ?? null : null,
+          look: custom
+            ? ((input.look as PrinterLook | undefined) ?? null)
+            : null,
           bed,
           bedType: entry.engine === "bambu" ? "Textured PEI Plate" : "",
         })
@@ -290,10 +599,18 @@ export const printerRoutes = new Hono()
   /** Rename, recolour, or put a printer into or out of maintenance. */
   .patch("/:code", async (c) => {
     const input = await body(c, Patch);
-    const [printer] = await db.select().from(printers).where(eq(printers.code, normaliseCode(c.req.param("code")))).limit(1);
+    const [printer] = await db
+      .select()
+      .from(printers)
+      .where(eq(printers.code, normaliseCode(c.req.param("code"))))
+      .limit(1);
     if (!printer) throw notFound();
     const set: Partial<typeof printers.$inferInsert> = {};
-    if (input.name !== undefined) set.name = uniquePrinterName(tidyPrinterName(input.name), await namesInUse(printer.id));
+    if (input.name !== undefined)
+      set.name = uniquePrinterName(
+        tidyPrinterName(input.name),
+        await namesInUse(printer.id),
+      );
     if (input.accent) set.accent = input.accent;
     if (input.maintenance?.on) {
       set.maintenance = true;
@@ -304,7 +621,13 @@ export const printerRoutes = new Hono()
       set.maintenanceNote = null;
       set.maintenanceSince = null;
     }
-    const [row] = Object.keys(set).length ? await db.update(printers).set(set).where(eq(printers.id, printer.id)).returning() : [printer];
+    const [row] = Object.keys(set).length
+      ? await db
+          .update(printers)
+          .set(set)
+          .where(eq(printers.id, printer.id))
+          .returning()
+      : [printer];
     options = null;
     announce("printers", "plates");
     return c.json(await viewOf(row!));
@@ -312,10 +635,21 @@ export const printerRoutes = new Hono()
 
   /** Take a printer away: archived when plates point at it, so they keep their history, deleted otherwise. */
   .delete("/:code", async (c) => {
-    const [printer] = await db.select().from(printers).where(eq(printers.code, normaliseCode(c.req.param("code")))).limit(1);
+    const [printer] = await db
+      .select()
+      .from(printers)
+      .where(eq(printers.code, normaliseCode(c.req.param("code"))))
+      .limit(1);
     if (!printer) throw notFound();
-    const [{ used }] = await db.select({ used: count() }).from(plates).where(eq(plates.printerId, printer.id));
-    if (used > 0) await db.update(printers).set({ archivedAt: new Date() }).where(eq(printers.id, printer.id));
+    const [{ used }] = await db
+      .select({ used: count() })
+      .from(plates)
+      .where(eq(plates.printerId, printer.id));
+    if (used > 0)
+      await db
+        .update(printers)
+        .set({ archivedAt: new Date() })
+        .where(eq(printers.id, printer.id));
     else await db.delete(printers).where(eq(printers.id, printer.id));
     options = null;
     await syncPrinterLinks();
@@ -325,7 +659,11 @@ export const printerRoutes = new Hono()
 
   .put("/:code", async (c) => {
     const input = await body(c, Details);
-    const [printer] = await db.select().from(printers).where(eq(printers.code, normaliseCode(c.req.param("code")))).limit(1);
+    const [printer] = await db
+      .select()
+      .from(printers)
+      .where(eq(printers.code, normaliseCode(c.req.param("code"))))
+      .limit(1);
     if (!printer) throw notFound();
     const link = kindOf(printer);
     const set: Partial<typeof printers.$inferInsert> = {
@@ -338,7 +676,11 @@ export const printerRoutes = new Hono()
       if (input.accessCode) set.accessCode = input.accessCode;
       if (input.bedType) set.bedType = input.bedType;
     } else if (link !== "none" && input.apiKey) set.apiKey = input.apiKey;
-    const [row] = await db.update(printers).set(set).where(eq(printers.id, printer.id)).returning();
+    const [row] = await db
+      .update(printers)
+      .set(set)
+      .where(eq(printers.id, printer.id))
+      .returning();
     options = null;
     await syncPrinterLinks();
     announce("printers", "plates");
@@ -352,7 +694,11 @@ export const printerRoutes = new Hono()
    * first, since an <img> cannot read an error.
    */
   .get("/:code/camera", async (c) => {
-    const [printer] = await db.select().from(printers).where(eq(printers.code, normaliseCode(c.req.param("code")))).limit(1);
+    const [printer] = await db
+      .select()
+      .from(printers)
+      .where(eq(printers.code, normaliseCode(c.req.param("code"))))
+      .limit(1);
     if (!printer) throw notFound();
     const signal = c.req.raw.signal;
     const check = c.req.query("check") !== undefined;
@@ -360,12 +706,23 @@ export const printerRoutes = new Hono()
     if (printer.link === "bambu") target = cameraOf(printer);
     else {
       const found = await otherCameraOf(printer, getOtherLink(printer.id));
-      if (found.kind === "mjpeg") return proxyMjpeg(printer, found.url, check, signal);
+      if (found.kind === "snapshot")
+        return streamSnapshots(printer, found.url, check, signal);
+      if (found.kind === "mjpeg")
+        return proxyMjpeg(printer, found.url, check, signal);
       // Any RTSP stream goes through ffmpeg like Bambu's; its login, if any, is in the address.
-      target = { id: printer.id, kind: "rtsps", host: printer.host ?? "", accessCode: "", url: found.url };
+      target = {
+        id: printer.id,
+        kind: "rtsps",
+        host: printer.host ?? "",
+        accessCode: "",
+        url: found.url,
+      };
     }
     const session = await openCamera(target, signal).catch((error) => {
-      throw error instanceof CameraError ? new HttpError(502, error.message) : error;
+      throw error instanceof CameraError
+        ? new HttpError(502, error.message)
+        : error;
     });
     if (check) {
       session.close();
@@ -380,25 +737,41 @@ export const printerRoutes = new Hono()
    */
   .post("/:code/control", async (c) => {
     const { action } = await body(c, Control);
-    const [printer] = await db.select().from(printers).where(eq(printers.code, normaliseCode(c.req.param("code")))).limit(1);
+    const [printer] = await db
+      .select()
+      .from(printers)
+      .where(eq(printers.code, normaliseCode(c.req.param("code"))))
+      .limit(1);
     if (!printer) throw notFound();
     const link = getLink(printer.id);
-    const problem = controlProblem(action, { configured: isConfigured(printer), live: link?.state ?? null });
-    if (problem || !link) throw new HttpError(409, problem ?? "The printer is not connected right now.");
+    const problem = controlProblem(action, {
+      configured: isConfigured(printer),
+      live: link?.state ?? null,
+    });
+    if (problem || !link)
+      throw new HttpError(
+        409,
+        problem ?? "The printer is not connected right now.",
+      );
     const subtask = link.state.subtask;
     try {
       if (link.kind === "bambu") {
         if (action === "home") await goHome(link);
         else await sendCommand(link, action);
       } else if (action === "home") {
-        if (!link.home) throw new HttpError(409, `${printer.name} cannot be homed from here.`);
+        if (!link.home)
+          throw new HttpError(
+            409,
+            `${printer.name} cannot be homed from here.`,
+          );
         await link.home();
       } else await link.control(action);
     } catch (error) {
       if (error instanceof HttpError) throw error;
       throw new HttpError(502, (error as Error).message);
     }
-    const plate = action === "stop" ? await markStoppedPlate(printer.id, subtask) : null;
+    const plate =
+      action === "stop" ? await markStoppedPlate(printer.id, subtask) : null;
     return c.json({ ok: true, plate });
   })
 
@@ -408,16 +781,76 @@ export const printerRoutes = new Hono()
    */
   .post("/:code/toolhead", async (c) => {
     const input = await body(c, ToolheadBody);
-    const [printer] = await db.select().from(printers).where(eq(printers.code, normaliseCode(c.req.param("code")))).limit(1);
+    const [printer] = await db
+      .select()
+      .from(printers)
+      .where(eq(printers.code, normaliseCode(c.req.param("code"))))
+      .limit(1);
     if (!printer) throw notFound();
     const link = getLink(printer.id);
-    const problem = toolheadProblem(input, { configured: isConfigured(printer), live: link?.state ?? null, model: printer.model });
-    if (problem || !link) throw new HttpError(409, problem ?? "The printer is not connected right now.");
+    const problem = toolheadProblem(input, {
+      configured: isConfigured(printer),
+      live: link?.state ?? null,
+      model: printer.model,
+    });
+    if (problem || !link)
+      throw new HttpError(
+        409,
+        problem ?? "The printer is not connected right now.",
+      );
     try {
       if (link.kind === "bambu") await moveToolhead(link, input, printer.model);
       else await moveOther(link, input, printer.name);
     } catch (error) {
       if (error instanceof HttpError) throw error;
+      throw new HttpError(502, (error as Error).message);
+    }
+    return c.json({ ok: true });
+  })
+
+  /**
+   * Pick up, park, heat, load or unload one toolhead of a toolchanger (the
+   * Snapmaker U1). Index is 0-based; the screens call it T1 and up.
+   */
+  .post("/:code/toolheads/:index", async (c) => {
+    const input = await body(c, ToolheadActionBody);
+    const index = Number(c.req.param("index"));
+    if (!Number.isInteger(index) || index < 0 || index > 15)
+      throw new HttpError(400, "That toolhead does not exist.");
+    const [printer] = await db
+      .select()
+      .from(printers)
+      .where(eq(printers.code, normaliseCode(c.req.param("code"))))
+      .limit(1);
+    if (!printer) throw notFound();
+    const link = getLink(printer.id);
+    if (!isConfigured(printer) || !link || link.state.connection !== "online")
+      throw new HttpError(409, `${printer.name} is not connected right now.`);
+    const state = link.state.gcodeState ?? "IDLE";
+    if (
+      (PRINTING_STATES as readonly string[]).includes(state) ||
+      state === "PAUSE"
+    )
+      throw new HttpError(
+        409,
+        `${printer.name} is printing. Toolheads can be changed when it is idle.`,
+      );
+    const toolchanger = (link.state.toolheads ?? []).some(
+      (t) => t.state != null,
+    );
+    if (link.kind === "bambu" || !link.toolheadAction || !toolchanger)
+      throw new HttpError(
+        409,
+        `${printer.name} has no toolheads to change from here.`,
+      );
+    if (!(link.state.toolheads ?? []).some((t) => t.index === index))
+      throw new HttpError(
+        404,
+        `${printer.name} has no toolhead T${index + 1}.`,
+      );
+    try {
+      await link.toolheadAction(index, input);
+    } catch (error) {
       throw new HttpError(502, (error as Error).message);
     }
     return c.json({ ok: true });

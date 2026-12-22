@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs";
 
-import type { NozzleReading, PrinterState, ToolheadReading } from "@shared/printer-state";
+import type {
+  NozzleReading,
+  PrinterState,
+  ToolheadReading,
+} from "@shared/printer-state";
 
 import type { Link } from "./types";
 import { blankState, jobName } from "./types";
@@ -10,11 +14,60 @@ import { blankState, jobName } from "./types";
  * doing, and plain HTTP for sending files and commands.
  */
 
-export type MoonrakerConfig = { host: string; port?: number | null; apiKey?: string | null };
+export type MoonrakerConfig = {
+  host: string;
+  port?: number | null;
+  apiKey?: string | null;
+  /** The printer model, e.g. "Snapmaker U1": the U1 has a stock snapshot camera. */ model?:
+    string | null;
+};
+
+/** What a toolhead can be told to do (a toolchanger, like the Snapmaker U1). */
+export type ToolheadAction =
+  | { kind: "pick" }
+  | { kind: "park" }
+  | { kind: "temp"; celsius: number }
+  | { kind: "load" }
+  | { kind: "unload" };
+
+/** The Klipper extruder object for a toolhead index: 0 is "extruder", N is "extruderN". */
+export const extruderName = (index: number) =>
+  index === 0 ? "extruder" : `extruder${index}`;
+
+/**
+ * The G-code lines for one toolhead action on a Snapmaker U1 (from its Klipper
+ * source and macros). Pick and park are PICK_/PARK_ plus the upper-cased
+ * extruder name; load and unload are AUTO_FEEDING in two stages.
+ */
+export function toolheadGcode(index: number, action: ToolheadAction): string[] {
+  if (!Number.isInteger(index) || index < 0)
+    throw new Error("That toolhead does not exist.");
+  const name = extruderName(index).toUpperCase();
+  switch (action.kind) {
+    case "pick":
+      return [`PICK_${name}`];
+    case "park":
+      return [`PARK_${name}`];
+    case "temp":
+      return [`M104 S${Math.round(action.celsius)} T${index}`];
+    case "load":
+      return [
+        `AUTO_FEEDING EXTRUDER=${index} LOAD=1 STAGE=prepare`,
+        `AUTO_FEEDING EXTRUDER=${index} LOAD=1 STAGE=doing`,
+      ];
+    case "unload":
+      return [
+        `AUTO_FEEDING EXTRUDER=${index} UNLOAD=1 STAGE=prepare`,
+        `AUTO_FEEDING EXTRUDER=${index} UNLOAD=1 STAGE=doing`,
+      ];
+  }
+}
 
 type Json = Record<string, any>;
-const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
-const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const isObject = (v: unknown): v is Json =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const num = (v: unknown) =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
 
 function merge(target: Json, patch: Json) {
   for (const [key, value] of Object.entries(patch)) {
@@ -34,10 +87,12 @@ const GCODE_STATE: Record<string, string> = {
 
 /** "#RRGGBB" from a hex string ("ff6a13", "#FF6A13FF") or a colour number. */
 function colourOf(raw: unknown): string | null {
-  if (typeof raw === "number" && Number.isFinite(raw)) return `#${(raw & 0xffffff).toString(16).padStart(6, "0").toUpperCase()}`;
+  if (typeof raw === "number" && Number.isFinite(raw))
+    return `#${(raw & 0xffffff).toString(16).padStart(6, "0").toUpperCase()}`;
   if (typeof raw === "string") {
     const hex = raw.replace(/^#|^0x/i, "");
-    if (/^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(hex)) return `#${hex.slice(0, 6).toUpperCase()}`;
+    if (/^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(hex))
+      return `#${hex.slice(0, 6).toUpperCase()}`;
   }
   return null;
 }
@@ -54,8 +109,73 @@ function extruderIndexes(status: Json) {
   return out.sort((a, b) => a - b);
 }
 
+/** "#RRGGBB" from a Snapmaker "RRGGBBAA" string. */
+const rgbaColour = (v: unknown) => colourOf(typeof v === "string" ? v : null);
+
 /**
- * GUESS until checked on a real Snapmaker U1: Klipper has no standard object
+ * What is loaded in toolhead `index` of a Snapmaker U1: its print_task_config
+ * (the filament the printer is set to use), then the RFID reader's
+ * filament_detect.info, then a guess from any other filament-ish object.
+ */
+function filamentOf(status: Json, index: number): ToolheadReading["filament"] {
+  const cfg = isObject(status.print_task_config)
+    ? status.print_task_config
+    : null;
+  if (cfg && Array.isArray(cfg.filament_exist)) {
+    if (
+      cfg.filament_exist[index] === true ||
+      cfg.filament_exist[index] === undefined
+    ) {
+      const type = str(cfg.filament_type?.[index]);
+      const sub = str(cfg.filament_sub_type?.[index]);
+      const vendor = str(cfg.filament_vendor?.[index]);
+      const colour = rgbaColour(cfg.filament_color_rgba?.[index]);
+      if (type || colour)
+        return {
+          type: type ? (sub && sub !== type ? sub : type) : null,
+          colour,
+          name: vendor,
+        };
+    }
+    return null;
+  }
+  const detect =
+    isObject(status.filament_detect) &&
+    Array.isArray(status.filament_detect.info)
+      ? status.filament_detect.info[index]
+      : null;
+  if (isObject(detect)) {
+    const vendor = str(detect.VENDOR);
+    const type = str(detect.MAIN_TYPE);
+    if (vendor && vendor !== "NONE" && type && type !== "NONE")
+      return { type, colour: colourOf(detect.RGB_1), name: vendor };
+  }
+  return filamentFor(status, index);
+}
+
+/** Is filament sitting in toolhead `index`: its feed channel first, then its motion sensor. */
+function loadedOf(status: Json, index: number): boolean | null {
+  const feed = feedOf(status, index);
+  if (feed && typeof feed.filament_detected === "boolean")
+    return feed.filament_detected;
+  const sensor = status[`filament_motion_sensor e${index}_filament`];
+  if (isObject(sensor) && typeof sensor.filament_detected === "boolean")
+    return sensor.filament_detected;
+  return null;
+}
+
+/** The feed channel entry for toolhead `index` (filament_feed left holds 0 and 1, right holds 2 and 3). */
+function feedOf(status: Json, index: number): Json | null {
+  for (const side of ["left", "right"]) {
+    const group = status[`filament_feed ${side}`];
+    const entry = isObject(group) ? group[`extruder${index}`] : null;
+    if (isObject(entry)) return entry;
+  }
+  return null;
+}
+
+/**
+ * Last resort guess: Klipper has no standard object
  * for loaded filament, so we look through any object whose name mentions
  * filament, tool, rfid or mmu, for fields like filament_type, color/colour
  * and vendor/name, and match each to a tool by the number in its name (or by
@@ -64,19 +184,32 @@ function extruderIndexes(status: Json) {
 function filamentFor(status: Json, index: number): ToolheadReading["filament"] {
   const read = (o: Json) => {
     const type = str(o.filament_type) ?? str(o.type) ?? str(o.material);
-    const colour = colourOf(o.color ?? o.colour ?? o.filament_color ?? o.filament_colour);
-    const name = str(o.vendor) ?? str(o.name) ?? str(o.filament_name) ?? str(o.sub_type);
+    const colour = colourOf(
+      o.color ?? o.colour ?? o.filament_color ?? o.filament_colour,
+    );
+    const name =
+      str(o.vendor) ?? str(o.name) ?? str(o.filament_name) ?? str(o.sub_type);
     return type || colour || name ? { type, colour, name } : null;
   };
   for (const [key, value] of Object.entries(status)) {
-    if (!/filament|tool|rfid|mmu/i.test(key) || !isObject(value) || /^(toolhead)$/i.test(key)) continue;
+    if (
+      !/filament|tool|rfid|mmu/i.test(key) ||
+      !isObject(value) ||
+      /^(toolhead)$/i.test(key)
+    )
+      continue;
     const m = /(\d+)\s*$/.exec(key);
     if (m && Number(m[1]) === index) {
       const direct = read(value);
       if (direct) return direct;
     }
     // One object holding every tool, as a list or as "0"/"tool0" keys.
-    for (const list of [value.channels, value.tools, value.filaments, value.slots]) {
+    for (const list of [
+      value.channels,
+      value.tools,
+      value.filaments,
+      value.slots,
+    ]) {
       if (Array.isArray(list) && isObject(list[index])) {
         const f = read(list[index]);
         if (f) return f;
@@ -93,7 +226,10 @@ function filamentFor(status: Json, index: number): ToolheadReading["filament"] {
 }
 
 /** Turns Moonraker's merged object status into the state the rest of the app understands. */
-export function moonrakerState(status: Json, prev?: PrinterState): PrinterState {
+export function moonrakerState(
+  status: Json,
+  prev?: PrinterState,
+): PrinterState {
   const base = prev ?? blankState();
   const ps = isObject(status.print_stats) ? status.print_stats : {};
   const sd = isObject(status.virtual_sdcard) ? status.virtual_sdcard : {};
@@ -102,15 +238,23 @@ export function moonrakerState(status: Json, prev?: PrinterState): PrinterState 
   const th = isObject(status.toolhead) ? status.toolhead : {};
   const wh = isObject(status.webhooks) ? status.webhooks : {};
 
-  let gcodeState: string | null = GCODE_STATE[String(ps.state)] ?? base.gcodeState;
+  let gcodeState: string | null =
+    GCODE_STATE[String(ps.state)] ?? base.gcodeState;
   let error: string | null = null;
   const printing = ps.state === "printing" || ps.state === "paused";
-  if (!printing && ps.state !== "complete" && ps.state !== "cancelled" && ps.state !== "error") {
+  if (
+    !printing &&
+    ps.state !== "complete" &&
+    ps.state !== "cancelled" &&
+    ps.state !== "error"
+  ) {
     if (wh.state === "startup") gcodeState = "PREPARE";
   }
   if (wh.state === "shutdown" || wh.state === "error") {
     gcodeState = "FAILED";
-    error = str(wh.state_message) ?? "The printer firmware has shut down. Restart it from Mainsail or Fluidd.";
+    error =
+      str(wh.state_message) ??
+      "The printer firmware has shut down. Restart it from Mainsail or Fluidd.";
   } else if (ps.state === "error") {
     error = str(ps.message) ?? "The printer reported an error.";
   }
@@ -126,7 +270,9 @@ export function moonrakerState(status: Json, prev?: PrinterState): PrinterState 
   });
   const activeName = str(th.extruder) ?? "extruder";
   const activeIndex = Number(/^extruder(\d*)$/.exec(activeName)?.[1] || 0);
-  const active = isObject(status[activeName]) ? (status[activeName] as Json) : null;
+  const active = isObject(status[activeName])
+    ? (status[activeName] as Json)
+    : null;
 
   const axes = str(th.homed_axes);
   const out: PrinterState = {
@@ -134,7 +280,10 @@ export function moonrakerState(status: Json, prev?: PrinterState): PrinterState 
     gcodeState,
     error,
     percent: progress === null ? null : Math.round(100 * progress),
-    remainingMinutes: duration !== null && progress !== null && progress >= 0.01 ? Math.round((duration / progress - duration) / 60) : null,
+    remainingMinutes:
+      duration !== null && progress !== null && progress >= 0.01
+        ? Math.round((duration / progress - duration) / 60)
+        : null,
     layer: num(info.current_layer),
     totalLayers: num(info.total_layer),
     subtask: jobName(ps.filename),
@@ -144,14 +293,36 @@ export function moonrakerState(status: Json, prev?: PrinterState): PrinterState 
     bedTarget: num(bed.target),
     nozzles,
     activeNozzle: active ? activeIndex : null,
-    homed: axes === null ? null : { x: axes.includes("x"), y: axes.includes("y"), z: axes.includes("z") },
+    homed:
+      axes === null
+        ? null
+        : {
+            x: axes.includes("x"),
+            y: axes.includes("y"),
+            z: axes.includes("z"),
+          },
     trays: [],
     commandsAllowed: true,
   };
   if (indexes.length > 1) {
     out.toolheads = indexes.map((index) => {
       const n = nozzles.find((x) => x.id === index)!;
-      return { index, temp: n.temp, target: n.target, active: index === activeIndex, filament: filamentFor(status, index) };
+      const e = status[extruderName(index)] as Json;
+      const state = str(e.state);
+      const feed = feedOf(status, index);
+      return {
+        index,
+        temp: n.temp,
+        target: n.target,
+        active:
+          index === activeIndex && active !== null && str(th.extruder) !== null,
+        filament: filamentOf(status, index),
+        parked: state === null ? null : state === "PARKED",
+        state,
+        loaded: loadedOf(status, index),
+        feed: str(feed?.channel_state),
+        nozzle: num(e.nozzle_diameter),
+      };
     });
   } else delete out.toolheads;
   return out;
@@ -180,7 +351,9 @@ export class MoonrakerLink implements Link {
   }
 
   private headers(extra: Record<string, string> = {}) {
-    return this.config.apiKey ? { "X-Api-Key": this.config.apiKey, ...extra } : extra;
+    return this.config.apiKey
+      ? { "X-Api-Key": this.config.apiKey, ...extra }
+      : extra;
   }
 
   onChange(listener: (s: PrinterState) => void) {
@@ -213,20 +386,30 @@ export class MoonrakerLink implements Link {
   }
 
   /** Finds the port: the one given, else 7125, else 80 (behind Mainsail/Fluidd's nginx). */
-  private async reach(): Promise<{ ok: true } | { ok: false; authError: boolean }> {
+  private async reach(): Promise<
+    { ok: true } | { ok: false; authError: boolean }
+  > {
     const tryPort = async (port: number) => {
       try {
-        const res = await fetch(`http://${this.config.host}:${port}/server/info`, { headers: this.headers(), signal: AbortSignal.timeout(4000) });
+        const res = await fetch(
+          `http://${this.config.host}:${port}/server/info`,
+          { headers: this.headers(), signal: AbortSignal.timeout(4000) },
+        );
         return res;
       } catch {
         return null;
       }
     };
-    const candidates = this.config.port ? [this.config.port] : this.port ? [this.port] : [7125, 80];
+    const candidates = this.config.port
+      ? [this.config.port]
+      : this.port
+        ? [this.port]
+        : [7125, 80];
     for (const port of candidates) {
       const res = await tryPort(port);
       if (!res) continue;
-      if (res.status === 401 || res.status === 403) return { ok: false, authError: true };
+      if (res.status === 401 || res.status === 403)
+        return { ok: false, authError: true };
       if (res.ok) {
         this.port = port;
         return { ok: true };
@@ -241,22 +424,36 @@ export class MoonrakerLink implements Link {
     const reached = await this.reach();
     if (this.stopped) return;
     if (!reached.ok) {
-      if (reached.authError) this.set({ connection: "error", error: "The printer did not accept the API key. Check it in Moonraker's settings." });
+      if (reached.authError)
+        this.set({
+          connection: "error",
+          error:
+            "The printer did not accept the API key. Check it in Moonraker's settings.",
+        });
       else this.set({ connection: "offline", error: null });
       return this.again();
     }
     try {
       let query = "";
       if (this.config.apiKey) {
-        const res = await fetch(`${this.base}/access/oneshot_token`, { headers: this.headers(), signal: AbortSignal.timeout(4000) });
+        const res = await fetch(`${this.base}/access/oneshot_token`, {
+          headers: this.headers(),
+          signal: AbortSignal.timeout(4000),
+        });
         if (res.status === 401 || res.status === 403) {
-          this.set({ connection: "error", error: "The printer did not accept the API key. Check it in Moonraker's settings." });
+          this.set({
+            connection: "error",
+            error:
+              "The printer did not accept the API key. Check it in Moonraker's settings.",
+          });
           return this.again();
         }
         const body = (await res.json()) as { result?: string };
         if (body.result) query = `?token=${encodeURIComponent(body.result)}`;
       }
-      this.open(`ws://${this.config.host}:${this.port ?? 7125}/websocket${query}`);
+      this.open(
+        `ws://${this.config.host}:${this.port ?? 7125}/websocket${query}`,
+      );
     } catch {
       this.set({ connection: "offline", error: null });
       this.again();
@@ -266,7 +463,8 @@ export class MoonrakerLink implements Link {
   private rpc(method: string, params?: Json): Promise<any> {
     return new Promise((resolve, reject) => {
       const ws = this.socket;
-      if (!ws || ws.readyState !== 1) return reject(new Error("The printer is not connected."));
+      if (!ws || ws.readyState !== 1)
+        return reject(new Error("The printer is not connected."));
       const id = this.nextId++;
       const t = setTimeout(() => {
         this.pending.delete(id);
@@ -274,7 +472,8 @@ export class MoonrakerLink implements Link {
       }, 10000);
       this.pending.set(id, (msg) => {
         clearTimeout(t);
-        if (msg.error) reject(new Error(msg.error.message ?? "The printer refused."));
+        if (msg.error)
+          reject(new Error(msg.error.message ?? "The printer refused."));
         else resolve(msg.result);
       });
       ws.send(JSON.stringify({ jsonrpc: "2.0", method, params, id }));
@@ -297,14 +496,16 @@ export class MoonrakerLink implements Link {
         this.pending.delete(msg.id);
         return done(msg);
       }
-      if (msg.method === "notify_status_update" && isObject(msg.params?.[0])) this.apply(msg.params[0]);
+      if (msg.method === "notify_status_update" && isObject(msg.params?.[0]))
+        this.apply(msg.params[0]);
     });
     ws.addEventListener("close", () => {
       if (this.socket !== ws) return;
       this.socket = null;
       if (this.stopped) return;
       this.status = {};
-      if (this.state.connection !== "error") this.set({ connection: "offline" });
+      if (this.state.connection !== "error")
+        this.set({ connection: "offline" });
       this.again();
     });
     ws.addEventListener("error", () => {
@@ -318,11 +519,22 @@ export class MoonrakerLink implements Link {
       const names: string[] = list?.objects ?? [];
       const wanted = names.filter(
         (n) =>
-          ["print_stats", "virtual_sdcard", "display_status", "heater_bed", "toolhead", "webhooks", "extruder"].includes(n) ||
+          [
+            "print_stats",
+            "virtual_sdcard",
+            "display_status",
+            "heater_bed",
+            "toolhead",
+            "webhooks",
+            "extruder",
+          ].includes(n) ||
           /^extruder\d+$/.test(n) ||
-          /filament|tool|rfid|mmu/i.test(n),
+          /filament|tool|rfid|mmu/i.test(n) ||
+          n === "print_task_config",
       );
-      const sub = await this.rpc("printer.objects.subscribe", { objects: Object.fromEntries(wanted.map((n) => [n, null])) });
+      const sub = await this.rpc("printer.objects.subscribe", {
+        objects: Object.fromEntries(wanted.map((n) => [n, null])),
+      });
       this.retry = 2000;
       this.status = {};
       this.apply(sub?.status ?? {});
@@ -334,17 +546,28 @@ export class MoonrakerLink implements Link {
 
   private apply(patch: Json) {
     merge(this.status, patch);
-    this.set({ ...moonrakerState(this.status, this.state), connection: "online", lastReportAt: Date.now() });
+    this.set({
+      ...moonrakerState(this.status, this.state),
+      connection: "online",
+      lastReportAt: Date.now(),
+    });
   }
 
   private async http(path: string, init: RequestInit = {}) {
     let res: Response;
     try {
-      res = await fetch(`${this.base}${path}`, { ...init, headers: this.headers((init.headers as Record<string, string>) ?? {}), signal: AbortSignal.timeout(60000) });
+      res = await fetch(`${this.base}${path}`, {
+        ...init,
+        headers: this.headers((init.headers as Record<string, string>) ?? {}),
+        signal: AbortSignal.timeout(60000),
+      });
     } catch {
-      throw new Error("The printer could not be reached. Check that it is on and on the network.");
+      throw new Error(
+        "The printer could not be reached. Check that it is on and on the network.",
+      );
     }
-    if (res.status === 401 || res.status === 403) throw new Error("The printer did not accept the API key.");
+    if (res.status === 401 || res.status === 403)
+      throw new Error("The printer did not accept the API key.");
     if (!res.ok) {
       let detail = "";
       try {
@@ -352,13 +575,17 @@ export class MoonrakerLink implements Link {
       } catch {
         /* no body */
       }
-      throw new Error(`The printer refused (${res.status})${detail ? `: ${detail}` : "."}`);
+      throw new Error(
+        `The printer refused (${res.status})${detail ? `: ${detail}` : "."}`,
+      );
     }
     return res;
   }
 
   async printFile(localPath: string, remoteName: string) {
-    const name = /\.[a-z0-9]+$/i.test(remoteName) ? remoteName : `${remoteName}.gcode`;
+    const name = /\.[a-z0-9]+$/i.test(remoteName)
+      ? remoteName
+      : `${remoteName}.gcode`;
     const form = new FormData();
     form.append("file", new Blob([readFileSync(localPath)]), name);
     form.append("root", "gcodes");
@@ -367,11 +594,16 @@ export class MoonrakerLink implements Link {
   }
 
   async control(action: "pause" | "resume" | "stop") {
-    await this.http(`/printer/print/${action === "stop" ? "cancel" : action}`, { method: "POST" });
+    await this.http(`/printer/print/${action === "stop" ? "cancel" : action}`, {
+      method: "POST",
+    });
   }
 
   private gcode(lines: string[]) {
-    return this.http(`/printer/gcode/script?script=${encodeURIComponent(lines.join("\n"))}`, { method: "POST" });
+    return this.http(
+      `/printer/gcode/script?script=${encodeURIComponent(lines.join("\n"))}`,
+      { method: "POST" },
+    );
   }
 
   async home() {
@@ -379,7 +611,11 @@ export class MoonrakerLink implements Link {
   }
 
   async jog(axis: "x" | "y" | "z", mm: number) {
-    await this.gcode(["G91", `G1 ${axis.toUpperCase()}${mm} F${axis === "z" ? 600 : 6000}`, "G90"]);
+    await this.gcode([
+      "G91",
+      `G1 ${axis.toUpperCase()}${mm} F${axis === "z" ? 600 : 6000}`,
+      "G90",
+    ]);
   }
 
   async extrude(mm: number) {
@@ -387,22 +623,67 @@ export class MoonrakerLink implements Link {
   }
 
   async setTemp(heater: "nozzle" | "bed", celsius: number, tool?: number) {
-    await this.gcode([heater === "bed" ? `M140 S${celsius}` : `M104 S${celsius}${tool === undefined ? "" : ` T${tool}`}`]);
+    await this.gcode([
+      heater === "bed"
+        ? `M140 S${celsius}`
+        : `M104 S${celsius}${tool === undefined ? "" : ` T${tool}`}`,
+    ]);
+  }
+
+  /** A toolchanger (2+ extruders that report a state), once the printer has said so. */
+  get hasToolchanger() {
+    return (this.state.toolheads ?? []).some(
+      (t) => t.state !== null && t.state !== undefined,
+    );
+  }
+
+  async toolheadAction(index: number, action: ToolheadAction) {
+    if (!this.hasToolchanger)
+      throw new Error("This printer has no toolheads to change from here.");
+    if (!(this.state.toolheads ?? []).some((t) => t.index === index))
+      throw new Error("That toolhead does not exist.");
+    await this.gcode(toolheadGcode(index, action));
+  }
+
+  /** The U1's stock camera: a JPEG snapshot served on port 80. */
+  private get snapshotUrl() {
+    return `http://${this.config.host}/server/files/camera/monitor.jpg`;
   }
 
   async camera() {
+    if (isU1(this.config.model))
+      return { kind: "snapshot" as const, url: this.snapshotUrl };
     try {
       const res = await this.http("/server/webcams/list");
       const body = (await res.json()) as any;
-      const cam = (body?.result?.webcams ?? []).find((c: Json) => c.enabled !== false && str(c.stream_url));
-      if (!cam) return null;
-      const url: string = cam.stream_url;
-      if (/^https?:\/\//i.test(url)) return { kind: "mjpeg" as const, url };
-      // A path like /webcam/?action=stream is served by the web page's nginx on port 80, not by Moonraker.
-      return { kind: "mjpeg" as const, url: `http://${this.config.host}${url.startsWith("/") ? url : `/${url}`}` };
+      const cam = (body?.result?.webcams ?? []).find(
+        (c: Json) => c.enabled !== false && str(c.stream_url),
+      );
+      if (cam) {
+        const url: string = cam.stream_url;
+        if (/^https?:\/\//i.test(url)) return { kind: "mjpeg" as const, url };
+        // A path like /webcam/?action=stream is served by the web page's nginx on port 80, not by Moonraker.
+        return {
+          kind: "mjpeg" as const,
+          url: `http://${this.config.host}${url.startsWith("/") ? url : `/${url}`}`,
+        };
+      }
     } catch {
-      return null;
+      /* fall through to the snapshot */
     }
+    try {
+      const res = await fetch(this.snapshotUrl, {
+        signal: AbortSignal.timeout(4000),
+      });
+      const ok =
+        res.ok && /image\/jpeg/i.test(res.headers.get("content-type") ?? "");
+      void res.body?.cancel();
+      if (ok) return { kind: "snapshot" as const, url: this.snapshotUrl };
+    } catch {
+      /* no camera */
+    }
+    return null;
   }
 }
 
+const isU1 = (model?: string | null) => /\bu1\b/i.test(model ?? "");

@@ -35,6 +35,16 @@ export type ToolheadReading = {
   target: number | null;
   active: boolean;
   filament: { type: string | null; colour: string | null; name: string | null } | null;
+  /** On a toolchanger: sitting in its dock (true) or on the carriage (false). Null when the printer does not say. */
+  parked?: boolean | null;
+  /** The printer's own word for where it is ("PARKED", and others when picked). */
+  state?: string | null;
+  /** Filament is in the toolhead, from its feed channel or motion sensor. */
+  loaded?: boolean | null;
+  /** The feed channel's state, e.g. "load_finish". */
+  feed?: string | null;
+  /** Nozzle diameter in mm. */
+  nozzle?: number | null;
 };
 
 export type PrinterState = {

@@ -23,7 +23,8 @@ import { SetUp, SetUpForm } from "../printers/set-up";
 import { PrinterTag, drawingOf } from "../printers/status";
 import { Temperatures } from "../printers/temps";
 import { ControlsSection } from "../printers/toolhead";
-import { Toolheads, Trays } from "../printers/trays";
+import { Toolheads } from "../printers/toolheads";
+import { Trays } from "../printers/trays";
 import { jobShownOf, onlineOf } from "../printers/words";
 
 const Heading = ({ children }: { children: string }) => <h3 className="m-0 text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-faint">{children}</h3>;
@@ -155,7 +156,7 @@ function Filament({ printer }: { printer: PrinterView }) {
     <section aria-label="Temperatures and filament" className="flex flex-col gap-4 border-t border-rule pt-4">
       <Heading>Temperatures</Heading>
       <Temperatures live={online} model={printer.model} className="-mt-2" />
-      {toolheads.length > 0 ? <Toolheads toolheads={toolheads} /> : online.trays.length > 0 ? <Trays trays={online.trays} using={online.trayNow} /> : null}
+      {toolheads.length > 0 ? <Toolheads printer={printer} toolheads={toolheads} /> : online.trays.length > 0 ? <Trays trays={online.trays} using={online.trayNow} /> : null}
     </section>
   );
 }
