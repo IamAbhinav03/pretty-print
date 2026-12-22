@@ -63,6 +63,19 @@ services:
       # Starts blank: only the base admin and member accounts and the printers.
       # Set SEED_DEMO=1 to fill an empty database with demo people, jobs and plates.
       SEED_DEMO: ${SEED_DEMO:-0}
+      # Security (see SECURITY.md). The key that seals printer secrets lives in
+      # the host's .env, never in the database or a volume. No default on purpose:
+      # without it the app refuses to start. Make one: openssl rand -base64 32
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY}
+      # Optional: a file instead (docker secret), and old keys while rotating.
+      APP_ENCRYPTION_KEY_FILE: ${APP_ENCRYPTION_KEY_FILE:-}
+      APP_ENCRYPTION_KEYS_OLD: ${APP_ENCRYPTION_KEYS_OLD:-}
+      # 1 when a reverse proxy in front ends HTTPS and sends X-Forwarded-Proto/For/Host.
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      # 1 to always mark the session cookie Secure (when the site is only reached over HTTPS).
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      # How long a sign-in lasts, in hours, counted from signing in.
+      SESSION_HOURS: ${SESSION_HOURS:-24}
     volumes:
       - appdata:/data
       - models:/models

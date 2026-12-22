@@ -1,5 +1,7 @@
 import { AnimatePresence, motion } from "motion/react";
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import { BUSY_EVENT } from "@client/lib/api";
 
 import { PixelIcon } from "./pixel/icons";
 
@@ -35,6 +37,18 @@ export function Toaster({ children }: { children: ReactNode }) {
     }),
     [push],
   );
+
+  // "Too many requests" from a background read: say it once in a while, not on every retry.
+  useEffect(() => {
+    let last = 0;
+    const onBusy = (event: Event) => {
+      if (Date.now() - last < 8000) return;
+      last = Date.now();
+      api.oops((event as CustomEvent<string>).detail);
+    };
+    window.addEventListener(BUSY_EVENT, onBusy);
+    return () => window.removeEventListener(BUSY_EVENT, onBusy);
+  }, [api]);
 
   return (
     <Context.Provider value={api}>

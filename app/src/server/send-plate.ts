@@ -12,10 +12,10 @@ import { HttpError } from "@server/http";
 import { linkKindOf } from "@server/links/config";
 import { extractGcode } from "@server/links/gcode-file";
 import type { OtherLink } from "@server/links/monitor";
-import { getPlateById, type PlateRow } from "@server/plates";
-import { appWorkDir, dataPath } from "@server/storage";
+import { getPlateById, runSlice, type PlateRow } from "@server/plates";
+import { appWorkDir, dataPath, removeStored } from "@server/storage";
 import type { SendInput } from "@shared/api";
-import { sendProblem } from "@shared/nozzles";
+import { sendProblem, sendTarget } from "@shared/nozzles";
 import { lookOf } from "@shared/printer-look";
 
 /** What a printer reports while it has nothing on: free to start a print. */
@@ -29,7 +29,7 @@ const IDLE = new Set(["IDLE", "FINISH", "FAILED"]);
  * back to ready if the upload or the start fails. Answers the HTTP error
  * to show when it cannot.
  */
-export async function sendPlate(plate: PlateRow, options: SendInput): Promise<void> {
+export async function sendPlate(plate: PlateRow, options: SendInput): Promise<"sent" | "slicing"> {
   if (plate.status !== "ready") throw new HttpError(409, "Only a ready plate can be sent.");
   // A demo plate may have been sliced for a preview; it still belongs to nobody real.
   if (plate.demo) throw new HttpError(409, plate.outputPath ? "This is a demo plate: it was sliced for a preview only, so it is not sent to a printer." : "This is a demo plate: it was never really sliced, so there is nothing to send.");
@@ -46,8 +46,16 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<vo
   if (!link || link.state.connection !== "online") throw new HttpError(409, `The ${printer.name} is not answering right now.`);
   if (!IDLE.has(link.state.gcodeState ?? "IDLE")) throw new HttpError(409, `The ${printer.name} is busy with another print.`);
 
-  const trouble = sendProblem({ ...printer, look: printer.look ?? lookOf(printer.brand, printer.model), link: linkKindOf(printer) }, plate, printer.link === "bambu" ? options.amsTray : null, link.state);
+  const view = { ...printer, look: printer.look ?? lookOf(printer.brand, printer.model), link: linkKindOf(printer) };
+  const target = sendTarget(view, plate, options, link.state);
+  const trouble = sendProblem(view, { extruder: target.extruder, material: plate.material }, printer.link === "bambu" ? options.amsTray : null, link.state);
   if (trouble) throw new HttpError(409, trouble);
+  // Sliced for another nozzle than the one chosen: slice it again for that one, and send once it is ready.
+  if (target.reslice) {
+    await resliceForSend(plate, { ...options, extruder: target.extruder });
+    return "slicing";
+  }
+  const { extruder: _chosen, ...sendOpts } = options;
 
   const claimed = await db
     .update(plates)
@@ -59,7 +67,7 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<vo
   try {
     if (link.kind !== "bambu") {
       await sendGcode(link, plate.outputPath, plate.code);
-      return;
+      return "sent";
     }
     await uploadAndPrint(link, {
       host: printer.host!,
@@ -69,8 +77,9 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<vo
       bedType: plate.bedType,
       // The pictures the printer shows on its screen, when the plate builder drew them.
       pictures: plate.printPicturePath && plate.printPictureSmallPath ? { large: dataPath(plate.printPicturePath), small: dataPath(plate.printPictureSmallPath) } : null,
-      ...options,
+      ...sendOpts,
     });
+    return "sent";
   } catch (error) {
     await db
       .update(plates)
@@ -79,6 +88,49 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<vo
     announce("plates", "queue");
     throw new HttpError(502, (error as Error).message || "Sending failed.");
   }
+}
+
+/**
+ * The plate was sliced for another nozzle than the one chosen in the send
+ * dialog: change its nozzle, make a new revision and slice it again, the way
+ * an edit does, keeping the ask in `sendOptions` so `sendQueued` sends it
+ * once it is ready. Answers the HTTP error when the plate changed meanwhile.
+ */
+async function resliceForSend(plate: PlateRow, options: SendInput) {
+  const moved = await db
+    .update(plates)
+    .set({
+      status: "slicing",
+      extruder: options.extruder ?? null,
+      revision: plate.revision + 1,
+      sendOptions: options,
+      sendError: null,
+      error: null,
+      errorDetail: null,
+      printError: null,
+      thumbPath: null,
+      printPicturePath: null,
+      printPictureSmallPath: null,
+      outputPath: null,
+      outputBytes: null,
+      grams: null,
+      seconds: null,
+      plateCount: null,
+      supportUsed: null,
+      warnings: null,
+      taskName: null,
+      progress: null,
+      slicedAt: null,
+      sentAt: null,
+      finishedAt: null,
+    })
+    .where(and(eq(plates.id, plate.id), eq(plates.status, "ready"), eq(plates.revision, plate.revision)))
+    .returning({ id: plates.id });
+  if (moved.length === 0) throw new HttpError(409, "Someone else changed this plate a moment ago. Try again.");
+  // The old pictures and file show the plate as it was.
+  for (const p of [plate.thumbPath, plate.printPicturePath, plate.printPictureSmallPath, plate.outputPath]) if (p) removeStored(p);
+  void runSlice(plate.id);
+  announce("plates", "jobs", "queue");
 }
 
 /**

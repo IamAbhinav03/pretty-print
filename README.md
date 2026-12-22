@@ -69,7 +69,7 @@ You need **Docker** with Compose. Nothing else is installed on the host.
 ```bash
 git clone https://github.com/SanchakGarg/pretty-print.git
 cd pretty-print
-cp .env.example .env        # change POSTGRES_PASSWORD at least
+cp .env.example .env        # change POSTGRES_PASSWORD, and set APP_ENCRYPTION_KEY (see SECURITY.md)
 docker compose up -d --build
 ```
 
@@ -106,6 +106,11 @@ All settings live in `.env`, which `docker compose` reads automatically.
 | `MAX_UPLOAD_MB` | `200` | Upload size limit |
 | `ESTIMATE_MACHINE` / `ESTIMATE_PROCESS` / `ESTIMATE_FILAMENT` | P2S, 0.20 mm Standard, PLA Basic | Presets for the gram estimate members see |
 | `SEED_DEMO` | `0` | Set to `1` to fill an empty database with demo people, prints and plates |
+| `APP_ENCRYPTION_KEY` | none, **required** | Seals printer secrets in the database. `openssl rand -base64 32`. See [SECURITY.md](SECURITY.md) |
+| `TRUST_PROXY` / `COOKIE_SECURE` | `0` / `0` | Behind an HTTPS reverse proxy set `TRUST_PROXY=1`. See [SECURITY.md](SECURITY.md) |
+| `SESSION_HOURS` | `24` | How long a sign-in lasts |
+
+Security settings, the encryption key and the reverse-proxy setup are explained in [SECURITY.md](SECURITY.md).
 
 Your own Bambu Studio process and filament presets go in [`presets/`](presets) (`process/` and `filament/`). The slicer picks them up next to the system profiles.
 

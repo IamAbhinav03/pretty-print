@@ -9,6 +9,7 @@ import {
   type CameraTarget,
 } from "@server/bambu/camera";
 import { cameraKindOf, rtspUrlOf } from "@server/bambu/camera-frames";
+import { maskUrl } from "@server/security/mask";
 import { markStoppedPlate } from "@server/bambu/controls";
 import {
   getBambuLink,
@@ -93,7 +94,8 @@ function toView(p: Printer, job: PrinterJobView | null): PrinterView {
     hasAccessCode: Boolean(p.accessCode),
     hasApiKey: Boolean(p.apiKey),
     port: p.port,
-    cameraUrl: p.cameraUrl,
+    // The address may carry a login: screens get it with that hidden.
+    cameraUrl: maskUrl(p.cameraUrl),
     maintenance: {
       on: p.maintenance,
       note: p.maintenanceNote,
@@ -735,7 +737,8 @@ export const printerRoutes = new Hono()
     const set: Partial<typeof printers.$inferInsert> = {
       host: input.host || null,
       port: input.port ?? null,
-      cameraUrl: input.cameraUrl || null,
+      // The page shows the address with its login hidden; sending that back means "keep the saved one".
+      cameraUrl: !input.cameraUrl ? null : printer.cameraUrl && input.cameraUrl === maskUrl(printer.cameraUrl) ? printer.cameraUrl : input.cameraUrl,
     };
     if (link === "bambu") {
       if (input.serial !== undefined) set.serial = input.serial || null;

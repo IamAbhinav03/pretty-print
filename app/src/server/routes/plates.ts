@@ -49,6 +49,7 @@ const Send = z.object({
   bedLevelling: z.boolean(),
   flowCali: z.boolean(),
   timelapse: z.boolean(),
+  extruder: z.number().int().min(0).max(7).nullish(),
 }) satisfies z.ZodType<SendInput, unknown>;
 
 const PlateInput = z
@@ -387,6 +388,7 @@ export const plateRoutes = new Hono()
    */
   .post("/:code/send", async (c) => {
     const plate = await need(c);
+    // A plate sliced for another nozzle comes back as "slicing" and goes on its own once sliced.
     await sendPlate(plate, await body(c, Send));
     return c.json(await detail(plate.id));
   })

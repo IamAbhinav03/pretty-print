@@ -349,7 +349,19 @@ export type PlateStatusInput = {
   /** Why it failed (300 characters at most). Only used with "failed". */
   reason?: string;
 };
-export type SendInput = { amsTray: number | null; bedLevelling: boolean; flowCali: boolean; timelapse: boolean };
+export type SendInput = {
+  amsTray: number | null;
+  bedLevelling: boolean;
+  flowCali: boolean;
+  timelapse: boolean;
+  /**
+   * The nozzle or toolhead to print with, the printer's own index from 0
+   * (H2: 0 right, 1 left; toolchanger: 0 is T1). When it is not the one the
+   * plate was sliced for, it is sliced again for it first, then sent.
+   * Missing: the plate's own.
+   */
+  extruder?: number | null;
+};
 /** PATCH /plates/:code. Blank is "Untitled"; a name in use gets " (1)", " (2)"… */
 export type PlateRename = { name: string };
 /**
@@ -533,4 +545,6 @@ export type ApiError = {
   detail?: string;
   /** Set on 401: the browser should go to /sign-in. */
   signIn?: boolean;
+  /** Set with signIn when the person had a session and it ran out. */
+  ranOut?: boolean;
 };

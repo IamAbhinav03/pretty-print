@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { Navigate, useNavigate, useSearchParams } from "react-router";
 
-import { useAccounts, useSignIn } from "@client/lib/api";
+import { useAccounts, useMe, useSignIn } from "@client/lib/api";
 import { Tag } from "@client/ui/badge";
 import { Creature } from "@client/ui/creature";
 import { SearchField } from "@client/ui/fields";
@@ -14,6 +14,7 @@ import type { Account } from "@shared/api";
 
 /** Pick who you are. Test mode: there are no passwords yet. */
 export default function SignIn() {
+  const me = useMe();
   const accounts = useAccounts();
   const signIn = useSignIn();
   const toast = useToast();
@@ -23,7 +24,13 @@ export default function SignIn() {
   const [picking, setPicking] = useState<string | null>(null);
 
   const next = params.get("next");
-  const safeNext = next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/sign-in") ? next : "/";
+  // Only a path on this site: not "//elsewhere.com", not "/\\elsewhere.com", not a full address.
+  const safeNext = next && /^\/(?![/\\])/.test(next) && !next.startsWith("/sign-in") ? next : "/";
+  const ranOut = params.get("ran-out") === "1";
+
+  // Already signed in: nothing to do here.
+  if (me.data) return <Navigate to={safeNext} replace />;
+  if (me.isPending) return null;
 
   async function pick(account: Account, x: number, y: number) {
     setPicking(account.id);
@@ -83,6 +90,7 @@ export default function SignIn() {
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h1 className="font-hand text-[clamp(1.8rem,3.4vw,2.4rem)] leading-tight">Who's printing today?</h1>
+              {ranOut && <p className="mt-1.5 font-semibold text-oops">Your sign-in ran out. Sign in again.</p>}
               <p className="mt-1.5 text-quiet">Pick your account to sign in. These are test accounts for now: there are no passwords yet.</p>
             </div>
             {(accounts.data?.length ?? 0) > 8 && <SearchField value={find} onChange={setFind} placeholder="Find your name" className="w-[16rem] max-w-full" />}

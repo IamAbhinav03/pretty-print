@@ -1,7 +1,8 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import { Readable } from "node:stream";
 
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, lt } from "drizzle-orm";
 import type { Context, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { ZodType } from "zod";
@@ -9,12 +10,13 @@ import type { ZodType } from "zod";
 import { db } from "@server/db";
 import { sessions, users, type User } from "@server/db/schema";
 import { UUID_RE, sessionToken } from "@server/ids";
+import { isHttps } from "@server/security/proxy";
 import type { Me } from "@shared/api";
 
 /** An error whose message is fit to show to the person who caused it. */
 export class HttpError extends Error {
   constructor(
-    public status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 502,
+    public status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 429 | 502,
     message: string,
     public fields?: Record<string, string>,
     public detail?: string,
@@ -27,39 +29,63 @@ export const notFound = () => new HttpError(404, "That is not here.");
 
 /*
  * Signing in. For now there are no passwords: the sign-in screen lists the
- * accounts and whoever is at the screen picks one. The browser keeps a
- * random session id in an httpOnly cookie; the sessions table says whose.
+ * accounts and whoever is at the screen picks one. When passwords come, only
+ * the sign-in route changes: it decides who may sign in, then calls signIn.
+ *
+ * The browser keeps a random token in an httpOnly cookie. The sessions table
+ * keeps only sha256(token), so a leaked database holds no live sessions. A
+ * session lasts a fixed SESSION_HOURS (24) from sign-in, however much it is used.
  */
 const SESSION_COOKIE = "pp_session";
-const SESSION_DAYS = 30;
+
+export const sessionHours = () => {
+  const n = Number(process.env.SESSION_HOURS);
+  return Number.isFinite(n) && n > 0 ? n : 24;
+};
+
+/** What the sessions table stores for a cookie's token. */
+export const hashToken = (token: string) => crypto.createHash("sha256").update(token).digest("hex");
 
 export async function signIn(c: Context, userId: string) {
-  const id = sessionToken();
-  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000);
-  await db.insert(sessions).values({ id, userId, expiresAt });
-  setCookie(c, SESSION_COOKIE, id, { httpOnly: true, sameSite: "Lax", path: "/", maxAge: SESSION_DAYS * 86_400 });
+  const token = sessionToken();
+  const hours = sessionHours();
+  await db.insert(sessions).values({ id: hashToken(token), userId, expiresAt: new Date(Date.now() + hours * 3_600_000) });
+  setCookie(c, SESSION_COOKIE, token, { httpOnly: true, sameSite: "Lax", path: "/", maxAge: Math.floor(hours * 3600), secure: isHttps(c) });
 }
 
 export async function signOut(c: Context) {
-  const id = getCookie(c, SESSION_COOKIE);
-  if (id) await db.delete(sessions).where(eq(sessions.id, id));
-  deleteCookie(c, SESSION_COOKIE, { path: "/" });
+  const token = getCookie(c, SESSION_COOKIE);
+  if (token) await db.delete(sessions).where(eq(sessions.id, hashToken(token)));
+  deleteCookie(c, SESSION_COOKIE, { path: "/", secure: isHttps(c) });
+}
+
+/** Remove sessions that have run out. Now, and every hour. */
+export async function pruneSessions() {
+  await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
+}
+
+export function startSessionPruning() {
+  const run = () => pruneSessions().catch((error) => console.error("[sessions] could not prune:", (error as Error).message));
+  void run();
+  setInterval(run, 3_600_000).unref();
 }
 
 /** The signed-in person, or null. Remembered for the rest of the request. */
 export async function currentUser(c: Context): Promise<User | null> {
   const known = c.get("user" as never) as User | null | undefined;
   if (known !== undefined) return known;
-  const id = getCookie(c, SESSION_COOKIE);
+  const token = getCookie(c, SESSION_COOKIE);
   let user: User | null = null;
-  if (id) {
+  if (token) {
     const [row] = await db
       .select({ user: users })
       .from(sessions)
       .innerJoin(users, eq(users.id, sessions.userId))
-      .where(and(eq(sessions.id, id), gt(sessions.expiresAt, new Date())))
+      .where(and(eq(sessions.id, hashToken(token)), gt(sessions.expiresAt, new Date())))
       .limit(1);
     user = row?.user ?? null;
+    // A cookie that no longer opens anything: its session ran out.
+    if (!user) c.set("sessionRanOut" as never, true as never);
   }
   c.set("user" as never, user as never);
   return user;
@@ -68,7 +94,7 @@ export async function currentUser(c: Context): Promise<User | null> {
 /** The signed-in person. Answers 401 (and tells the page to go to sign-in) when there is none. */
 export async function viewer(c: Context): Promise<User> {
   const user = await currentUser(c);
-  if (!user) throw new HttpError(401, "Sign in first.");
+  if (!user) throw new HttpError(401, c.get("sessionRanOut" as never) ? "Your sign-in ran out. Sign in again." : "Sign in first.");
   return user;
 }
 

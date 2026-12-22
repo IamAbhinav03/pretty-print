@@ -60,12 +60,19 @@ export class RequestError extends Error {
 
 /** Off to the sign-in page, remembering where we were. Once: several 401s at once go together. */
 let leaving = false;
-function goSignIn() {
+function goSignIn(ranOut = false) {
   if (leaving || typeof window === "undefined" || window.location.pathname === SIGN_IN_PATH) return;
   leaving = true;
   const next = window.location.pathname + window.location.search;
-  window.location.assign(`${SIGN_IN_PATH}${next && next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`);
+  const query = [next && next !== "/" ? `next=${encodeURIComponent(next)}` : "", ranOut ? "ran-out=1" : ""].filter(Boolean).join("&");
+  window.location.assign(`${SIGN_IN_PATH}${query ? `?${query}` : ""}`);
 }
+
+/** Tell the Toaster the server is saying "slow down" (reads only: a write's own caller shows its error). */
+function tellBusy(message: string) {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(BUSY_EVENT, { detail: message }));
+}
+export const BUSY_EVENT = "pretty-print:busy";
 
 type Init = { method?: string; json?: unknown; body?: BodyInit; signal?: AbortSignal };
 
@@ -84,9 +91,10 @@ export async function request<T>(path: string, init?: Init): Promise<T> {
   }
   const data = (await res.json().catch(() => null)) as (T & Partial<ApiError>) | null;
   if (res.status === 401) {
-    goSignIn();
+    goSignIn(Boolean(data?.ranOut));
     throw new RequestError(data?.error ?? "Sign in first.", 401);
   }
+  if (res.status === 429 && (init?.method ?? "GET") === "GET") tellBusy(data?.error ?? "Too many requests. Wait a moment and try again.");
   if (!res.ok || data === null) throw new RequestError(data?.error ?? "Something broke on our side. Try again.", res.status, data?.fields, data?.detail);
   return data;
 }
@@ -276,7 +284,7 @@ export function uploadFile(file: File, onProgress: (fraction: number) => void, s
         data = JSON.parse(xhr.responseText);
       } catch {}
       if (xhr.status === 401) {
-        goSignIn();
+        goSignIn(Boolean(data.ranOut));
         reject(new RequestError(data.error ?? "Sign in first.", 401));
       } else if (xhr.status < 300 && data.path) resolve(data as Upload);
       else reject(new RequestError(data.error ?? "The upload did not work. Try again.", xhr.status, data.fields));

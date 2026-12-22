@@ -1,6 +1,6 @@
 import type { PrinterView } from "./api";
 import type { AmsTray, PrinterState } from "./printer-state";
-import { colourDistance, family } from "./tray-match";
+import { colourDistance, family, sameFamily } from "./tray-match";
 
 /*
  * Which nozzles or toolheads a printer has, what each reports (its size and
@@ -177,7 +177,7 @@ export function bestNozzle(choices: NozzleChoice[], material: string, colourHex:
  */
 export function sendProblem(
   printer: Pick<PrinterView, "look" | "link" | "name" | "nozzle">,
-  plate: { extruder: number | null },
+  plate: { extruder: number | null; /** The plate's material, e.g. "PLA": when given, a source holding another family is refused. */ material?: string | null },
   tray: number | null,
   live: PrinterState | null | undefined,
 ): string | null {
@@ -194,11 +194,37 @@ export function sendProblem(
       return `That spool feeds the ${choices[spool.extruder]?.label.toLowerCase() ?? "other nozzle"}, but this plate was sliced for the ${mine!.label.toLowerCase()}.`;
     }
   }
+  // The material the printer says is in the chosen tray; a type it has not reported never blocks.
+  if (printer.link === "bambu" && tray != null && plate.material) {
+    const held = live?.trays.find((t) => t.index === tray)?.type ?? null;
+    if (held && !sameFamily(held, plate.material)) return `That spool holds ${held}. This plate is ${plate.material}.`;
+  }
   if (sliced && sizeDiffers(sliced.diameter, printer.nozzle)) {
     return `${name} has a ${mm(sliced.diameter!)} nozzle on; this plate was sliced for ${mm(printer.nozzle)}.`;
   }
   if (printer.link !== "bambu" && many && plate.extruder != null && live?.toolheads?.length) {
     if (mine && !mine.sources.some((s) => s.loaded)) return `${mine.label} has no filament loaded.`;
+    const held = mine?.sources.find((s) => s.loaded)?.type ?? null;
+    if (mine && plate.material && held && !sameFamily(held, plate.material)) return `${mine.label} holds ${held}. This plate is ${plate.material}.`;
   }
   return null;
+}
+
+/**
+ * What a send means for a plate's nozzle: with an extruder chosen in the
+ * dialog on a printer with several, the plate is sliced again for it unless
+ * it already is. On a Bambu the chosen tray decides (the nozzle that spool
+ * feeds). Without a choice (an older client) the plate is held to the nozzle
+ * it was sliced for.
+ */
+export function sendTarget(
+  printer: Look,
+  plate: { extruder: number | null },
+  options: { amsTray: number | null; extruder?: number | null },
+  live: PrinterState | null | undefined,
+): { extruder: number | null; reslice: boolean } {
+  if (options.extruder == null || nozzleCount(printer, live) < 2) return { extruder: plate.extruder, reslice: false };
+  const spool = printer.link === "bambu" && options.amsTray != null ? live?.trays.find((t) => t.index === options.amsTray) : undefined;
+  const extruder = spool ? spool.extruder : options.extruder;
+  return { extruder, reslice: extruder !== plate.extruder };
 }

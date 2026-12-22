@@ -5,13 +5,24 @@ import { onPrinterState, syncPrinterLinks } from "@server/bambu/monitor";
 import { startTracker } from "@server/bambu/tracker";
 import { migrateAndSeed } from "@server/db/migrate";
 import { announce } from "@server/events";
+import { startSessionPruning } from "@server/http";
 import { resumeWeighing } from "@server/jobs";
 import { resumeSlicing } from "@server/plates";
+import { keyring } from "@server/security/keyring";
+import { protectSecrets } from "@server/security/protect";
 
 
 const port = Number(process.env.PORT ?? 3000);
 
+// The key first: without one, nothing starts (production) or a development key is made.
+keyring();
+if (/:change-me@/.test(process.env.DATABASE_URL ?? "")) {
+  console.warn("[security] The database password is still \"change-me\". Set POSTGRES_PASSWORD in the host's .env (see SECURITY.md).");
+}
+
 await migrateAndSeed();
+await protectSecrets();
+startSessionPruning();
 // The demo data, the first time the app starts on an empty database.
 if (process.env.SEED_DEMO === "1") {
   await import("@server/seed")

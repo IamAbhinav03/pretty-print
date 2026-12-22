@@ -17,6 +17,9 @@ const FAMILY: Record<string, string> = {
 
 export const family = (type: string | null) => (type ? (FAMILY[type.toUpperCase()] ?? type.toUpperCase()) : null);
 
+/** Two filament types print with each other's settings closely enough (any PLA with any PLA). False when either is not known. */
+export const sameFamily = (a: string | null | undefined, b: string | null | undefined) => Boolean(a && b) && family(a!) === family(b!);
+
 function rgb(hex: string) {
   const n = Number.parseInt(hex.slice(1, 7), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255] as const;

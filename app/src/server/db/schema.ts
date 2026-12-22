@@ -7,6 +7,7 @@ import type { PrinterLook } from "../../shared/printer-look";
 import type { PrintSettings } from "../../shared/print-settings";
 import { JOB_STATES, PLATE_STATUSES } from "../../shared/status";
 import { uuidv7 } from "../ids";
+import { secret } from "../security/secret-column";
 
 /*
  * Every table is keyed by a UUIDv7. Things people name out loud also carry a
@@ -38,7 +39,7 @@ export const users = pgTable("users", {
   createdAt: created(),
 });
 
-/** A signed-in browser. The id is the cookie's value. */
+/** A signed-in browser. The id is sha256 of the cookie's value, never the value. */
 export const sessions = pgTable(
   "sessions",
   {
@@ -68,7 +69,8 @@ export const printers = pgTable("printers", {
   bedType: text("bed_type").notNull().default("Textured PEI Plate"),
   host: text("host"),
   serial: text("serial"),
-  accessCode: text("access_code"),
+  /** Sealed in the database (security/keyring.ts); plain text only inside the server. */
+  accessCode: secret("access_code"),
   /** The brand as the slicer's catalogue gives it: "Bambu Lab", "Voron", "Custom". */
   brand: text("brand").notNull().default("Bambu Lab"),
   /** The slicer's vendor folder for the profiles. */
@@ -85,9 +87,10 @@ export const printers = pgTable("printers", {
   maintenanceNote: text("maintenance_note"),
   maintenanceSince: timestamp("maintenance_since", { withTimezone: true }),
   /** Write-only: PrusaLink password or API key, or a Moonraker key. */
-  apiKey: text("api_key"),
+  apiKey: secret("api_key"),
   port: integer("port"),
-  cameraUrl: text("camera_url"),
+  /** May carry a login in the address, so sealed like the others. */
+  cameraUrl: secret("camera_url"),
   archivedAt: timestamp("archived_at", { withTimezone: true }),
   createdAt: created(),
 });

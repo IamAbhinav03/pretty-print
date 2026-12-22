@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { nozzleDiametersOf, nozzlesOf, readingsOf, keepBothNozzles } from "@server/bambu/readings";
-import { bestNozzle, nozzleChoices, sendProblem, sizeProblem } from "@shared/nozzles";
+import { bestNozzle, nozzleChoices, sendProblem, sendTarget, sizeProblem } from "@shared/nozzles";
+import { sameFamily } from "@shared/tray-match";
 import type { AmsTray, PrinterState } from "@shared/printer-state";
 // @ts-expect-error plain JS in the slicer service
 import { extruderPlan } from "../../slicer/src/extruder.js";
@@ -117,5 +118,44 @@ describe("the slicer's extruder plan", () => {
     expect(extruderPlan({ extruder: 1, filaments: ["PLA"], machineConfig: { nozzle_diameter: ["0.4"] }, engine: "bambu" })).toMatchObject({ slot: 1, plate: null });
     expect(extruderPlan({ extruder: null, filaments: ["PLA"], machineConfig: orca, engine: "orca" })).toMatchObject({ slot: 1, filaments: ["PLA"] });
     expect(() => extruderPlan({ extruder: 5, filaments: ["PLA"], machineConfig: orca, engine: "orca" })).toThrow();
+  });
+});
+
+describe("material family on send", () => {
+  const trays = [tray(0, 0, "PETG", "#F00"), tray(4, 1, "PLA-CF", "#0F0"), tray(5, 1, null, null)];
+  const base = live({ trays, nozzles: [{ id: 0, temp: 1, target: 0, diameter: 0.4 }, { id: 1, temp: 1, target: 0, diameter: 0.4 }] });
+  it("refuses a spool of another family, accepts the same family, ignores unknown", () => {
+    expect(sendProblem(h2, { extruder: 0, material: "PLA" }, 0, base)).toBe("That spool holds PETG. This plate is PLA.");
+    expect(sendProblem(h2, { extruder: 1, material: "PLA" }, 4, base)).toBeNull();
+    expect(sendProblem(h2, { extruder: 1, material: "PLA" }, 5, base)).toBeNull();
+    expect(sendProblem(h2, { extruder: 0 }, 0, base)).toBeNull();
+  });
+  it("checks the chosen toolhead on the U1", () => {
+    const s = live({ toolheads: [head(0, "PLA", "#F00"), head(1, "PETG", "#0F0")] });
+    expect(sendProblem(u1, { extruder: 1, material: "PLA" }, null, s)).toBe("T2 holds PETG. This plate is PLA.");
+    expect(sendProblem(u1, { extruder: 0, material: "PLA" }, null, s)).toBeNull();
+  });
+  it("sameFamily", () => {
+    expect(sameFamily("pla-s", "PLA")).toBe(true);
+    expect(sameFamily("PETG", "PLA")).toBe(false);
+    expect(sameFamily(null, "PLA")).toBe(false);
+  });
+});
+
+describe("sendTarget", () => {
+  const trays = [tray(0, 0, "PLA", "#F00"), tray(4, 1, "PLA", "#0F0")];
+  const base = live({ trays });
+  const o = (amsTray: number | null, extruder?: number | null) => ({ amsTray, bedLevelling: true, flowCali: true, timelapse: false, extruder });
+  it("does nothing without a choice", () => {
+    expect(sendTarget(h2, { extruder: 0 }, o(4), base)).toEqual({ extruder: 0, reslice: false });
+  });
+  it("re-slices when the chosen nozzle differs, following the tray on a Bambu", () => {
+    expect(sendTarget(h2, { extruder: 0 }, o(4, 0), base)).toEqual({ extruder: 1, reslice: true });
+    expect(sendTarget(h2, { extruder: 1 }, o(4, 1), base)).toEqual({ extruder: 1, reslice: false });
+    expect(sendTarget(h2, { extruder: 0 }, o(null, 1), base)).toEqual({ extruder: 1, reslice: true });
+  });
+  it("uses the chosen toolhead on the U1", () => {
+    const s = live({ toolheads: [head(0, "PLA", "#F00"), head(2, "PLA", "#F00")] });
+    expect(sendTarget(u1, { extruder: 0 }, o(null, 2), s)).toEqual({ extruder: 2, reslice: true });
   });
 });

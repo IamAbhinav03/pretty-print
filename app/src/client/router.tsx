@@ -37,7 +37,8 @@ function SignedIn() {
   const where = useLocation();
 
   if (me.error instanceof RequestError && me.error.status === 401) {
-    return <Navigate to={`${SIGN_IN_PATH}?next=${encodeURIComponent(where.pathname + where.search)}`} replace />;
+    const next = where.pathname + where.search;
+    return <Navigate to={`${SIGN_IN_PATH}${next === "/" ? "" : `?next=${encodeURIComponent(next)}`}`} replace />;
   }
   if (me.error) {
     return (
@@ -115,12 +116,12 @@ export const router = createBrowserRouter([
     element: <Root />,
     children: [
       { path: SIGN_IN_PATH, element: <SignIn /> },
-      { path: "/kit", element: <Kit /> },
       {
         element: <SignedIn />,
         children: [
           { path: "/", element: <Print /> },
           { path: "/queue", element: <Queue /> },
+          { path: "/kit", element: <Kit /> },
           {
             element: <AdminOnly />,
             children: [
