@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 
-import { useControlPlate, usePrinters, useRetryPlate, useSlicePlate, useSlicing, useTakeApart } from "@client/lib/api";
+import { useControlPlate, usePrinters, useRetryPlate, useSlicePlate, useSlicing } from "@client/lib/api";
 import { Button, ButtonLink } from "@client/ui/button";
 import { cheerBuddy, sadBuddy } from "@client/ui/creature";
 import { Dialog } from "@client/ui/overlay";
@@ -16,11 +16,10 @@ import { relativeTime } from "@shared/format";
 import { Temperatures } from "../printers/temps";
 import { SlicingCard } from "../sliced/slicing-card";
 import { useOffer } from "./actions";
+import { CAN_TAKE_APART, TakeApartDialog } from "../plates/take-apart-dialog";
 import { Notice, SendDialog, SendOptionsDialog, sendFor, sliceAndSendWords } from "./send";
 import { cannotSend, minutesLeft, objects, plainSliceError, printerProblem } from "./words";
 
-/** Taking apart is for plates that have not reached the printer. */
-const CAN_TAKE_APART = new Set(["draft", "slicing", "ready", "failed"]);
 
 /** Where the plate is up to, and the one thing to do about it. */
 export function NowCard({ plate }: { plate: PlateDetail }) {
@@ -377,11 +376,8 @@ function Failed({ plate }: { plate: PlateDetail }) {
 
 /** Not printing it after all: its copies go back to waiting. Asks first. */
 function TakeApart({ plate }: { plate: PlateDetail }) {
-  const toast = useToast();
   const go = useNavigate();
-  const takeApart = useTakeApart();
   const [asking, setAsking] = useState(false);
-  const copies = plate.objectCount;
   useOffer("takeApart", { label: "Take apart", run: () => setAsking(true) });
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule bg-well px-5 py-3 sm:px-6">
@@ -389,39 +385,7 @@ function TakeApart({ plate }: { plate: PlateDetail }) {
       <Button kind="danger" size="s" icon="trash" onClick={() => setAsking(true)}>
         Take apart
       </Button>
-      <Dialog
-        open={asking}
-        onClose={() => setAsking(false)}
-        title={`Take ${plate.code} apart?`}
-        footer={
-          <>
-            <Button onClick={() => setAsking(false)}>Keep it</Button>
-            <Button
-              kind="danger"
-              icon="trash"
-              busy={takeApart.isPending && "Taking apart"}
-              onClick={() =>
-                // A promise, not mutate's callbacks: we leave this page as soon as it is done.
-                void takeApart.mutateAsync(plate.code).then(
-                  () => {
-                    toast.say(`${plate.code} is taken apart. Its copies are waiting again.`);
-                    setAsking(false);
-                    void go("/plates");
-                  },
-                  (error: unknown) => toast.oops(error),
-                )
-              }
-            >
-              Take apart
-            </Button>
-          </>
-        }
-      >
-        <p className="text-quiet">
-          {copies === 1 ? "Its one copy goes" : `All ${copies} copies on it go`} back to waiting, at their old place in the queue. The plate stays in the list as taken apart, and
-          its sliced file is no longer used.
-        </p>
-      </Dialog>
+      <TakeApartDialog plate={plate} open={asking} onClose={() => setAsking(false)} onDone={() => void go("/plates")} />
     </div>
   );
 }
