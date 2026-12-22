@@ -1,6 +1,7 @@
 /* The buddy's little effects: sleepy z's, a heart when clicked, confetti when cheering. */
 
 .buddy {
+  transition: opacity 160ms ease;
   position: absolute;
   left: 0;
   bottom: 0;
@@ -11,6 +12,10 @@
   cursor: grab;
   will-change: transform;
 }
+.buddy[data-shy="true"] {
+  opacity: 0.45;
+}
+
 .buddy[data-dragging="true"] {
   cursor: grabbing;
 }

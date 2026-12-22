@@ -34,6 +34,10 @@ const SPEED = 40;
 const GRAVITY = 1900;
 const SLEEP_AFTER = 30_000;
 const MOOD_FOR = 2000;
+/** How often it checks whether it is standing on a button. */
+const LOOK_EVERY = 350;
+/** Things it must never stand on: it lets clicks through and walks off. */
+const CONTROLS = "button, a[href], input, select, textarea, label, summary, [role=button], [role=tab], [role=checkbox], [role=switch], [role=combobox], [tabindex]:not([tabindex='-1'])";
 
 type Fx = { id: number; kind: "z" | "heart" | "confetti"; x: number; y: number; style?: CSSProperties };
 
@@ -69,6 +73,8 @@ export function Buddy({ seed, size = 72 }: { seed: string; size?: number }) {
     width: 0,
     press: null as null | { x: number; y: number; moved: boolean },
     placed: false,
+    nextLook: 0,
+    shy: false,
   });
 
   /** Move it on screen. The shadow stays on the floor and shrinks as it rises. */
@@ -167,6 +173,52 @@ export function Buddy({ seed, size = 72 }: { seed: string; size?: number }) {
     };
   }, [reduced, setMode, spawn]);
 
+  /**
+   * Never block the page. If a button, link or field is under it, clicks go
+   * straight through, it fades back, and it wanders off somewhere else.
+   */
+  const lookAround = useCallback(
+    (maxX: number) => {
+      const s = sim.current;
+      const el = box.current;
+      if (!el || s.mode === "drag" || s.mode === "fall" || s.mode === "hop") return;
+      const r = el.getBoundingClientRect();
+      const points: [number, number][] = [
+        [r.left + r.width / 2, r.top + r.height * 0.55],
+        [r.left + r.width * 0.25, r.top + r.height * 0.7],
+        [r.left + r.width * 0.75, r.top + r.height * 0.7],
+      ];
+      let blocking: Element | null = null;
+      for (const [x, y] of points) {
+        const under = document.elementsFromPoint(x, y).find((n) => !el.contains(n));
+        const control = under?.closest(CONTROLS);
+        if (control && !el.contains(control)) {
+          blocking = control;
+          break;
+        }
+      }
+      const shy = Boolean(blocking);
+      if (shy !== s.shy) {
+        s.shy = shy;
+        el.style.pointerEvents = shy ? "none" : "auto";
+        el.dataset.shy = String(shy);
+      }
+      if (!blocking || reduced || s.mode === "cheer" || s.mode === "sad") return;
+      // Walk to whichever side of the control has more room.
+      const c = blocking.getBoundingClientRect();
+      const floor = el.parentElement?.getBoundingClientRect().left ?? 0;
+      const left = c.left - floor - size - 16;
+      const right = c.right - floor + 16;
+      const target = left > maxX - right ? left : right;
+      if (s.mode === "walk" && Math.abs(s.target - target) < 4) return;
+      s.target = Math.max(0, Math.min(maxX, target));
+      s.lastActive = performance.now();
+      setFacing(s.target >= s.x ? 1 : -1);
+      setMode("walk");
+    },
+    [reduced, setMode, size],
+  );
+
   /* ----- the walk: one loop, paused while the page is hidden ----- */
   useEffect(() => {
     if (reduced) {
@@ -245,6 +297,11 @@ export function Buddy({ seed, size = 72 }: { seed: string; size?: number }) {
           break;
       }
 
+      if (now > s.nextLook) {
+        s.nextLook = now + LOOK_EVERY;
+        lookAround(maxX);
+      }
+
       s.x = Math.max(0, Math.min(maxX, s.x));
       place();
       raf = requestAnimationFrame(step);
@@ -262,7 +319,14 @@ export function Buddy({ seed, size = 72 }: { seed: string; size?: number }) {
       cancelAnimationFrame(raf);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [reduced, size, setMode, spawn, place]);
+  }, [reduced, size, setMode, spawn, place, lookAround]);
+
+  /* Sitting still (reduced motion) it still must not block a button. */
+  useEffect(() => {
+    if (!reduced) return;
+    const timer = window.setInterval(() => lookAround(0), LOOK_EVERY * 2);
+    return () => window.clearInterval(timer);
+  }, [reduced, lookAround]);
 
   /* ----- clicking and carrying ----- */
 
