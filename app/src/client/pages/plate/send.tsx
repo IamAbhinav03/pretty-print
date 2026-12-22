@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 
-import { useSendPlate } from "@client/lib/api";
+import { useMe, useSendPlate } from "@client/lib/api";
 import { Button } from "@client/ui/button";
 import { Checkbox } from "@client/ui/checkbox";
 import { cheerBuddy, sadBuddy } from "@client/ui/creature";
@@ -15,6 +15,7 @@ import { family } from "@shared/tray-match";
 
 import { ensurePrinterPicture } from "../plates/printer-picture";
 import { bestRow, rowWarning, rowWords, sendGroups, sendOptionsFor, type SendRow } from "./send-rows";
+import { loadStartChecks, saveStartChecks, type StartChecks } from "./start-checks";
 import { printerProblem } from "./words";
 
 export type SendFor = {
@@ -70,13 +71,25 @@ export function SendOptionsDialog({
 }) {
   // Null until someone picks: the best match stands, even as spools change.
   const [picked, setPicked] = useState<string | null>(null);
-  const [bedLevelling, setBedLevelling] = useState(true);
-  const [flowCali, setFlowCali] = useState(false);
-  const [timelapse, setTimelapse] = useState(false);
+  // The start-up checks come back as the person last left them.
+  const me = useMe().data;
+  const [checks, setChecks] = useState<StartChecks>(() => loadStartChecks(me?.id));
+  const { bedLevelling, flowCali, timelapse } = checks;
+  const check = (patch: Partial<StartChecks>) =>
+    setChecks((now) => {
+      const next = { ...now, ...patch };
+      saveStartChecks(me?.id, next);
+      return next;
+    });
+  const setBedLevelling = (on: boolean) => check({ bedLevelling: on });
+  const setFlowCali = (on: boolean) => check({ flowCali: on });
+  const setTimelapse = (on: boolean) => check({ timelapse: on });
 
   useEffect(() => {
-    if (open) setPicked(null);
-  }, [open]);
+    if (!open) return;
+    setPicked(null);
+    setChecks(loadStartChecks(me?.id));
+  }, [open, me?.id]);
 
   const live = printer?.live?.connection === "online" ? printer.live : null;
   const groups = printer && live ? sendGroups(printer, live, { filament: plate.filament, extruder: plate.extruder }) : [];
