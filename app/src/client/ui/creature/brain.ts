@@ -678,7 +678,22 @@ export function startBrain(view: View, b: Body): Brain {
       s.steps = expand(down);
       return advance(now);
     }
+    // No way down either (a floor covered in link cards): off to the nearest
+    // ledge it can reach that has room to stand without covering anything.
+    let best: { l: Ledge; x: number; d: number } | null = null;
+    for (const t of reach(here, s.ledges, b, g, floor)) {
+      if (!t.first || same(t.ledge, here)) continue;
+      const x = clearSpot(t.ledge, clampX(t.ledge, s.x));
+      if (x == null) continue;
+      const d = Math.abs(x - s.x) + Math.abs(t.ledge.y - s.y) + t.steps * 80;
+      if (!best || d < best.d) best = { l: t.ledge, x, d };
+    }
     s.stuckUntil = now + 4000;
+    if (best) {
+      s.goal = { el: best.l.el, cx: g.left + centre(best.x, b), tries: 0, done: false };
+      s.pace = 1.4;
+      plan(now);
+    }
   };
 
   /* ----- the loop ----- */
