@@ -52,7 +52,7 @@ export function Drawer({
             </Base.Overlay>
             <Base.Content asChild forceMount aria-describedby={undefined} {...focus}>
               <motion.aside
-                className="fixed inset-y-0 right-0 z-50 flex w-full flex-col bg-card shadow-[-4px_0_0_0_var(--color-text)] outline-none"
+                className="fixed inset-y-0 right-0 z-40 flex w-full flex-col bg-card shadow-[-4px_0_0_0_var(--color-text)] outline-none"
                 style={{ maxWidth: width }}
                 initial={{ x: "100%" }}
                 animate={{ x: 0 }}
@@ -81,7 +81,23 @@ export function Drawer({
 }
 
 /** A box in the middle of the page, for a question or a short form. */
-export function Dialog({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+export function Dialog({
+  open,
+  onClose,
+  title,
+  children,
+  footer,
+  wide,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: ReactNode;
+  footer?: ReactNode;
+  wide?: boolean;
+  /** No longer needed: a dialog always opens above a drawer. Kept so older calls still type-check. */
+  over?: boolean;
+}) {
   const focus = useReturnFocus();
   return (
     <Base.Root open={open} onOpenChange={(next) => !next && onClose()}>
@@ -89,7 +105,7 @@ export function Dialog({ open, onClose, title, children, footer, wide }: { open:
         {open && (
           <Base.Portal forceMount>
             <Base.Overlay asChild forceMount>
-              <motion.div className="fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-night/45 p-5" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }}>
+              <motion.div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-night/45 p-5" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }}>
                 <Base.Content asChild forceMount aria-describedby={undefined} {...focus}>
                   <motion.div
                     className={`px px-card w-full ${wide ? "max-w-[52rem]" : "max-w-[28rem]"} outline-none [--px-c:var(--color-text)] [--px-b:2px] [--px-d:5px] [--px-dc:var(--color-text)]`}

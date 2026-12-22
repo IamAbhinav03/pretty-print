@@ -23,7 +23,7 @@ function Menu({ children }: { children: ReactNode }) {
         position="popper"
         sideOffset={6}
         collisionPadding={12}
-        className="px px-card z-50 min-w-[var(--radix-select-trigger-width)] max-w-[min(92vw,24rem)] p-1 [--px-c:var(--color-text)] [--px-d:3px] [--px-dc:var(--color-text)] motion-safe:animate-[px-rise_140ms_ease-out]"
+        className="px px-card z-[55] min-w-[var(--radix-select-trigger-width)] max-w-[min(92vw,24rem)] p-1 [--px-c:var(--color-text)] [--px-d:3px] [--px-dc:var(--color-text)] motion-safe:animate-[px-rise_140ms_ease-out]"
       >
         <Base.Viewport className="max-h-[min(22rem,var(--radix-select-content-available-height))]">{children}</Base.Viewport>
       </Base.Content>
