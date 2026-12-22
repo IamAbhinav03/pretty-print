@@ -23,7 +23,7 @@ function Menu({ children }: { children: ReactNode }) {
         position="popper"
         sideOffset={6}
         collisionPadding={12}
-        className="px px-card z-[55] min-w-[var(--radix-select-trigger-width)] max-w-[min(92vw,24rem)] p-1 [--px-c:var(--color-text)] [--px-d:3px] [--px-dc:var(--color-text)] motion-safe:animate-[px-rise_140ms_ease-out]"
+        className="px px-card z-[55] min-w-[var(--radix-select-trigger-width)] max-w-[min(92vw,24rem)] p-1.5 [--px-c:var(--color-ink)] [--px-d:4px] [--px-dc:var(--color-ink)] motion-safe:animate-[px-rise_140ms_ease-out]"
       >
         <Base.Viewport className="max-h-[min(22rem,var(--radix-select-content-available-height))]">{children}</Base.Viewport>
       </Base.Content>
@@ -37,7 +37,7 @@ function Item({ value, label, hint, lead, disabled }: Option) {
       value={value}
       disabled={disabled}
       textValue={label}
-      className="flex min-h-9 cursor-pointer select-none items-center gap-2.5 px-2.5 py-1.5 text-[0.92rem] outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45 data-[highlighted]:bg-link-wash data-[state=checked]:font-semibold"
+      className="swipe flex min-h-9 cursor-pointer select-none items-center gap-2.5 px-2.5 py-1.5 text-[0.92rem] outline-none [--swipe:rgb(255_210_63/0.6)] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45 data-[state=checked]:font-semibold"
     >
       {lead}
       <span className="min-w-0 flex-1">
@@ -89,7 +89,7 @@ export function Select<T extends string>({
         <Base.Trigger
           id={id}
           aria-invalid={Boolean(error) || undefined}
-          className={`${boxClass(Boolean(error), off)} flex ${size === "s" ? "h-9" : "h-10"} items-center gap-2 px-3 text-left ${off ? "" : "cursor-pointer"} data-[state=open]:[--px-b:2px] data-[state=open]:[--px-c:var(--color-link)]`}
+          className={`${boxClass(Boolean(error), off)} flex ${size === "s" ? "h-9" : "h-10"} items-center gap-2 px-3 text-left ${off ? "" : "cursor-pointer"} data-[state=open]:[--px-d:4px] data-[state=open]:[--px-dc:var(--color-link)]`}
         >
           {locked ? (
             <span className="flex min-w-0 flex-1 items-center gap-2 text-faint">
@@ -114,13 +114,13 @@ export function Select<T extends string>({
   );
 }
 
-/** A colour dot. White and pale colours get an edge so they show on white. */
+/** A colour blob, inked round the edge so white and pale colours show on white. Hatched when there is none. */
 export function Swatch({ hex, size = 14, className = "" }: { hex: string | null | undefined; size?: number; className?: string }) {
   return (
     <span
       aria-hidden
-      className={`px inline-block flex-none [--px-c:rgb(23_23_43/0.35)] ${className}`}
-      style={{ width: size, height: size, background: hex ?? "repeating-linear-gradient(45deg,#dcd9e8 0 2px,#fff 2px 4px)" }}
+      className={`inline-block flex-none rounded-[52%_46%_50%_48%/48%_52%_46%_52%] shadow-[0_0_0_1.5px_var(--color-ink)] ${className}`}
+      style={{ width: size, height: size, background: hex ?? "repeating-linear-gradient(45deg,#cfc9e6 0 2px,#fff 2px 4px)" }}
     />
   );
 }

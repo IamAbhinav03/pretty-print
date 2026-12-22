@@ -10,7 +10,7 @@ import { DataTable, Pager, SelectionBar, type Column, type Sort } from "@client/
 import { NumberField, SearchField, TextArea, TextField } from "@client/ui/fields";
 import { Dialog, Drawer } from "@client/ui/overlay";
 import { FilamentChip, PartThumb, ThumbStack } from "@client/ui/part-thumb";
-import { ICON_NAMES, PixelIcon } from "@client/ui/pixel/icons";
+import { ICON_NAMES, Icon, PixelIcon } from "@client/ui/pixel/icons";
 import { Logo } from "@client/ui/pixel/logo";
 import { BlocksKey, CopyBlocks, PercentBar, PrintProgress, type Counts } from "@client/ui/progress";
 import { Backdrop } from "@client/ui/scene/backdrop";
@@ -18,13 +18,15 @@ import { EmptyState } from "@client/ui/scene/empty-state";
 import { ColourSelect, Select, Swatch } from "@client/ui/select";
 import { AppShell, Page, type Scene, type ShellUser } from "@client/ui/shell";
 import { JOB_LABEL, PLATE_LABEL, type JobStatus, type PlateStatus } from "@client/ui/status";
-import { Card, Fact, Section, Skeleton, StatTile, Stats } from "@client/ui/surface";
+import { burst } from "@client/ui/sparks";
+import { Card, Fact, PageHeader, Section, Skeleton, StatTile, Stats } from "@client/ui/surface";
 import { Tabs, Tip } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
+import { WOBBLE_URL } from "@client/ui/wobble";
 
 /*
- * Every part of the v2 design on one page, to review side by side before
- * the screens are built from them. Nothing here talks to the server.
+ * Every part of the v2.1 design, "marker world, pixel critters", on one
+ * page, to review side by side. Nothing here talks to the server.
  */
 
 const ME: ShellUser = { id: "0193f2a1-7c3e-7b10-9d2a-3f6c1e8b4a21", code: "U-7K3Q", name: "Aarav Mehta", role: "admin", buddyOn: true };
@@ -90,6 +92,10 @@ export default function Kit() {
   const [dialog, setDialog] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pose, setPose] = useState<(typeof POSES)[number]>("idle");
+  const [statusAt, setStatusAt] = useState(0);
+  const [titleRun, setTitleRun] = useState(0);
+  const [tickDemo, setTickDemo] = useState(true);
+  const STATUS_RUN: JobStatus[] = ["queued", "planned", "printing", "partly_printed", "done", "sent_back"];
 
   // Table state: picked parts by id, open rows, sort.
   const [picked, setPicked] = useState<Set<string>>(new Set(["p1", "p2"]));
@@ -162,7 +168,7 @@ export default function Kit() {
 
   return (
     <AppShell me={me} counts={{ queue: 23, review: 11 }} onBuddy={(b) => setMe((m) => ({ ...m, buddyOn: b }))} onLogout={() => toast.note("Logging out goes to the sign-in screen.")}>
-      <Page title="Design kit" kicker="Pretty Print v2" lead="Every part of the pixel workshop look on one page. Nothing here talks to the server." scene="print" wide actions={<Button kind="main" icon="upload" onClick={() => cheerBuddy()}>Main action</Button>}>
+      <Page title="Design kit" kicker="Pretty Print v2.1" lead="Marker world, pixel critters: every part of the look on one page. Nothing here talks to the server." scene="print" wide actions={<Button kind="main" icon="upload" onClick={() => cheerBuddy()}>Main action</Button>}>
         <Block title="Logo">
           <div className="flex flex-wrap items-center gap-6">
             <Card className="p-5">
@@ -177,51 +183,93 @@ export default function Kit() {
           </div>
         </Block>
 
-        <Block title="Type and colour">
-          <Card className="grid gap-6 p-6 lg:grid-cols-2">
+        <Block title="Type and colour" note="Shantell Sans for titles and big numbers, Figtree to read, mono for codes">
+          <Card className="grid gap-8 p-6 lg:grid-cols-[1fr_1.2fr]">
             <div className="flex flex-col gap-3">
-              <h1 className="font-pixel text-[2.4rem] leading-none">Page titles in Pixelify</h1>
+              <h1 className="font-hand text-[2.5rem] leading-none">Page titles, hand-lettered</h1>
+              <p className="font-hand text-[2rem] leading-none tnum">23 · 64 · 41%</p>
               <p className="text-[1.05rem]">Everything you read is Figtree: forms, tables, notes. It stays calm and legible at every size.</p>
               <p className="text-quiet">Quiet text for hints and secondary facts.</p>
               <p>
-                IDs and measurements are mono: <span className="font-mono">J-7K3QX</span> · <span className="font-mono">84 g</span> · <span className="font-mono">P-3H7KD-07</span>
+                IDs and measurements are mono, never hand-lettered: <span className="font-mono">J-7K3QX</span> · <span className="font-mono">84 g</span> · <span className="font-mono">P-3H7KD-07</span>
+              </p>
+              <p className="text-quiet">
+                Pixels are only for the critters: <span className="font-critter text-text">Wozak</span>
               </p>
             </div>
-            <div className="grid grid-cols-4 gap-2 text-[0.75rem] font-semibold">
-              {[
-                ["Ink", "bg-text text-white"],
-                ["Night", "bg-night text-white"],
-                ["Flame", "bg-flame"],
-                ["Link", "bg-link text-white"],
-                ["Waiting", "bg-wait text-white"],
-                ["Plate", "bg-plan text-white"],
-                ["Printing", "bg-run"],
-                ["Done", "bg-done text-white"],
-                ["Sent back", "bg-back text-white"],
-                ["Ground", "bg-ground"],
-                ["Rule", "bg-rule"],
-                ["Card", "bg-card"],
-              ].map(([n, c]) => (
-                <div key={n} className={`px flex h-14 items-end p-2 ${c}`}>
-                  {n}
+            <div className="flex flex-col gap-4">
+              <div>
+                <div className="mb-2 text-[0.8rem] font-semibold uppercase tracking-[0.06em] text-faint">Paper and ink</div>
+                <div className="grid grid-cols-5 gap-2.5 text-[0.75rem] font-semibold">
+                  {[
+                    ["Ink", "bg-ink text-white"],
+                    ["Pencil", "bg-pencil text-white"],
+                    ["Night", "bg-night text-white"],
+                    ["Paper", "bg-paper ground"],
+                    ["Drop", "bg-drop"],
+                  ].map(([n, c]) => (
+                    <div key={n} className={`px flex h-14 items-end p-2 [--px-c:var(--color-ink)] ${c}`}>
+                      {n}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              </div>
+              <div>
+                <div className="mb-2 text-[0.8rem] font-semibold uppercase tracking-[0.06em] text-faint">Markers</div>
+                <div className="grid grid-cols-4 gap-2.5 text-[0.75rem] font-semibold sm:grid-cols-8">
+                  {[
+                    ["Blue", "bg-marker-blue text-white"],
+                    ["Sky", "bg-marker-sky"],
+                    ["Yellow", "bg-marker-yellow"],
+                    ["Pink", "bg-marker-pink"],
+                    ["Mint", "bg-marker-mint"],
+                    ["Orange", "bg-marker-orange"],
+                    ["Violet", "bg-marker-violet"],
+                    ["Oops", "bg-oops text-white"],
+                  ].map(([n, c], i) => (
+                    <div key={n} className={`px sticker flex h-14 items-end p-2 [--px-b:2px] [--px-d:2px] ${c}`} style={{ ["--tilt" as string]: `${(i % 3) - 1}deg` }}>
+                      {n}
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="mb-2 text-[0.8rem] font-semibold uppercase tracking-[0.06em] text-faint">Statuses: always a word and a doodle</div>
+                <div className="flex flex-wrap gap-2">
+                  {(["queued", "planned", "printing", "partly_printed", "done", "sent_back"] as JobStatus[]).map((s) => (
+                    <JobBadge key={s} status={s} />
+                  ))}
+                  <PlateBadge status="failed" />
+                </div>
+              </div>
             </div>
           </Card>
         </Block>
 
-        <Block title="Icons" note="12 × 12 pixels, shown at 24 px">
+        <Block title="Icons" note="Marker doodles on a 24 px square, in the text colour">
           <Card className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-1 p-4">
             {ICON_NAMES.map((n) => (
-              <div key={n} className="flex flex-col items-center gap-1.5 py-2 text-[0.74rem] text-quiet hover:bg-well hover:text-text">
-                <PixelIcon name={n} size={24} className="text-text" />
+              <div key={n} className="wiggle-on-hover flex flex-col items-center gap-1.5 rounded-[10px_5px_9px_4px/4px_9px_5px_10px] py-2 text-[0.74rem] text-quiet hover:bg-flame-wash hover:text-text">
+                <Icon name={n} size={24} className="wiggle text-text" />
                 {n}
               </div>
             ))}
           </Card>
+          <div className="mt-3 flex flex-wrap items-end gap-5 text-[0.78rem] text-quiet">
+            {[12, 18, 24, 36, 48].map((size) => (
+              <span key={size} className="flex flex-col items-center gap-1">
+                <span className="flex gap-1.5 text-text">
+                  <Icon name="nozzle" size={size} />
+                  <Icon name="spool" size={size} />
+                  <Icon name="check" size={size} />
+                </span>
+                {size}px
+              </span>
+            ))}
+          </div>
         </Block>
 
-        <Block title="Buttons" note="Main buttons spark when pressed">
+        <Block title="Buttons" note="Main buttons squash when pressed and throw a burst of scribbles">
           <Card className="flex flex-col gap-5 p-6">
             <div className="flex flex-wrap items-center gap-3">
               <Button kind="main" icon="send" size="l">
@@ -352,11 +400,11 @@ export default function Kit() {
           </Card>
         </Block>
 
-        <Block title="Progress" note="One block per copy, up to 24">
+        <Block title="Progress" note="One marker square per copy, up to 24; printing hatches crawl">
           <Card className="grid gap-5 p-6 md:grid-cols-2">
             <div className="flex flex-col gap-4">
               {COUNT_EXAMPLES.map(([label, c]) => (
-                <div key={label} className="grid grid-cols-[9rem_1fr] items-center gap-3">
+                <div key={label} className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
                   <span className="text-[0.86rem] text-quiet">{label}</span>
                   <CopyBlocks counts={c} />
                 </div>
@@ -397,7 +445,7 @@ export default function Kit() {
               [3, "J-4RT2M", "Desk cable clips", false],
             ].map(([place, code, title, mine]) => (
               <div key={code as string} className={`flex items-center gap-4 px-4 py-3 ${mine ? "bg-flame-wash/50" : ""}`}>
-                <span className="w-10 font-pixel text-[1.4rem] text-quiet tnum">{String(place).padStart(2, "0")}</span>
+                <span className="w-10 font-hand text-[1.4rem] text-quiet tnum">{String(place).padStart(2, "0")}</span>
                 <IdChip code={code as string} />
                 <span className="flex-1 font-semibold">{title as string}</span>
                 {mine && (
@@ -480,6 +528,78 @@ export default function Kit() {
               Add to plate
             </Button>
           </SelectionBar>
+        </Block>
+
+        <Block title="Motion" note="Everything here stops under reduced motion">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <Card className="flex flex-col gap-3 p-5">
+              <h3 className="text-[0.95rem] font-bold">Boiling lines</h3>
+              <p className="text-[0.86rem] text-quiet">
+                Drawings jitter like an animated sketch: <span className="font-mono text-[0.8rem]">filter: WOBBLE_URL</span>. Never on text or controls.
+              </p>
+              <div className="squared px flex items-center justify-around gap-4 bg-well py-4 [--px-c:var(--color-rule)]">
+                {[false, true].map((boil) => (
+                  <figure key={String(boil)} className="m-0 flex flex-col items-center gap-1.5 text-[0.76rem] text-quiet">
+                    <svg viewBox="0 0 64 64" width={84} height={84} fill="none" stroke="var(--color-ink)" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" style={boil ? { filter: WOBBLE_URL } : undefined}>
+                      <path d="M32 6Q55 6.5 56 30Q55.5 55 32 56Q8.5 55.5 8 31Q8.5 6.5 32 6Z" fill="var(--color-marker-yellow)" />
+                      <path d="M32 22Q40.5 22.2 40.6 31Q40.4 39.6 32 39.8Q23.6 39.6 23.4 31Q23.6 22.2 32 22Z" fill="#fff" />
+                      <path d="M32 13Q47 13.5 48.5 29M15.5 33Q17 48.5 32 49" />
+                    </svg>
+                    {boil ? "Boiling" : "Still"}
+                  </figure>
+                ))}
+              </div>
+            </Card>
+            <Card className="flex flex-col gap-3 p-5">
+              <h3 className="text-[0.95rem] font-bold">Scribble burst</h3>
+              <p className="text-[0.86rem] text-quiet">Main buttons and sent prints throw stars, squiggles and dots in the marker colours.</p>
+              <div className="flex flex-1 items-center justify-center gap-3 py-2">
+                <Button kind="main" icon="sparkle" size="l">
+                  Press me
+                </Button>
+                <Button
+                  icon="star"
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    burst(r.left + r.width / 2, r.top + r.height / 2, { count: 16, spread: 80 });
+                  }}
+                >
+                  Big burst
+                </Button>
+              </div>
+            </Card>
+            <Card className="flex flex-col gap-3 p-5">
+              <h3 className="text-[0.95rem] font-bold">Stickers slap on</h3>
+              <p className="text-[0.86rem] text-quiet">When a status changes, its sticker is slapped onto the page again.</p>
+              <div className="flex flex-1 items-center justify-center gap-4 py-2">
+                <span className="grid min-w-[9rem] place-items-center">
+                  <JobBadge status={STATUS_RUN[statusAt % STATUS_RUN.length]!} />
+                </span>
+                <Button size="s" icon="refresh" onClick={() => setStatusAt((n) => n + 1)}>
+                  Next status
+                </Button>
+              </div>
+            </Card>
+            <Card className="flex flex-col gap-3 p-5 xl:col-span-2">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-[0.95rem] font-bold">Page titles get a marker line</h3>
+                <Button size="s" icon="refresh" onClick={() => setTitleRun((n) => n + 1)}>
+                  Draw it again
+                </Button>
+              </div>
+              <div key={titleRun} className="ground px -mb-2 px-5 pt-5 [--px-c:var(--color-rule)]">
+                <PageHeader title="Plates" lead="The marker line draws itself in under the title when the page opens." />
+              </div>
+            </Card>
+            <Card className="flex flex-col gap-3 p-5">
+              <h3 className="text-[0.95rem] font-bold">Ticks are drawn on</h3>
+              <p className="text-[0.86rem] text-quiet">The pen stroke draws the tick in, a little too big for its box. The nav draws a line under the page you are on.</p>
+              <div className="flex flex-1 items-center gap-5 py-2">
+                <Checkbox checked={tickDemo} onChange={setTickDemo} label="Tick me" showLabel />
+                <PercentBar percent={tickDemo ? 72 : 28} className="flex-1" />
+              </div>
+            </Card>
+          </div>
         </Block>
 
         <Block title="Drawer, dialog and toasts">

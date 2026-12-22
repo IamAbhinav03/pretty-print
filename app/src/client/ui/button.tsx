@@ -9,7 +9,7 @@ type Size = "s" | "m" | "l";
 
 type Look = {
   /**
-   * main: the one thing to do here (orange, sparks).
+   * main: the one thing to do here (yellow marker, a burst of scribbles).
    * plain: anything else. ghost: quiet, text only.
    * danger: removes something. dark: on the sidebar.
    */
@@ -32,36 +32,36 @@ const SIZE: Record<Size, string> = {
 };
 
 const KIND: Record<ButtonKind, string> = {
-  main: "px px-ink px-press bg-flame text-text hover:bg-flame-2",
-  plain: "px px-ink px-press bg-card text-text hover:bg-well [--px-d:2px] hover:[--px-d:3px]",
-  ghost: "text-text hover:bg-text/[0.06] active:bg-text/[0.1]",
-  danger: "px px-press bg-card text-back-deep [--px-b:2px] [--px-c:var(--color-back)] [--px-dc:var(--color-back)] [--px-d:2px] hover:bg-back-wash",
-  dark: "text-white/85 hover:bg-white/[0.08] hover:text-white active:bg-white/[0.12]",
+  main: "px px-ink px-press marker-fill bg-flame text-ink hover:bg-flame-2",
+  plain: "px px-ink px-press bg-card text-text hover:bg-well [--px-d:3px] hover:[--px-d:4px] active:[--px-d:0px]",
+  ghost: "rounded-[9px_4px_8px_5px/5px_8px_4px_9px] transition-colors text-text hover:bg-text/[0.06] active:bg-text/[0.1]",
+  danger: "px px-press bg-card text-back-deep [--px-b:2px] [--px-c:var(--color-back)] [--px-dc:var(--color-back)] [--px-d:3px] hover:bg-back-wash hover:[--px-d:4px] active:[--px-d:0px]",
+  dark: "rounded-[9px_4px_8px_5px/5px_8px_4px_9px] transition-colors text-white/85 hover:bg-white/[0.08] hover:text-white active:bg-white/[0.12]",
 };
 
-const OFF = "px [--px-b:2px] [--px-c:#c9c7d6] bg-[#efeef4] text-faint cursor-not-allowed";
+const OFF = "px [--px-b:2px] [--px-c:#c3bedb] [--px-r:8px] bg-[#f1eff8] text-faint cursor-not-allowed";
 
 export function buttonClass({ kind = "plain", size = "m", wide }: Look, off = false) {
-  return `relative inline-flex select-none items-center justify-center whitespace-nowrap font-semibold leading-none no-underline transition-colors ${SIZE[size]} ${off ? OFF : KIND[kind]} ${wide ? "w-full" : ""}`;
+  return `wiggle-on-hover relative inline-flex select-none items-center justify-center whitespace-nowrap font-semibold leading-none no-underline ${SIZE[size]} ${off ? OFF : KIND[kind]} ${wide ? "w-full" : ""}`;
 }
 
 function Inside({ icon, trail, busy, children, size = "m" }: Look) {
   const px = size === "l" ? 24 : 18;
   return (
     <>
-      {busy ? <Dots /> : icon && <PixelIcon name={icon} size={px} />}
+      {busy ? <Dots /> : icon && <PixelIcon name={icon} size={px} className="wiggle" />}
       {(busy || children) && <span className="truncate">{busy || children}</span>}
       {trail && !busy && <PixelIcon name={trail} size={px} />}
     </>
   );
 }
 
-/** Three pixel dots taking turns: something is under way. */
+/** Three marker dots hopping in turn: something is under way. */
 function Dots() {
   return (
     <span aria-hidden className="inline-flex gap-[3px]">
       {[0, 1, 2].map((i) => (
-        <span key={i} className="size-[4px] bg-current motion-safe:animate-[px-blink_900ms_steps(2,end)_infinite]" style={{ animationDelay: `${i * 150}ms` }} />
+        <span key={i} className="size-[5px] rounded-full bg-current motion-safe:animate-[pp-hop_900ms_ease-in-out_infinite]" style={{ animationDelay: `${i * 130}ms` }} />
       ))}
     </span>
   );
@@ -137,10 +137,10 @@ export function IconButton({
       aria-label={label}
       title={label}
       aria-pressed={on}
-      className={`${buttonClass({ kind, size }, Boolean(rest.disabled))} ${box} !px-0 ${on ? "bg-text/[0.08]" : ""} ${className}`}
+      className={`${buttonClass({ kind, size }, Boolean(rest.disabled))} ${box} !px-0 ${on ? "bg-flame-wash" : ""} ${className}`}
       {...rest}
     >
-      <PixelIcon name={icon} size={size === "l" ? 24 : 18} />
+      <PixelIcon name={icon} size={size === "l" ? 24 : 18} className="wiggle" />
     </button>
   );
 }

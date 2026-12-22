@@ -51,10 +51,13 @@ export function Toaster({ children }: { children: ReactNode }) {
               animate={{ y: 0, opacity: 1, scale: 1 }}
               exit={{ y: -16, opacity: 0, transition: { duration: 0.15 } }}
               transition={{ type: "spring", stiffness: 480, damping: 30 }}
-              className="px pointer-events-auto flex w-full items-start gap-3 bg-night px-4 py-3 text-left text-[0.92rem] font-medium leading-snug text-white [--px-b:2px] [--px-c:var(--color-night)] [--px-d:3px] [--px-dc:rgb(23_23_43/0.25)]"
+              className="px pointer-events-auto flex w-full items-start gap-3 bg-card px-4 py-3 text-left text-[0.92rem] font-medium leading-snug text-text [--px-b:2px] [--px-c:var(--color-ink)] [--px-d:4px] [--px-dc:var(--color-ink)] [--px-r:12px]"
+              style={{ rotate: `${t.id % 2 ? -0.8 : 0.6}deg` }}
             >
-              <span className={`mt-[1px] grid size-5 flex-none place-items-center ${t.kind === "bad" ? "bg-back" : t.kind === "good" ? "bg-done" : "bg-link"}`}>
-                <PixelIcon name={t.kind === "bad" ? "x" : t.kind === "good" ? "check" : "info"} size={12} />
+              <span
+                className={`px mt-[-1px] grid size-6 flex-none place-items-center text-ink [--px-b:1.5px] [--px-c:var(--color-ink)] [--px-r:10px] ${t.kind === "bad" ? "bg-back" : t.kind === "good" ? "bg-done" : "bg-wait"}`}
+              >
+                <PixelIcon name={t.kind === "bad" ? "x" : t.kind === "good" ? "check" : "info"} size={14} weight={3} />
               </span>
               <span className="min-w-0 flex-1">{t.text}</span>
             </motion.button>

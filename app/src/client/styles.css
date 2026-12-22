@@ -1,60 +1,104 @@
 @import "tailwindcss";
+@import "@fontsource-variable/shantell-sans/wght.css";
 @import "@fontsource-variable/figtree/wght.css";
 @import "@fontsource-variable/pixelify-sans/wght.css";
 @import "@fontsource-variable/jetbrains-mono/wght.css";
 @import "./ui/ui.css";
 
 /*
- * Pretty Print v2, "pixel workshop": a calm, professional tool for the
- * makerspace. Figtree for everything you read, Pixelify for page titles and
- * big numbers, JetBrains Mono for codes and measurements. The pixel charm
- * lives in the drawings, the creatures and the icons. See ui/ui.css.
+ * Pretty Print v2.1, "marker sketchbook, pixel critters": dotted paper, ink
+ * outlines, vivid marker colours, hand-lettered titles. Figtree for
+ * everything you read, Shantell Sans for page titles, big numbers and the
+ * logo, JetBrains Mono for codes. Pixels are only for the creatures.
+ * See ui/ui.css for the sheets, stickers and motion.
  */
 @theme {
   /* Everything you read and press. */
   --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
+  /* Page titles, big numbers, the logo. */
+  --font-hand: "Shantell Sans Variable", "Figtree Variable", ui-sans-serif, sans-serif;
+  /* Old name for the title face, kept so pages that still say font-pixel get the hand lettering. */
+  --font-pixel: "Shantell Sans Variable", "Figtree Variable", ui-sans-serif, sans-serif;
+  /* Only the creatures' own bits (the buddy's name tag). */
+  --font-critter: "Pixelify Sans Variable", "Figtree Variable", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
 
   /* The sidebar opens out to full width from here. */
   --breakpoint-nav: 68.75rem;
 
-  --font-pixel: "Pixelify Sans Variable", "Figtree Variable", sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
+  /* ----- the marker sketchbook (plan §1) ----- */
+  --color-ink: #17142e;
+  /* Quiet text: over 8:1 on paper. */
+  --color-pencil: #4a4566;
+  /* The dotted page. */
+  --color-paper: #fbfaff;
+  /* A sheet on it. */
+  --color-sheet: #ffffff;
+  /* The soft shadow under a sheet. */
+  --color-drop: #d9d4ee;
+  /* Markers. Ink text reads on every one of them; white text only on oops. */
+  --color-marker-blue: #2f4bff;
+  --color-marker-sky: #8fa0ff;
+  --color-marker-yellow: #ffd23f;
+  --color-marker-pink: #ff3d7f;
+  --color-marker-mint: #00c2a0;
+  --color-marker-orange: #ff7a1a;
+  --color-marker-violet: #a88bff;
+  /* Red text and the failed status. */
+  --color-oops: #c4122f;
 
+  /* ----- the v2 names the pages use, pointed at the markers ----- */
   /* Surfaces */
-  --color-ground: #f5f4fa;
+  --color-ground: #fbfaff;
   --color-card: #ffffff;
-  --color-well: #faf9fd;
-  --color-night: #1b1a2e;
-  --color-night-2: #26253d;
-  --color-night-3: #36354f;
-  --color-rule: #dcd9e8;
-  --color-rule-2: #e2dfee;
-  /* Text */
-  --color-text: #17172b;
-  --color-quiet: #55546e;
-  --color-faint: #8a89a3;
-  /* Actions */
-  --color-flame: #f2552c;
-  --color-flame-2: #ff7a52;
-  --color-flame-wash: #ffe9e1;
-  --color-link: #3b5bdb;
-  --color-link-wash: #e7ecff;
-  /* Status: base, wash (background), deep (text on wash) */
-  --color-wait: #6e6d8a;
-  --color-wait-wash: #ecebf3;
-  --color-wait-deep: #45445e;
-  --color-plan: #7c5cff;
-  --color-plan-wash: #efeaff;
-  --color-plan-deep: #5232d6;
-  --color-run: #f2a516;
-  --color-run-wash: #fff3d6;
-  --color-run-deep: #855600;
-  --color-done: #23a26d;
-  --color-done-wash: #ddf5ea;
-  --color-done-deep: #12663f;
-  --color-back: #d64545;
-  --color-back-wash: #fde4e4;
-  --color-back-deep: #a12424;
+  --color-well: #f6f4ff;
+  /* Deep ink navy: the sidebar, tooltips, the picking bar. */
+  --color-night: #1a1744;
+  --color-night-2: #282359;
+  --color-night-3: #3a3474;
+  --color-rule: #d9d4ee;
+  --color-rule-2: #e8e4f6;
+  /* Text (4.5:1 or better on white and on well) */
+  --color-text: #17142e;
+  --color-quiet: #4a4566;
+  --color-faint: #686385;
+  /* The main action: yellow marker with ink text. Never yellow text. */
+  --color-flame: #ffd23f;
+  --color-flame-2: #ffdc5c;
+  --color-flame-wash: #fff5cc;
+  --color-flame-deep: #6b5000;
+  /* Links and "this one": marker blue. */
+  --color-link: #2f4bff;
+  --color-link-wash: #e7eaff;
+  /* Status: base (marker), wash (background), deep (text on wash). */
+  /* Waiting: sky. */
+  --color-wait: #8fa0ff;
+  --color-wait-wash: #e9ecff;
+  --color-wait-deep: #2b3cc4;
+  /* On a plate: violet. */
+  --color-plan: #a88bff;
+  --color-plan-wash: #f1ebff;
+  --color-plan-deep: #5a2fd0;
+  /* Printing: orange. */
+  --color-run: #ff7a1a;
+  --color-run-wash: #ffeddd;
+  --color-run-deep: #a03c00;
+  /* Partly printed: yellow. */
+  --color-part: #ffd23f;
+  --color-part-wash: #fff5cc;
+  --color-part-deep: #6b5000;
+  /* Done: mint. */
+  --color-done: #00c2a0;
+  --color-done-wash: #d5f6ee;
+  --color-done-deep: #006b58;
+  /* Sent back (and things to fix): pink. */
+  --color-back: #ff3d7f;
+  --color-back-wash: #ffe5ef;
+  --color-back-deep: #b3134f;
+  /* Failed: oops red. */
+  --color-fail: #c4122f;
+  --color-fail-wash: #fde3e7;
+  --color-fail-deep: #a10f27;
 }
 
 @layer base {
@@ -65,7 +109,8 @@
   body {
     margin: 0;
     min-height: 100dvh;
-    background: var(--color-ground);
+    /* Dotted paper. */
+    background: radial-gradient(rgb(23 20 46 / 0.11) 1px, transparent 1.2px) 0 0 / 22px 22px var(--color-ground);
     color: var(--color-text);
     font-family: var(--font-sans);
     font-weight: 450;
@@ -102,16 +147,17 @@
     outline: 3px solid var(--color-link);
     outline-offset: 3px;
   }
+  /* A highlighter, of course. */
   ::selection {
-    background: var(--color-flame-wash);
-    color: var(--color-text);
+    background: var(--color-flame);
+    color: var(--color-ink);
   }
 }
 
 @layer components {
   /* Squared paper behind a picture of a part or a model. */
   .squared {
-    background-image: linear-gradient(rgb(23 23 43 / 0.05) 1px, transparent 1px), linear-gradient(90deg, rgb(23 23 43 / 0.05) 1px, transparent 1px);
+    background-image: linear-gradient(rgb(23 20 46 / 0.06) 1px, transparent 1px), linear-gradient(90deg, rgb(23 20 46 / 0.06) 1px, transparent 1px);
     background-position:
       0 -1px,
       -1px 0;

@@ -3,13 +3,18 @@ import { useId, type ComponentProps, type ReactNode } from "react";
 import { PixelIcon } from "./pixel/icons";
 
 /*
- * Boxes you type in. Each sits in a Field: label on top, the box, then a
- * hint or, when something is wrong, the reason in red.
+ * Boxes you type in: inked sheets on a soft shadow that turns marker blue
+ * while you type. Each sits in a Field: label on top, the box, then a hint
+ * or, when something is wrong, the reason in red.
  */
 
 export const boxClass = (error?: boolean, off?: boolean) =>
-  `px w-full bg-card text-[0.95rem] text-text outline-none transition-colors placeholder:text-faint ${
-    off ? "bg-[#f1f0f5] text-faint cursor-not-allowed [--px-c:#d3d1df]" : error ? "[--px-c:var(--color-back)] [--px-b:2px]" : "[--px-c:#c9c6da] hover:[--px-c:#a9a6bf] focus:[--px-b:2px] focus:[--px-c:var(--color-link)] focus-within:[--px-b:2px] focus-within:[--px-c:var(--color-link)]"
+  `px w-full bg-card text-[0.95rem] text-text outline-none [--px-r:7px] placeholder:text-faint ${
+    off
+      ? "bg-[#f3f1fa] text-faint cursor-not-allowed [--px-c:#c9c4e0]"
+      : error
+        ? "[--px-c:var(--color-back-deep)] [--px-d:3px] [--px-dc:var(--color-back)]"
+        : "[--px-c:var(--color-ink)] [--px-d:3px] [--px-dc:var(--color-drop)] hover:[--px-dc:#c4bde6] focus:[--px-dc:var(--color-link)] focus:[--px-d:4px] focus-within:[--px-dc:var(--color-link)] focus-within:[--px-d:4px]"
   }`;
 
 export function Field({
@@ -85,7 +90,7 @@ export function NumberField({
 }: Common & { value: number; onChange: (n: number) => void; min?: number; max?: number; compact?: boolean }) {
   const id = useId();
   const set = (n: number) => onChange(Math.max(min, Math.min(max, Math.round(n) || min)));
-  const step = "grid h-full w-8 place-items-center text-quiet hover:bg-text/[0.06] hover:text-text disabled:opacity-30";
+  const step = "grid h-full w-8 place-items-center rounded-[7px_3px_6px_4px/4px_6px_3px_7px] text-quiet hover:bg-flame-wash hover:text-text disabled:opacity-30";
   return (
     <Field label={label} hideLabel={hideLabel} hint={hint} error={error} htmlFor={id} className={className}>
       <div className={`${boxClass(Boolean(error))} flex ${compact ? "h-9 w-[7.5rem]" : "h-10 w-[8.5rem]"} items-stretch`}>

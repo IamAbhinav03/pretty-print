@@ -1,8 +1,8 @@
 /*
- * Progress as pixel blocks. Each block is one copy when there are few;
- * past `max` blocks they stand for a share of the whole. Blocks fill left
- * to right: printed (green), printing (amber, marching), on a plate
- * (violet), waiting (empty).
+ * Progress drawn in marker. Each copy is a little outlined square when
+ * there are few; past `max` squares they stand for a share of the whole.
+ * Squares fill left to right: printed (mint), printing (orange, with
+ * hatching that crawls), on a plate (violet), waiting (empty).
  */
 
 export type Counts = { printed: number; printing: number; planned: number; waiting: number };
@@ -11,10 +11,15 @@ const total = (c: Counts) => c.printed + c.printing + c.planned + c.waiting;
 
 const KIND = {
   printed: "bg-done",
-  printing: "bg-run bg-[repeating-linear-gradient(90deg,transparent_0_2px,rgb(255_255_255/0.35)_2px_4px)] bg-[length:8px_100%] motion-safe:animate-[px-march_600ms_steps(4,end)_infinite]",
-  planned: "bg-plan/70",
-  waiting: "bg-[#e3e1ec]",
+  printing: "bg-run hatch crawl",
+  planned: "bg-plan",
+  waiting: "bg-card",
 } as const;
+
+/** One marker square's edge: thin ink, uneven corners. */
+const SQUARE = "px [--px-c:var(--color-ink)]";
+const EDGE = "[--px-b:1.5px] [--px-r:2.5px]";
+const THIN_EDGE = "[--px-b:1px] [--px-r:1.5px]";
 
 export function CopyBlocks({ counts, max = 24, size = "m", className = "" }: { counts: Counts; max?: number; size?: "s" | "m"; className?: string }) {
   const n = total(counts);
@@ -28,11 +33,13 @@ export function CopyBlocks({ counts, max = 24, size = "m", className = "" }: { c
     const at = (i + 0.5) * per;
     kinds.push(at < edges[0]! ? "printed" : at < edges[1]! ? "printing" : at < edges[2]! ? "planned" : "waiting");
   }
-  const h = size === "s" ? "h-[6px]" : "h-[8px]";
+  const h = size === "s" ? "h-[8px]" : "h-[11px]";
+  // Many squares sit closer, so a long run still fits a narrow cell.
+  const dense = blocks > 12;
   return (
-    <span className={`flex items-stretch gap-[2px] ${className}`} role="img" aria-label={describe(counts)}>
+    <span className={`flex min-w-0 items-center px-[2px] py-[2px] ${dense ? "gap-[2.5px]" : "gap-[4px]"} ${className}`} role="img" aria-label={describe(counts)}>
       {kinds.map((k, i) => (
-        <span key={i} className={`${h} min-w-[3px] flex-1 ${KIND[k]}`} style={{ maxWidth: n <= 12 ? 18 : undefined }} />
+        <span key={i} className={`${SQUARE} ${h} flex-1 ${dense ? `min-w-[3px] ${THIN_EDGE}` : `min-w-[4px] ${EDGE}`} ${KIND[k]}`} style={{ maxWidth: n <= 12 ? 18 : undefined }} />
       ))}
     </span>
   );
@@ -48,7 +55,7 @@ export function describe(c: Counts) {
   return `${parts.join(", ")} of ${total(c)}`;
 }
 
-/** "3 of 5 printed" with blocks under it. */
+/** "3 of 5 printed" with squares under it. */
 export function PrintProgress({ counts, className = "" }: { counts: Counts; className?: string }) {
   const n = total(counts);
   return (
@@ -61,32 +68,39 @@ export function PrintProgress({ counts, className = "" }: { counts: Counts; clas
   );
 }
 
-/** A plain percentage bar for one plate on a printer. */
+/** A marker bar for one plate on a printer: an inked tube filling with hatched orange. */
 export function PercentBar({ percent, className = "" }: { percent: number; className?: string }) {
-  const filled = Math.round(Math.max(0, Math.min(100, percent)) / 5);
+  const p = Math.max(0, Math.min(100, percent));
   return (
-    <span className={`flex gap-[2px] ${className}`} role="progressbar" aria-valuenow={Math.round(percent)} aria-valuemin={0} aria-valuemax={100}>
-      {Array.from({ length: 20 }, (_, i) => (
-        <span key={i} className={`h-[8px] flex-1 ${i < filled ? (i === filled - 1 ? "bg-run motion-safe:animate-[px-blink_1.2s_steps(2,end)_infinite]" : "bg-run") : "bg-[#e3e1ec]"}`} />
-      ))}
+    <span
+      className={`px relative block h-[14px] overflow-hidden bg-card [--px-c:var(--color-ink)] [--px-r:7px] ${className}`}
+      role="progressbar"
+      aria-valuenow={Math.round(percent)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      <span
+        className="hatch crawl absolute inset-y-0 left-0 rounded-[7px_3px_6px_4px/4px_6px_3px_7px] border-r-2 border-ink bg-run transition-[width] duration-500 ease-out"
+        style={{ width: `${p}%`, borderRightWidth: p > 0 && p < 100 ? 2 : 0 }}
+      />
     </span>
   );
 }
 
-/** Legend for the block colours. */
+/** Legend for the square colours. */
 export function BlocksKey({ className = "" }: { className?: string }) {
   const item = (cls: string, word: string) => (
     <span className="inline-flex items-center gap-1.5">
-      <span className={`size-[8px] ${cls}`} />
+      <span className={`${SQUARE} ${EDGE} size-[10px] ${cls}`} />
       {word}
     </span>
   );
   return (
     <span className={`flex flex-wrap gap-x-4 gap-y-1 text-[0.8rem] text-quiet ${className}`}>
       {item("bg-done", "Printed")}
-      {item("bg-run", "Printing")}
-      {item("bg-plan/70", "On a plate")}
-      {item("bg-[#e3e1ec]", "Waiting")}
+      {item("bg-run hatch", "Printing")}
+      {item("bg-plan", "On a plate")}
+      {item("bg-card", "Waiting")}
     </span>
   );
 }

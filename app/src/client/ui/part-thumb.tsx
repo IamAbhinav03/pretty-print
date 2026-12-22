@@ -1,13 +1,24 @@
 import { useEffect, useState } from "react";
 
-import { PixelIcon } from "./pixel/icons";
 import { Swatch } from "./select";
 
 /*
  * A part's picture: a drawing of the model in the colour its owner picked,
- * on a pale squared well. Until a drawing exists, a pixel cube in that
- * colour stands in, and `draw` (if given) is asked to make one.
+ * on squared paper in an inked frame. Until a drawing exists, a marker cube
+ * in that colour stands in, and `draw` (if given) is asked to make one.
  */
+
+/** A cube doodled in marker: the part's colour on the faces, shade on the sides, an ink outline. */
+function MarkerCube({ colour, size }: { colour: string; size: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden fill="none" stroke="var(--color-ink)" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="overflow-visible">
+      <path d="M12 3Q16 4.8 20 7.2Q20.3 12 19.8 16.5Q16 19 12 21Q8 19.2 4 16.7Q3.8 12 4.1 7.3Q8 4.8 12 3Z" fill={colour} />
+      <path d="M12 11.7Q16 9.6 19.9 7.4Q20.2 12 19.8 16.5Q16 19 12 20.8Z" fill="rgb(23 20 46 / 0.28)" stroke="none" />
+      <path d="M4.2 7.4Q8 9.8 12 11.7Q11.8 16 12 20.8Q8 19.1 4.1 16.6Q3.9 12 4.2 7.4Z" fill="rgb(23 20 46 / 0.1)" stroke="none" />
+      <path d="M4.3 7.5Q8 9.8 12 11.6Q16 9.5 19.8 7.4M12 11.8Q11.8 16 12 20.5M14.6 15.4Q16.4 14.4 17.6 13.6M15 17.6Q16.6 16.7 17.6 16" />
+    </svg>
+  );
+}
 
 export type Thumbable = { id: string; title: string; pictureUrl: string | null; colourHex: string | null };
 
@@ -24,16 +35,14 @@ export function PartThumb({ part, size = 48, draw, className = "" }: { part: Thu
   const show = part.pictureUrl && !broken;
   return (
     <span
-      className={`px squared relative grid flex-none place-items-center overflow-hidden bg-well [--px-c:var(--color-rule)] ${className}`}
+      className={`px squared relative grid flex-none place-items-center overflow-hidden bg-well [--px-c:var(--color-ink)] ${size < 44 ? "[--px-b:1.5px] [--px-r:5px]" : "[--px-r:8px]"} ${className}`}
       style={{ width: size, height: size }}
       title={part.title}
     >
       {show ? (
         <img src={part.pictureUrl!} alt="" draggable={false} onError={() => setBroken(true)} className="size-full object-contain p-[6%]" />
       ) : (
-        <span style={{ color: part.colourHex ?? "var(--color-faint)" }} className="drop-shadow-[1px_1px_0_rgb(23_23_43/0.35)]">
-          <PixelIcon name="cube" size={Math.round(size * 0.5 / 12) * 12 || 12} />
-        </span>
+        <MarkerCube colour={part.colourHex ?? "#ffffff"} size={Math.max(14, Math.round(size * 0.56))} />
       )}
     </span>
   );
@@ -46,15 +55,15 @@ export function ThumbStack({ parts, size = 40, draw }: { parts: Thumbable[]; siz
   const more = parts.length - 1;
   const behind = Math.min(more, 2);
   return (
-    <span className="relative inline-block flex-none" style={{ width: size + behind * 3, height: size + behind * 3 }}>
+    <span className="relative inline-block flex-none" style={{ width: size + behind * 3.5, height: size + behind * 3.5 }}>
       {Array.from({ length: behind }, (_, i) => (
-        <span key={i} aria-hidden className="px absolute bg-card [--px-c:var(--color-rule)]" style={{ width: size, height: size, left: (behind - i) * 3, top: (behind - i) * 3 }} />
+        <span key={i} aria-hidden className={`px absolute bg-card [--px-c:var(--color-ink)] ${size < 44 ? "[--px-b:1.5px] [--px-r:5px]" : "[--px-r:8px]"}`} style={{ width: size, height: size, left: (behind - i) * 3.5, top: (behind - i) * 3.5, rotate: `${(i + 1) * 2.5}deg` }} />
       ))}
       <span className="absolute left-0 top-0">
         <PartThumb part={first} size={size} draw={draw} className="bg-card" />
       </span>
       {more > 0 && (
-        <span className="tnum absolute -right-1.5 -top-1.5 z-[1] grid h-[18px] min-w-[18px] place-items-center bg-text px-1 text-[0.68rem] font-bold leading-none text-white" title={`${parts.length} parts`}>
+        <span className="px sticker tnum absolute -right-2 -top-2 z-[1] grid h-[18px] min-w-[18px] place-items-center bg-flame px-1 text-[0.7rem] font-bold leading-none text-ink [--tilt:6deg] [--px-r:9px]" title={`${parts.length} parts`}>
           {parts.length}
         </span>
       )}

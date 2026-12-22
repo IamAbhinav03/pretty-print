@@ -1,13 +1,19 @@
+import type { IconName } from "./pixel/icons";
+
 /*
  * How statuses look. The words live with the data (shared/progress.ts on
- * the server side); this file only says which colour family each one wears.
- * Colour is never the only signal: every badge also says its word.
+ * the server side); this file only says which marker each one wears and
+ * which doodle it carries. Colour is never the only signal: every badge
+ * also says its word.
+ *
+ *   Waiting: sky. On a plate: violet. Printing: orange. Partly printed:
+ *   yellow. Done: mint. Sent back: pink. Failed: oops red.
  */
 
 export type JobStatus = "queued" | "partly_planned" | "planned" | "printing" | "partly_printed" | "done" | "sent_back" | "withdrawn";
 export type PlateStatus = "slicing" | "ready" | "failed" | "sending" | "printing" | "printed" | "cancelled";
 
-export type Tone = "wait" | "plan" | "run" | "done" | "back" | "off";
+export type Tone = "wait" | "plan" | "run" | "part" | "done" | "back" | "fail" | "off";
 
 export const JOB_LABEL: Record<JobStatus, string> = {
   queued: "In queue",
@@ -25,7 +31,7 @@ export const JOB_TONE: Record<JobStatus, Tone> = {
   partly_planned: "plan",
   planned: "plan",
   printing: "run",
-  partly_printed: "run",
+  partly_printed: "part",
   done: "done",
   sent_back: "back",
   withdrawn: "off",
@@ -44,21 +50,50 @@ export const PLATE_LABEL: Record<PlateStatus, string> = {
 export const PLATE_TONE: Record<PlateStatus, Tone> = {
   slicing: "plan",
   ready: "plan",
-  failed: "back",
+  failed: "fail",
   sending: "run",
   printing: "run",
   printed: "done",
   cancelled: "off",
 };
 
-/** Tailwind classes per tone: wash background, deep text, base dot. */
-export const TONE_CLASS: Record<Tone, { wash: string; text: string; dot: string; fill: string }> = {
-  wait: { wash: "bg-wait-wash", text: "text-wait-deep", dot: "bg-wait", fill: "var(--color-wait)" },
-  plan: { wash: "bg-plan-wash", text: "text-plan-deep", dot: "bg-plan", fill: "var(--color-plan)" },
-  run: { wash: "bg-run-wash", text: "text-run-deep", dot: "bg-run", fill: "var(--color-run)" },
-  done: { wash: "bg-done-wash", text: "text-done-deep", dot: "bg-done", fill: "var(--color-done)" },
-  back: { wash: "bg-back-wash", text: "text-back-deep", dot: "bg-back", fill: "var(--color-back)" },
-  off: { wash: "bg-[#efeef3]", text: "text-quiet", dot: "bg-faint", fill: "var(--color-faint)" },
+/**
+ * Tailwind classes per tone: wash background with deep text (for boxes on a
+ * page), the marker itself (dots, bars), and the sticker: the marker as a
+ * fill with text that reads on it.
+ */
+export const TONE_CLASS: Record<Tone, { wash: string; text: string; dot: string; fill: string; sticker: string }> = {
+  wait: { wash: "bg-wait-wash", text: "text-wait-deep", dot: "bg-wait", fill: "var(--color-wait)", sticker: "bg-wait text-ink" },
+  plan: { wash: "bg-plan-wash", text: "text-plan-deep", dot: "bg-plan", fill: "var(--color-plan)", sticker: "bg-plan text-ink" },
+  run: { wash: "bg-run-wash", text: "text-run-deep", dot: "bg-run", fill: "var(--color-run)", sticker: "bg-run text-ink" },
+  part: { wash: "bg-part-wash", text: "text-part-deep", dot: "bg-part", fill: "var(--color-part)", sticker: "bg-part text-ink" },
+  done: { wash: "bg-done-wash", text: "text-done-deep", dot: "bg-done", fill: "var(--color-done)", sticker: "bg-done text-ink" },
+  back: { wash: "bg-back-wash", text: "text-back-deep", dot: "bg-back", fill: "var(--color-back)", sticker: "bg-back text-ink" },
+  fail: { wash: "bg-fail-wash", text: "text-fail-deep", dot: "bg-fail", fill: "var(--color-fail)", sticker: "bg-fail text-white" },
+  off: { wash: "bg-[#eeebf8]", text: "text-quiet", dot: "bg-faint", fill: "var(--color-faint)", sticker: "bg-[#e9e6f5] text-quiet" },
+};
+
+/** The doodle each tone carries on its sticker. */
+export const TONE_ICON: Record<Tone, IconName> = {
+  wait: "hourglass",
+  plan: "plate",
+  run: "nozzle",
+  part: "layers",
+  done: "check",
+  back: "undo",
+  fail: "x",
+  off: "minus",
+};
+
+/** Doodles for statuses that say more than their tone. */
+export const STATUS_ICON: Partial<Record<JobStatus | PlateStatus, IconName>> = {
+  slicing: "layers",
+  ready: "flag",
+  sending: "send",
+  printed: "check",
+  cancelled: "x",
+  withdrawn: "minus",
+  partly_planned: "plate",
 };
 
 /** Live statuses pulse their dot. */
