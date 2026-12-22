@@ -70,7 +70,7 @@ export default function PlatePage() {
   }
 
   return (
-    <Page title={shown} kicker={back} scene="plates" lead="Getting the plate…">
+    <Page title={shown} mono kicker={back} scene="plates" lead="Getting the plate…">
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]" aria-busy>
         <Card className="grid h-[clamp(260px,68vw,440px)] place-items-center !bg-well lg:h-[520px]">
           <EmptyState art="loading" title="Laying out the plate" size="s" />
@@ -97,6 +97,7 @@ function Plate({ plate }: { plate: PlateDetail }) {
   return (
     <Page
       title={plate.code}
+      mono
       kicker={back}
       scene="plates"
       lead={

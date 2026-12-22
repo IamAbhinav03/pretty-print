@@ -182,12 +182,12 @@ export function AppShell({
 }
 
 /** One page inside the shell: header, content, and its drawing at the foot. */
-export function Page({ title, lead, actions, kicker, scene, wide, children }: { title: string; lead?: ReactNode; actions?: ReactNode; kicker?: ReactNode; scene?: Scene; wide?: boolean; children: ReactNode }) {
+export function Page({ title, lead, actions, kicker, scene, wide, mono, children }: { title: string; lead?: ReactNode; actions?: ReactNode; kicker?: ReactNode; scene?: Scene; wide?: boolean; /** The title is a code: set it in mono. */ mono?: boolean; children: ReactNode }) {
   return (
     <div className="relative isolate min-h-dvh">
       {scene && <Backdrop scene={scene} />}
       <div className={`mx-auto px-5 pb-[clamp(12rem,26vw,20rem)] pt-8 sm:px-8 lg:px-10 ${wide ? "max-w-[96rem]" : "max-w-[80rem]"}`}>
-        <PageHeader title={title} lead={lead} actions={actions} kicker={kicker} />
+        <PageHeader title={title} lead={lead} actions={actions} kicker={kicker} mono={mono} />
         {children}
       </div>
     </div>

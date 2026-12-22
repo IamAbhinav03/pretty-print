@@ -23,12 +23,12 @@ export function Section({ title, aside, children, className = "", id }: { title:
 }
 
 /** The top of every page: pixel title, one line, and the page's actions. */
-export function PageHeader({ title, lead, actions, kicker }: { title: string; lead?: ReactNode; actions?: ReactNode; kicker?: ReactNode }) {
+export function PageHeader({ title, lead, actions, kicker, mono }: { title: string; lead?: ReactNode; actions?: ReactNode; kicker?: ReactNode; /** For a title that is a code (P-8KQZ3): the pixel face draws Z like 2 and 5 like S. */ mono?: boolean }) {
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 pb-6">
       <div className="min-w-0">
         {kicker && <div className="mb-1.5 text-[0.8rem] font-semibold uppercase tracking-[0.08em] text-quiet">{kicker}</div>}
-        <h1 className="font-pixel text-[clamp(1.9rem,3.2vw,2.5rem)] leading-[1.05] text-text">{title}</h1>
+        <h1 className={`${mono ? "font-mono font-bold tracking-tight" : "font-pixel"} text-[clamp(1.9rem,3.2vw,2.5rem)] leading-[1.05] text-text`}>{title}</h1>
         {lead && <p className="mt-2 max-w-[60ch] text-[0.98rem] text-quiet">{lead}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
