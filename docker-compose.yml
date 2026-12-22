@@ -60,8 +60,9 @@ services:
       DATA_DIR: /data
       MODELS_DIR: /models
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
-      # Fill an empty database with demo people, jobs and plates. 0 to start blank.
-      SEED_DEMO: ${SEED_DEMO:-1}
+      # Starts blank: only the base admin and member accounts and the printers.
+      # Set SEED_DEMO=1 to fill an empty database with demo people, jobs and plates.
+      SEED_DEMO: ${SEED_DEMO:-0}
     volumes:
       - appdata:/data
       - models:/models
