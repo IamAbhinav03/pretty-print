@@ -7,6 +7,7 @@ import { PRINTER_PICTURE, pngSize, printerPictureProblem } from "@server/bambu/p
 import { sendCommand } from "@server/bambu/send";
 import { db } from "@server/db";
 import { plateObjects, plateParts, plates } from "@server/db/schema";
+import { ArrangeBody, arrangeOnBed } from "@server/arrange";
 import { announce } from "@server/events";
 import { HttpError, adminOnly, body, notFound, sendFile, viewer } from "@server/http";
 import { normaliseCode } from "@server/ids";
@@ -171,6 +172,9 @@ export const plateRoutes = new Hono()
     announce("plates", "jobs", "queue");
     return c.json(await Promise.all(ids.map(detail)), 201);
   })
+
+  /** Lay objects out with Bambu Studio's arranger. Nothing is saved. */
+  .post("/arrange", async (c) => c.json(await arrangeOnBed(await body(c, ArrangeBody))))
 
   .get("/:code", async (c) => c.json(toPlateDetail(await need(c))))
 

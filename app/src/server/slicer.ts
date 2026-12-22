@@ -31,6 +31,8 @@ export class SlicerError extends Error {
   constructor(
     message: string,
     public detail?: string,
+    /** What the slicer answered, when it answered at all. */
+    public status?: number,
   ) {
     super(message);
   }
@@ -47,7 +49,7 @@ async function call<T>(path: string, init?: RequestInit, timeoutMs = 15 * 60_000
     throw new SlicerError("The slicer is not reachable.", (error as Error).message);
   }
   const body = (await res.json().catch(() => ({}))) as T & { error?: string; detail?: string };
-  if (!res.ok) throw new SlicerError(body.error ?? `Slicer answered ${res.status}`, body.detail);
+  if (!res.ok) throw new SlicerError(body.error ?? `Slicer answered ${res.status}`, body.detail, res.status);
   return body;
 }
 
@@ -136,6 +138,26 @@ export function slicePlate(request: SliceRequest) {
     "/slice",
     { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request) },
     45 * 60_000,
+  );
+}
+
+export type ArrangeRequest = {
+  machine: string;
+  process: string;
+  bedType: string;
+  rotate: boolean;
+  objects: Array<{ file: string; matrix: number[] }>;
+};
+
+/** By position in `objects`; `left` did not fit the bed. */
+export type ArrangeAnswer = { placements: Array<{ index: number; matrix: number[] }>; left: number[] };
+
+/** Lay objects out with the slicer's own arranger. Takes a second or two. */
+export function arrangeObjects(request: ArrangeRequest) {
+  return call<ArrangeAnswer>(
+    "/arrange",
+    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request) },
+    2 * 60_000,
   );
 }
 

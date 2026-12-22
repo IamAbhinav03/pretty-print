@@ -7,7 +7,8 @@ import { runCli, cliVersion } from "./cli.js";
 import { listPresets, materializePreset, reloadPresets } from "./presets.js";
 import { createProgress, createTiming } from "./progress.js";
 import { readSliceInfo } from "./threemf.js";
-import { readCanonicalMesh, toBinaryStl, writePlate3mf } from "./mesh.js";
+import { moved, movement, readArranged } from "./arrange.js";
+import { readCanonicalMesh, readMesh, toBinaryStl, writePlate3mf } from "./mesh.js";
 
 const PORT = Number(process.env.PORT ?? 4000);
 const DATA_DIR = path.resolve(process.env.DATA_DIR ?? "/data");
@@ -41,6 +42,14 @@ function enqueue(task, ticket = {}) {
     line.splice(line.indexOf(ticket), 1);
   });
   tail = run.catch(() => {});
+  return run;
+}
+
+/** Arranging is quick and light, so it has its own line and never waits behind a slice. */
+let arrangeTail = Promise.resolve();
+function arrangeQueue(task) {
+  const run = arrangeTail.then(task, task);
+  arrangeTail = run.catch(() => {});
   return run;
 }
 
@@ -324,6 +333,89 @@ async function slicePlate(body, job) {
   }
 }
 
+/**
+ * Lay objects out on a printer's bed with Bambu Studio's own arranger.
+ * Nothing is sliced: the CLI loads the objects where they are, arranges
+ * them (turning them round Z only if `rotate`; the CLI's own default is to turn them), and exports a 3MF, which is
+ * read back for where each one went.
+ *
+ * Takes { machine, process?, bedType?, rotate, objects: [{ file, matrix }] }
+ * (matrix: raw mesh -> plate, column-major, as in a slice). Answers
+ * { placements: [{ index, matrix }], left: [index] }, by position in
+ * `objects`; `left` did not fit the first plate, and has no placement.
+ */
+async function arrangePlate(body) {
+  const objects = Array.isArray(body.objects) ? body.objects : [];
+  if (objects.length === 0) throw Object.assign(new Error("Nothing to arrange"), { status: 400 });
+  if (objects.length > 200) throw Object.assign(new Error("Too many objects to arrange"), { status: 400 });
+  if (!body.machine) throw Object.assign(new Error("machine is required"), { status: 400 });
+  const rotate = body.rotate === true;
+
+  const work = path.join(WORK_DIR, `arrange-${crypto.randomUUID()}`);
+  fs.mkdirSync(work, { recursive: true });
+  try {
+    const meshes = new Map();
+    const plateObjects = objects.map((o, i) => {
+      if (!Array.isArray(o.matrix) || o.matrix.length !== 16 || !o.matrix.every(Number.isFinite)) {
+        throw Object.assign(new Error(`Object ${i + 1} has no usable matrix`), { status: 400 });
+      }
+      const input = dataPath(o.file);
+      if (!fs.existsSync(input)) throw Object.assign(new Error(`Model ${i + 1} not found`), { status: 404 });
+      // The file as it is, not refined for painting: arranging only needs its shape.
+      if (!meshes.has(input)) meshes.set(input, readMesh(input));
+      return { mesh: meshes.get(input), name: `o${i}`, transform: o.matrix, filament: 1 };
+    });
+    const input = path.join(work, "arrange-input.3mf");
+    fs.writeFileSync(input, writePlate3mf(plateObjects));
+
+    const args = [
+      "--debug", "2",
+      "--arrange", "1",
+      "--orient", "0",
+      // Rotation is on unless told otherwise, and only the "=" form can turn it off.
+      `--allow-rotations=${rotate ? 1 : 0}`,
+      "--load-settings", `${materializePreset(body.machine)};${materializePreset(body.process ?? ESTIMATE_DEFAULTS.process)}`,
+      "--load-filaments", materializePreset(body.filament ?? ESTIMATE_DEFAULTS.filament),
+      "--curr-bed-type", body.bedType ?? ESTIMATE_DEFAULTS.bedType,
+      "--outputdir", work,
+      "--export-3mf", "arranged.3mf",
+      input,
+    ];
+    const run = await runCli(args, { cwd: work, timeoutMs: 2 * 60_000 });
+    const out = path.join(work, "arranged.3mf");
+    if (run.code !== 0 || !fs.existsSync(out)) {
+      throw Object.assign(new Error(`Slicer exited with ${run.code ?? run.signal}`), { status: 422, detail: lastLines(run.output) });
+    }
+
+    const arranged = new Map(readArranged(fs.readFileSync(out)).map((item) => [item.name, item]));
+    const placements = [];
+    const left = [];
+    objects.forEach((o, i) => {
+      const item = arranged.get(`o${i}`);
+      if (!item) throw Object.assign(new Error("The arranger lost an object"), { status: 422 });
+      if (item.plate > 1) return left.push(i);
+      // Where its vertices were sent, to compare with where they came back.
+      const mesh = plateObjects[i].mesh;
+      const before = new Float64Array(mesh.vertices.length);
+      const m = o.matrix;
+      for (let k = 0; k < before.length; k += 3) {
+        const [x, y, z] = [mesh.vertices[k], mesh.vertices[k + 1], mesh.vertices[k + 2]];
+        before[k] = m[0] * x + m[4] * y + m[8] * z + m[12];
+        before[k + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+        before[k + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+      }
+      const move = movement(before, item.vertices);
+      if (move.residual > 0.5) throw Object.assign(new Error("Could not tell where the arranger put an object"), { status: 422 });
+      // No turning allowed means none: drop the fit's noise.
+      if (!rotate) move.angle = 0;
+      placements.push({ index: i, matrix: moved(o.matrix, move) });
+    });
+    return { placements, left, arrangeMs: run.ms };
+  } finally {
+    if (!process.env.KEEP_WORK) fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
 let versionCache;
 
 const server = http.createServer(async (req, res) => {
@@ -366,6 +458,13 @@ const server = http.createServer(async (req, res) => {
         settle(job, "failed", error.message);
         throw error;
       }
+    }
+    if (req.method === "POST" && url.pathname === "/arrange") {
+      const body = await readBody(req);
+      // Not in the slicing queue: it takes a second, and nobody should wait behind a slice for it.
+      // Arranges go one at a time among themselves.
+      const result = await arrangeQueue(() => arrangePlate(body));
+      return send(res, 200, result);
     }
     if (req.method === "GET" && url.pathname === "/progress") {
       return send(res, 200, progressOf(url.searchParams.get("job") ?? ""));
