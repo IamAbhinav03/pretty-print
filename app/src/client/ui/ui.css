@@ -94,6 +94,8 @@
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.01em;
+    /* A mono space is a whole letter wide: "84  g". Bring it near a normal space. */
+    word-spacing: -0.24em;
   }
   .tnum {
     font-variant-numeric: tabular-nums;
