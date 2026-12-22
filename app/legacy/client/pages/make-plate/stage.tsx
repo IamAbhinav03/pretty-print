@@ -13,7 +13,7 @@ import type { PrinterBed } from "@shared/geometry/printers";
 import type { Quat, Vec2 } from "@shared/geometry/types";
 
 import { Bubble, type Tool } from "./bubble";
-import { keepOnBed, troubles, type Placed, type Trouble } from "./layout";
+import { keepOnBed, troubles, type Placed, type Trouble } from "@client/pages/plate-builder/layout";
 import { Rings } from "./rings";
 import { Thing, type Hit } from "./thing";
 

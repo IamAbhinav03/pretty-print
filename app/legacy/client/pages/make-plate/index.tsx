@@ -19,7 +19,7 @@ import { PRINTER_BEDS } from "@shared/geometry/printers";
 
 import type { Tool } from "./bubble";
 import { copiesToDo, startChoices, type Choices } from "./choices";
-import { moveTo, placeAll, setCopies, settle, startLayout, takeOff, tidy, troubles, turn, whyNot, type Models } from "./layout";
+import { moveTo, placeAll, setCopies, settle, startLayout, takeOff, tidy, troubles, turn, whyNot, type Models } from "@client/pages/plate-builder/layout";
 import { Panel } from "./panel";
 import { Stage } from "./stage";
 import { useHistory } from "./use-history";

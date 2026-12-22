@@ -1,7 +1,7 @@
 import { BoxGeometry } from "three";
 import { describe, expect, it } from "vitest";
 
-import { collide, keepOnBed, moveTo, placeAll, setCopies, settle as settleOn, startLayout, takeOff, tidy, troubles, turn, whyNot, type Layout } from "@client/pages/make-plate/layout";
+import { collide, keepOnBed, moveTo, placeAll, setCopies, settle as settleOn, startLayout, takeOff, tidy, troubles, turn, whyNot, type Layout } from "@client/pages/plate-builder/layout";
 import { boundsFrom } from "@shared/geometry/finish";
 import { matrixOf } from "@shared/geometry/placement";
 import { PRINTER_BEDS } from "@shared/geometry/printers";

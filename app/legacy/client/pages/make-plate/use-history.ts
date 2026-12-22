@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 
-import type { Layout } from "./layout";
+import type { Layout } from "@client/pages/plate-builder/layout";
 
 type Step = (layout: Layout) => Layout;
 

@@ -5,7 +5,7 @@ import { DoubleSide, MathUtils, Quaternion, Vector3, type Group } from "three";
 import { quatFrom, sameRotation } from "@shared/geometry/placement";
 import type { Quat } from "@shared/geometry/types";
 
-import type { Placed } from "./layout";
+import type { Placed } from "@client/pages/plate-builder/layout";
 
 /** Turns stop every 15 degrees; hold shift for anything in between. */
 const STOP = 15;

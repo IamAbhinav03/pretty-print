@@ -6,7 +6,7 @@ import { makeInkModel, makeShadow } from "@client/three/ink";
 import { ensureBvh, fastRaycast } from "@shared/geometry/bvh";
 import type { Vec2 } from "@shared/geometry/types";
 
-import type { Placed } from "./layout";
+import type { Placed } from "@client/pages/plate-builder/layout";
 
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
