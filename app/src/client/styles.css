@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "@fontsource-variable/shantell-sans/wght.css";
 @import "@fontsource-variable/figtree/wght.css";
+@import "@fontsource-variable/pixelify-sans/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
+@import "./ui/ui.css";
 
 /*
  * Pretty Print is a maker's notebook, kept tidy: dotted paper, navy ink, sheets
@@ -37,6 +40,48 @@
   --color-oops: #c4122f;
 
   --breakpoint-xs: 26rem;
+  /* The sidebar opens out to full width from here. */
+  --breakpoint-nav: 68.75rem;
+
+  /* ----- v2 "pixel workshop" (src/client/ui) ----- */
+  --font-pixel: "Pixelify Sans Variable", "Figtree Variable", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
+
+  /* Surfaces */
+  --color-ground: #f5f4fa;
+  --color-card: #ffffff;
+  --color-well: #faf9fd;
+  --color-night: #1b1a2e;
+  --color-night-2: #26253d;
+  --color-night-3: #36354f;
+  --color-rule: #dcd9e8;
+  --color-rule-2: #e2dfee;
+  /* Text */
+  --color-text: #17172b;
+  --color-quiet: #55546e;
+  --color-faint: #8a89a3;
+  /* Actions */
+  --color-flame: #f2552c;
+  --color-flame-2: #ff7a52;
+  --color-flame-wash: #ffe9e1;
+  --color-link: #3b5bdb;
+  --color-link-wash: #e7ecff;
+  /* Status: base, wash (background), deep (text on wash) */
+  --color-wait: #6e6d8a;
+  --color-wait-wash: #ecebf3;
+  --color-wait-deep: #45445e;
+  --color-plan: #7c5cff;
+  --color-plan-wash: #efeaff;
+  --color-plan-deep: #5232d6;
+  --color-run: #f2a516;
+  --color-run-wash: #fff3d6;
+  --color-run-deep: #855600;
+  --color-done: #23a26d;
+  --color-done-wash: #ddf5ea;
+  --color-done-deep: #12663f;
+  --color-back: #d64545;
+  --color-back-wash: #fde4e4;
+  --color-back-deep: #a12424;
 }
 
 /* The picture is on the left of the card, not on top. */

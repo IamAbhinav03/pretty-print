@@ -1,0 +1,163 @@
+/*
+ * Pretty Print v2, "pixel workshop": a calm, professional tool with pixel
+ * corners, pixel drawings and pixel creatures. Text is always a clean face.
+ *
+ * Pixel boxes draw their edge and their hard shadow with box-shadow, so the
+ * corners come out stepped (the 1-2 px notch at each corner) at any size and
+ * nothing inside is clipped. Set these on the element (or a parent):
+ *
+ *   --px-b   edge width          (1px cards, 2px buttons)
+ *   --px-c   edge colour
+ *   --px-d   shadow offset       (0 for none)
+ *   --px-dc  shadow colour
+ *
+ * A pixel box must not have border-radius or a border of its own.
+ */
+
+@layer components {
+  .px {
+    --_b: var(--px-b, 1px);
+    --_c: var(--px-c, var(--color-rule));
+    --_d: var(--px-d, 0px);
+    --_dc: var(--px-dc, transparent);
+    box-shadow:
+      0 calc(-1 * var(--_b)) 0 0 var(--_c),
+      0 var(--_b) 0 0 var(--_c),
+      calc(-1 * var(--_b)) 0 0 0 var(--_c),
+      var(--_b) 0 0 0 var(--_c),
+      calc(var(--_d) - var(--_b)) var(--_d) 0 0 var(--_dc),
+      calc(var(--_d) + var(--_b)) var(--_d) 0 0 var(--_dc),
+      var(--_d) calc(var(--_d) - var(--_b)) 0 0 var(--_dc),
+      var(--_d) calc(var(--_d) + var(--_b)) 0 0 var(--_dc);
+    transition:
+      box-shadow 120ms steps(2, end),
+      transform 120ms steps(2, end),
+      background-color 120ms ease;
+  }
+
+  /* A card: white, a quiet edge and a soft hard shadow. */
+  .px-card {
+    background: var(--color-card);
+    --px-b: 1px;
+    --px-c: var(--color-rule);
+    --px-d: 3px;
+    --px-dc: var(--color-rule-2);
+  }
+  /* A card you can click: it lifts toward the pointer. */
+  .px-card-hover:hover {
+    transform: translate(-1px, -1px);
+    --px-d: 5px;
+    --px-c: #c9c5db;
+  }
+
+  /* Ink-edged: buttons, checkboxes, things you press. */
+  .px-ink {
+    --px-b: 2px;
+    --px-c: var(--color-text);
+  }
+
+  /* Pressable: sits on a hard ink shadow and sinks into it when pressed. */
+  .px-press {
+    --px-d: 3px;
+    --px-dc: var(--color-text);
+  }
+  .px-press:hover:not(:disabled):not([aria-disabled="true"]) {
+    transform: translate(-1px, -1px);
+    --px-d: 4px;
+  }
+  .px-press:active:not(:disabled):not([aria-disabled="true"]) {
+    transform: translate(3px, 3px);
+    --px-d: 0px;
+    transition-duration: 30ms;
+  }
+
+  /* Pixel art: no smoothing, ever. */
+  .pixelated {
+    image-rendering: pixelated;
+    shape-rendering: crispEdges;
+  }
+
+  .font-pixel {
+    font-family: var(--font-pixel);
+    font-weight: 600;
+    letter-spacing: 0.005em;
+  }
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The v2 page: lavender ground with a faint pixel grid. */
+  .ground {
+    background-color: var(--color-ground);
+    background-image:
+      linear-gradient(rgb(23 23 43 / 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(23 23 43 / 0.035) 1px, transparent 1px);
+    background-size: 16px 16px;
+  }
+}
+
+/* ----- motion ----- */
+
+@keyframes px-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes px-pop {
+  0% {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes px-tick {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes px-march {
+  to {
+    background-position: 8px 0;
+  }
+}
+@keyframes px-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes px-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes px-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .px-rise {
+    animation: px-rise 220ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  }
+  .px-pop {
+    animation: px-pop 260ms steps(4, end) both;
+  }
+}
