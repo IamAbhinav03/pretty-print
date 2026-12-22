@@ -29,7 +29,6 @@
   "devDependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@fontsource-variable/pixelify-sans": "^5.3.1",
-    "@fontsource-variable/shantell-sans": "^5.3.1",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "@tailwindcss/vite": "^4.3.5",
