@@ -1,7 +1,7 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
 
-import { usePlates } from "@client/lib/api";
+import { usePlates, usePrinters } from "@client/lib/api";
 import { Button } from "@client/ui/button";
 import { SearchField } from "@client/ui/fields";
 import { EmptyState } from "@client/ui/scene/empty-state";
@@ -45,6 +45,9 @@ export default function Plates() {
   const menus = { material: params.get("material"), colour: params.get("colour"), printer: params.get("printer") };
   // One list with the taken-apart ones too, so every tab can be counted from it.
   const plates = usePlates({ includeCancelled: true });
+  // Live printer news, for each card's print button (is the printer there, and free?).
+  const printers = usePrinters();
+  const printerOf = useMemo(() => new Map((printers.data ?? []).map((p) => [p.id, p])), [printers.data]);
   const narrow = useNarrow();
   const [making, setMaking] = useState(false);
 
@@ -201,7 +204,7 @@ export default function Plates() {
             <ul className="m-0 grid list-none grid-cols-1 gap-5 p-0 sm:grid-cols-2 xl:grid-cols-3">
               {shown.map((plate) => (
                 <li key={plate.id} className="min-w-0">
-                  <PlateCard plate={plate} />
+                  <PlateCard plate={plate} printer={printerOf.get(plate.printer.id)} printersLoading={printers.isPending} />
                 </li>
               ))}
             </ul>

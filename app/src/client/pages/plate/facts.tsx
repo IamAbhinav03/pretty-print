@@ -22,13 +22,7 @@ export function PlateFacts({ plate }: { plate: PlateDetail }) {
   const infill = INFILL_PATTERNS.find((p) => p.value === s.infillPattern)?.label ?? s.infillPattern;
 
   const facts: Array<[string, ReactNode]> = [
-    [
-      "Printer",
-      <span className="flex items-baseline gap-1.5">
-        {plate.printer.name}
-        <span className="font-mono text-[0.78rem] text-faint">{plate.printer.code}</span>
-      </span>,
-    ],
+    ["Printer", plate.printer.name],
     ["Filament", <FilamentChip material={plate.filament} colourName={plate.colourName} colourHex={plate.colourHex} className="!text-[0.94rem]" />],
     ["Quality", tidyPreset(plate.processPreset)],
     ["Filament profile", tidyPreset(plate.filamentPreset)],

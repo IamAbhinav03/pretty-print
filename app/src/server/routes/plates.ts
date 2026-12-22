@@ -30,9 +30,10 @@ import {
   writeContents,
   type PlateRow,
 } from "@server/plates";
+import { printAgain } from "@server/print-again";
 import { sendPlate } from "@server/send-plate";
 import { dataPath, removeStored, savePicture } from "@server/storage";
-import type { AfterSave, ControlInput, NewPlateInput, NewPlatesInput, PlateRename, PlateStatusInput, SendInput, SliceInput } from "@shared/api";
+import type { AfterSave, ControlInput, NewPlateInput, NewPlatesInput, PlateRename, PlateStatusInput, PrintAgainResult, SendInput, SliceInput } from "@shared/api";
 import { FILAMENT_IDS } from "@shared/filaments";
 import { BED_TYPES, PrintSettingsSchema } from "@shared/print-settings";
 import { PLATE_COUNTS_AS } from "@shared/progress";
@@ -334,6 +335,18 @@ export const plateRoutes = new Hono()
     const input = await body(c, Slice);
     await startSlicing(plate, input?.send ?? null);
     return c.json(await detail(plate.id), 202);
+  })
+
+  /**
+   * A printed plate, again: a new plate just like it, its copies extra ones.
+   * Parts that may no longer be printed are left out (and listed). With
+   * none left out it reuses the slice and is ready; otherwise it is sliced again.
+   */
+  .post("/:code/again", async (c) => {
+    const plate = await need(c);
+    const admin = await viewer(c);
+    const made = await printAgain(plate, admin.id);
+    return c.json({ plate: await detail(made.id), left: made.left, resliced: made.resliced } satisfies PrintAgainResult, 201);
   })
 
   /**

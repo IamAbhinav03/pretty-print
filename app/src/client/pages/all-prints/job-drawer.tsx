@@ -172,9 +172,14 @@ function Body({ job }: { job: JobView }) {
 }
 
 function PartPanel({ job, part }: { job: JobView; part: PartView }) {
+  const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const lock = rejectLock(job, part);
+  // Just this file on a plate: its waiting copies, or with none, one more copy (a reprint).
+  // A print of one file has the same button below, for the whole print.
+  const plateIt = job.parts.length > 1 && canPlate(job, part);
+  const waitingHere = hasWaiting(job, part);
   return (
     <div className="flex flex-col gap-4">
       <div className="px squared relative h-[15rem] overflow-hidden bg-(--ui-picture) [--px-c:var(--color-rule)]">
@@ -221,6 +226,16 @@ function PartPanel({ job, part }: { job: JobView; part: PartView }) {
         <ButtonLink href={part.modelUrl} download={part.modelName} size="s" icon="download">
           Download
         </ButtonLink>
+        {plateIt && (
+          <Button
+            size="s"
+            icon="plate"
+            title={waitingHere ? `Put the waiting copies of ${part.modelName} on a plate` : `Put one more copy of ${part.modelName} on a plate`}
+            onClick={() => navigate(`/plates/new?parts=${part.code}`)}
+          >
+            {waitingHere ? "Add to plate" : "Print again"}
+          </Button>
+        )}
       </div>
 
       {part.rejected ? (
@@ -498,9 +513,10 @@ function Actions({ job, onReject }: { job: JobView; onReject: (job: RejectTarget
   const waiting = job.parts.filter((p) => hasWaiting(job, p));
   const again = job.parts.filter((p) => canPlate(job, p));
   const toPlate = (parts: PartView[]) => navigate(`/plates/new?parts=${parts.map((p) => p.code).join(",")}`);
+  // With several files, each has its own Print again by its 3D view; this one is for all of them.
   const printAgain = again.length > 0 && (
     <Button kind="main" icon="plate" title="Put one more copy of each part on a plate" onClick={() => toPlate(again)}>
-      Print again
+      {again.length > 1 ? "Print all again" : "Print again"}
     </Button>
   );
 

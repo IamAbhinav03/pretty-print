@@ -1,6 +1,7 @@
-import { Link, useParams } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router";
 
-import { RequestError, plateFileUrl, usePlate, usePlateStatus } from "@client/lib/api";
+import { RequestError, plateFileUrl, usePlate, usePlateStatus, usePrinters } from "@client/lib/api";
 import { PlateBadge, Tag } from "@client/ui/badge";
 import { Button, ButtonLink } from "@client/ui/button";
 import { PixelIcon } from "@client/ui/pixel/icons";
@@ -13,10 +14,13 @@ import { useToast } from "@client/ui/toast";
 import type { PlateDetail } from "@shared/api";
 import type { SettablePlateStatus } from "@shared/status";
 
+import { keepPrinterPicture } from "../plates/printer-picture";
 import { PlateFacts } from "./facts";
 import { NowCard } from "./now";
 import { PlateObjects } from "./objects";
+import { PrintAgainButton } from "./print-again";
 import { PlateName } from "./rename";
+import { SendDialog } from "./send";
 import { PlateStage } from "./stage";
 import { objects } from "./words";
 
@@ -93,8 +97,15 @@ export default function PlatePage() {
   );
 }
 
+/** Plates on their way to a printer: these get their printer pictures drawn if they have none. */
+const ON_THE_WAY = new Set(["draft", "slicing", "ready", "failed"]);
+
 function Plate({ plate }: { plate: PlateDetail }) {
   const prints = new Set(plate.items.map((i) => i.jobCode)).size;
+  // Older plates have no picture for the printer's screen: draw it quietly now, from the models this page loads anyway.
+  useEffect(() => {
+    if (ON_THE_WAY.has(plate.status)) void keepPrinterPicture(plate);
+  }, [plate.code, plate.revision, plate.status, plate.hasPrinterPicture]);
   return (
     <Page
       title={plate.name}
@@ -115,6 +126,7 @@ function Plate({ plate }: { plate: PlateDetail }) {
       actions={
         <>
           <StatusMenu plate={plate} />
+          {plate.status === "printed" && <PrintAgainButton plate={plate} />}
           {plate.editable && (
             <ButtonLink to={`/plates/${plate.code}/edit`} icon="pencil">
               Edit plate
@@ -144,8 +156,35 @@ function Plate({ plate }: { plate: PlateDetail }) {
           <PlateFacts plate={plate} />
         </div>
       </div>
+      <SendWhenAsked plate={plate} />
     </Page>
   );
+}
+
+/**
+ * ?send=1 (after Print again): the send dialog opens as soon as the plate
+ * is ready, which may be after it is sliced. Asked once: the address drops it.
+ */
+function SendWhenAsked({ plate }: { plate: PlateDetail }) {
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("send") === "1";
+  const printers = usePrinters();
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!asked || plate.status === "slicing") return;
+    if (plate.status === "ready" && !plate.demo) setOpen(true);
+    setParams(
+      (p) => {
+        const out = new URLSearchParams(p);
+        out.delete("send");
+        return out;
+      },
+      { replace: true },
+    );
+  }, [asked, plate.status, plate.demo]);
+
+  return <SendDialog plate={plate} printer={printers.data?.find((p) => p.id === plate.printer.id)} open={open} onClose={() => setOpen(false)} />;
 }
 
 const SAID: Record<SettablePlateStatus, (code: string) => string> = {

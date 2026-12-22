@@ -9,9 +9,10 @@ import { FilamentChip } from "@client/ui/part-thumb";
 import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
 import { Select, Swatch } from "@client/ui/select";
 import { useToast } from "@client/ui/toast";
-import type { PlateDetail, PrinterView, SendInput } from "@shared/api";
+import type { PlateView, PrinterView, SendInput } from "@shared/api";
 import { bestTray, trayWarning } from "@shared/tray-match";
 
+import { ensurePrinterPicture } from "../plates/printer-picture";
 import { printerProblem, slotName } from "./words";
 
 export type SendFor = {
@@ -134,7 +135,7 @@ export function SendOptionsDialog({
 }
 
 /** What a plate's send dialog shows about it. */
-export const sendFor = (plate: Pick<PlateDetail, "code" | "filament" | "colourName" | "colourHex" | "printer">): SendFor => ({
+export const sendFor = (plate: Pick<PlateView, "code" | "filament" | "colourName" | "colourHex" | "printer">): SendFor => ({
   what: <span className="font-mono text-[0.9rem]">{plate.code}</span>,
   filament: plate.filament,
   colourName: plate.colourName,
@@ -151,20 +152,25 @@ export const sliceAndSendWords = (printerName: string) => ({
 /**
  * The last look before a ready plate goes to its printer. The server has
  * the final word (a demo plate was never sliced, a printer may be away),
- * and what it says shows here.
+ * and what it says shows here. A plate without its printer pictures gets
+ * them drawn first, so the printer's screen shows what is printing.
  */
-export function SendDialog({ plate, printer, open, onClose }: { plate: PlateDetail; printer: PrinterView | undefined; open: boolean; onClose: () => void }) {
+export function SendDialog({ plate, printer, open, onClose }: { plate: PlateView; printer: PrinterView | undefined; open: boolean; onClose: () => void }) {
   const toast = useToast();
   const send = useSendPlate();
+  const [drawing, setDrawing] = useState(false);
   const name = plate.printer.name;
 
   useEffect(() => {
     if (open) send.reset();
   }, [open]);
 
-  const start = (options: SendInput) =>
+  const start = async (options: SendInput) => {
+    setDrawing(true);
+    await ensurePrinterPicture(plate);
+    setDrawing(false);
     // A promise, not mutate's callbacks: once the plate turns to "sending" this dialog goes away.
-    send.mutateAsync({ code: plate.code, ...options }).then(
+    return send.mutateAsync({ code: plate.code, ...options }).then(
       () => {
         cheerBuddy();
         toast.say(`${plate.code} is on its way to the ${name}.`);
@@ -175,6 +181,7 @@ export function SendDialog({ plate, printer, open, onClose }: { plate: PlateDeta
         toast.oops(error);
       },
     );
+  };
 
   return (
     <SendOptionsDialog
@@ -184,7 +191,7 @@ export function SendDialog({ plate, printer, open, onClose }: { plate: PlateDeta
       plate={sendFor(plate)}
       printer={printer}
       confirm="Start printing"
-      busy={send.isPending && "Sending"}
+      busy={(drawing || send.isPending) && "Sending"}
       error={send.error}
       problem={printerProblem(printer, name)}
       onSend={(options) => void start(options)}

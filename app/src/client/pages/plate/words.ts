@@ -84,3 +84,20 @@ export function slotName(tray: AmsTray, trays: AmsTray[]) {
   if (tray.unit >= 128) return `slot HT${tray.unit - 127}`;
   return `slot ${String.fromCharCode(65 + tray.unit)}${tray.slot + 1}`;
 }
+
+/** "a", "a and b", "a, b and c" */
+export function listWords(items: readonly string[]) {
+  if (items.length <= 1) return items[0] ?? "";
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/**
+ * What "Print again" made, for the toast: a copy of the printed plate,
+ * ready at once, or sliced first (it had no file, or parts were left out).
+ */
+export function againWords(from: string, made: string, left: ReadonlyArray<{ partCode: string; why: string }>, resliced: boolean) {
+  const start = `${made} is a copy of ${from}`;
+  if (!resliced) return `${start}, ready to print.`;
+  if (left.length === 0) return `${start}. It is being sliced, then you can send it.`;
+  return `${start}, without ${listWords(left.map((l) => `${l.partCode} (${l.why})`))}. It is being sliced, then you can send it.`;
+}

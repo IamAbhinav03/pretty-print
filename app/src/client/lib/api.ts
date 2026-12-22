@@ -27,6 +27,7 @@ import type {
   PlateView,
   PrinterInput,
   PrinterView,
+  PrintAgainResult,
   PrintOptions,
   QueueView,
   SendInput,
@@ -374,6 +375,16 @@ export function useSlicing(code: string | null | undefined, active = true) {
 
 /** Slice a demo plate for real, to preview it. It stays a demo plate. */
 export const useSliceDemo = () => usePlateChange((code: string) => request<PlateDetail>(`/plates/${encodeURIComponent(code)}/slice-demo`, { method: "POST" }));
+
+/** A printed plate, again: a new plate of extra copies. `left` lists parts that could not come along. */
+export function usePrintAgain() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (code: string) => request<PrintAgainResult>(`/plates/${encodeURIComponent(code)}/again`, { method: "POST" }),
+    onSuccess: (result) => client.setQueryData(keys.plate(result.plate.code), result.plate),
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: ["plates"] }), client.invalidateQueries({ queryKey: ["jobs"] }), client.invalidateQueries({ queryKey: keys.queue })]),
+  });
+}
 
 /** The sliced 3MF, to download. */
 export const plateFileUrl = (code: string) => `/api/plates/${encodeURIComponent(code)}/file`;

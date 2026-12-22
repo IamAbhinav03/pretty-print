@@ -237,6 +237,8 @@ export type PlateView = {
   seconds: number | null;
   supportUsed: boolean | null;
   hasFile: boolean;
+  /** The pictures the printer shows on its screen are kept (drawn by the browser; see ensurePrinterPicture). */
+  hasPrinterPicture: boolean;
   /** Objects can still be moved, added or removed. */
   editable: boolean;
   demo: boolean;
@@ -341,8 +343,29 @@ export type PlateStatusInput = { status: SettablePlateStatus };
 export type SendInput = { amsTray: number | null; bedLevelling: boolean; flowCali: boolean; timelapse: boolean };
 /** PATCH /plates/:code. Blank is "Untitled"; a name in use gets " (1)", " (2)"… */
 export type PlateRename = { name: string };
+/**
+ * POST /plates/arrange (admin): lay objects out on a printer's bed with Bambu
+ * Studio's own arranger, run through its command line. Nothing is saved.
+ */
+export type ArrangeInput = {
+  printerCode: string;
+  /** May the arranger turn objects round the vertical to fit them better? Tilts are always kept. */
+  rotate: boolean;
+  /** Every object on the plate: a key of the caller's own, its part, and where it is now (raw mesh → plate, as in PlatePartInput.matrices). */
+  objects: Array<{ key: string; partId: string; matrix: number[] }>;
+};
+/** Where each object goes (raw mesh → plate, same convention as the input). `left` names the keys that did not fit on the bed. */
+export type ArrangeResult = { placements: Array<{ key: string; matrix: number[] }>; left: string[] };
 /** POST /plates/:code/slice, for a plate not sliced yet: with `send`, it goes to its printer once sliced. */
 export type SliceInput = { send?: SendInput };
+/** A part of a printed plate that could not come along when it was printed again, and why. */
+export type LeftOut = { partCode: string; jobCode: string; title: string; why: string };
+/**
+ * POST /plates/:code/again: a new plate of extra copies of a printed one.
+ * With every part kept it reuses the slice and is ready; with any `left`
+ * out it is sliced again (`resliced`).
+ */
+export type PrintAgainResult = { plate: PlateDetail; left: LeftOut[]; resliced: boolean };
 export type ControlInput = { action: "pause" | "resume" | "stop" };
 
 /* ---------- printers (admins) ---------- */

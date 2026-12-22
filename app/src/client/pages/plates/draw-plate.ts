@@ -1,5 +1,5 @@
 import { request } from "@client/lib/api";
-import { drawPlate } from "@client/three/picture";
+import { drawPlate, drawPrinterPicture } from "@client/three/picture";
 import type { PlateDetail } from "@shared/api";
 import { loadModel } from "@shared/geometry/load";
 import type { LoadedModel } from "@shared/geometry/types";
@@ -17,4 +17,14 @@ export async function thingsOn(plate: Pick<PlateDetail, "parts">): Promise<Thing
 export async function drawPlateOf(code: string): Promise<Blob> {
   const plate = await request<PlateDetail>(`/plates/${encodeURIComponent(code)}`);
   return drawPlate(plate.printer.bed, await thingsOn(plate));
+}
+
+/**
+ * The pictures the printer shows on its screen for a plate, from its real
+ * models: every copy where it sits, in the plate's colour, as the plate
+ * builder draws them. Heavy (three.js), like drawPlateOf.
+ */
+export async function drawPrinterPictureOf(plate: Pick<PlateDetail, "parts" | "colourHex">) {
+  const things = await thingsOn(plate);
+  return drawPrinterPicture(things.map((t) => ({ model: t.model, colour: plate.colourHex, matrix: t.matrix })));
 }

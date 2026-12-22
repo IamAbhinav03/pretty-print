@@ -97,6 +97,7 @@ export function toPlateView(plate: PlateRow): PlateView {
     seconds: plate.seconds,
     supportUsed: plate.supportUsed,
     hasFile: Boolean(plate.outputPath),
+    hasPrinterPicture: Boolean(plate.printPicturePath && plate.printPictureSmallPath),
     editable: (EDITABLE_PLATE_STATUSES as readonly PlateStatus[]).includes(plate.status),
     demo: plate.demo,
     taskName: plate.taskName,

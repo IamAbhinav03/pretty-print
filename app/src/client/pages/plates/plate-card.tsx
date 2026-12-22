@@ -5,13 +5,18 @@ import { FilamentChip } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { PercentBar } from "@client/ui/progress";
 import { Skeleton } from "@client/ui/surface";
-import type { PlateView } from "@shared/api";
+import type { PlateView, PrinterView } from "@shared/api";
 
 import { minutesLeft, objects } from "../plate/words";
 import { PlatePicture } from "./plate-picture";
+import { PlatePrintButton } from "./print-button";
 
-/** One plate: its picture, name over its code, status, what it prints in and on, and how far along it is. */
-export function PlateCard({ plate }: { plate: PlateView }) {
+/**
+ * One plate: its picture, name over its code, status, what it prints in and
+ * on, how far along it is, and its one print button. The name is the link,
+ * stretched over the whole card, so the button sits on top of it, never in it.
+ */
+export function PlateCard({ plate, printer, printersLoading = false }: { plate: PlateView; printer?: PrinterView; printersLoading?: boolean }) {
   const titles = [...new Set(plate.items.map((i) => i.jobTitle))];
   const prints = titles.length;
   const progress = plate.progress;
@@ -20,9 +25,8 @@ export function PlateCard({ plate }: { plate: PlateView }) {
   const faded = plate.status === "cancelled";
 
   return (
-    <Link
-      to={`/plates/${plate.code}`}
-      className={`px px-card px-card-hover group flex h-full flex-col text-text max-sm:flex-row no-underline focus-visible:[--px-b:2px] focus-visible:[--px-c:var(--color-link)] ${faded ? "opacity-75" : ""}`}
+    <div
+      className={`px px-card px-card-hover group relative flex h-full flex-col text-text max-sm:flex-row has-[a:focus-visible]:[--px-b:2px] has-[a:focus-visible]:[--px-c:var(--color-link)] ${faded ? "opacity-75" : ""}`}
     >
       <div className="relative aspect-[4/3] overflow-hidden border-b border-rule bg-well max-sm:aspect-auto max-sm:min-h-[8rem] max-sm:w-[36%] max-sm:flex-none max-sm:border-b-0 max-sm:border-r">
         <PlatePicture plate={plate} />
@@ -30,9 +34,13 @@ export function PlateCard({ plate }: { plate: PlateView }) {
       <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 max-sm:gap-2.5 max-sm:p-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="truncate text-[1.02rem] font-bold leading-tight group-hover:text-link" title={plate.name}>
+            <Link
+              to={`/plates/${plate.code}`}
+              className="block truncate text-[1.02rem] font-bold leading-tight text-text no-underline outline-none after:absolute after:inset-0 after:content-[''] group-hover:text-link"
+              title={plate.name}
+            >
               {plate.name}
-            </div>
+            </Link>
             <div className="mt-0.5 font-mono text-[0.8rem] text-faint">{plate.code}</div>
             <div className="mt-1 truncate text-[0.88rem] text-quiet" title={titles.join(", ")}>
               {titles.length ? (prints > 2 ? `${titles.slice(0, 2).join(", ")} and ${prints - 2} more` : titles.join(", ")) : "Nothing on it"}
@@ -45,8 +53,7 @@ export function PlateCard({ plate }: { plate: PlateView }) {
           <FilamentChip material={plate.filament} colourName={plate.colourName} colourHex={plate.colourHex} />
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <PixelIcon name="printer" size={12} className="text-quiet" />
-            <span className="font-semibold">{plate.printer.name}</span>
-            <span className="font-mono text-[0.76rem] text-faint">{plate.printer.code}</span>
+            <span className="truncate font-semibold">{plate.printer.name}</span>
           </span>
           <span className="inline-flex items-center gap-1.5 text-quiet">
             <PixelIcon name="cube" size={12} />
@@ -81,8 +88,12 @@ export function PlateCard({ plate }: { plate: PlateView }) {
             <span>Goes to the {plate.printer.name} once sliced</span>
           </p>
         )}
+        {/* Above the stretched link, so it presses itself and does not open the plate. */}
+        <div className="pointer-events-none relative z-10 flex justify-end empty:hidden *:pointer-events-auto">
+          <PlatePrintButton plate={plate} printer={printer} printersLoading={printersLoading} />
+        </div>
       </div>
-    </Link>
+    </div>
   );
 }
 
