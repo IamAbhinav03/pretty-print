@@ -19,7 +19,7 @@ import { PercentBar } from "@client/ui/progress";
 import { EmptyState } from "@client/ui/scene/empty-state";
 import { Tabs } from "@client/ui/tabs";
 import { formatDuration, formatGrams } from "@shared/format";
-import { PRINTER_BEDS, type PrinterBed, type PrinterId } from "@shared/geometry/printers";
+import type { PrinterBed } from "@shared/geometry/printers";
 
 /*
  * A sliced plate, like a slicer's preview: every line of plastic in its
@@ -37,7 +37,7 @@ export type SlicedViewProps = {
   code: string;
   /** Changes whenever the sliced file does, e.g. the revision and when it was sliced. */
   fileKey: string;
-  bed: PrinterId;
+  bed: PrinterBed;
   /** The plate's filament colour, for "Colour by filament". */
   colourHex: string;
   /** "PLA, Black", for the key. */
@@ -190,7 +190,7 @@ function Preview({ toolpaths: t, bed, colourHex, filament, seconds, grams, compa
     >
       <div className="absolute inset-0 cursor-grab active:cursor-grabbing">
         <Canvas flat dpr={[1, 2]} frameloop="demand" camera={{ fov: FOV, up: [0, 0, 1] }} gl={{ antialias: true }}>
-          <Bed bed={PRINTER_BEDS[bed]} />
+          <Bed bed={bed} />
           <primitive object={drawing.object} dispose={null} />
           <Apply drawing={drawing} low={low} high={high} order={order} hidden={hidden} mode={mode} travel={travel} />
           <Nozzle at={nozzle} />

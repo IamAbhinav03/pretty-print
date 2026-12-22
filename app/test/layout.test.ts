@@ -4,10 +4,12 @@ import { describe, expect, it } from "vitest";
 import { addCopies, arranged, cloneCopies, collide, fromMatrix, keepOnBed, misfits, moveTo, placeAll, refit, removeCopies, settle as settleOn, setPaint, startLayout, takeOff, tidy, troubles, turn, whyNot, type Layout } from "@client/pages/plate-builder/layout";
 import { boundsFrom } from "@shared/geometry/finish";
 import { matrixOf } from "@shared/geometry/placement";
-import { PRINTER_BEDS } from "@shared/geometry/printers";
+import type { PrinterBed } from "@shared/geometry/printers";
 import type { LoadedModel, Quat, Vec2 } from "@shared/geometry/types";
 
-const bed = PRINTER_BEDS.P2S;
+const P2S_BED: PrinterBed = { name: "Bambu Lab P2S", width: 256, depth: 256, height: 256, origin: [0, 0], excludeAreas: [], keepClearAreas: [[153, 235, 216, 256]] };
+const H2C_BED: PrinterBed = { name: "Bambu Lab H2C", width: 330, depth: 320, height: 325, origin: [0, 0], excludeAreas: [], keepClearAreas: [[145, 310, 251, 326]] };
+const bed = P2S_BED;
 
 /** A box standing on z = 0 with its corner at the origin, as a loaded file would be. */
 function box(w: number, d: number, h: number): LoadedModel {
@@ -156,7 +158,7 @@ describe("changing the plate", () => {
     expect(after.copies.find((c) => c.id === "b#1")).toBe(before.copies.find((c) => c.id === "b#1"));
   });
   it("slides everything onto a smaller bed, moving only what then clashes", () => {
-    const big = PRINTER_BEDS.H2C;
+    const big = H2C_BED;
     const spread = moveTo(moveTo(moveTo(start(), "a#1", [60, 60]), "a#2", [300, 300]), "b#1", [60, 180]);
     const after = refit(spread, models, bed);
     expect(after.copies.find((c) => c.id === "a#1")!.at).toEqual([60, 60]);

@@ -36,7 +36,6 @@ import type { AfterSave, ArrangeInput, NewPlateInput, PartView, PlateDetail, Pri
 import { DEFAULT_PLATE_NAME, PLATE_NAME_MAX, tidyPlateName } from "@shared/plate-name";
 import type { SupportPaint } from "@shared/geometry/paint";
 import { matrixOf } from "@shared/geometry/placement";
-import { PRINTER_BEDS } from "@shared/geometry/printers";
 import type { Quat, Vec2 } from "@shared/geometry/types";
 
 import { startChoices, type Choices } from "./choices";
@@ -137,7 +136,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     ),
   );
   const printerOf = (key: string) => options.find((p) => p.code === choices[key]?.printerCode) ?? options[0]!;
-  const bedOf = (key: string) => PRINTER_BEDS[printerOf(key).bed];
+  const bedOf = (key: string) => printerOf(key).bed;
 
   /* ----- the models ----- */
 
@@ -314,7 +313,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   const choose = (next: Choices) => {
     const now = choices[tab]!;
     if (next.printerCode !== now.printerCode) {
-      const other = PRINTER_BEDS[(options.find((p) => p.code === next.printerCode) ?? printer).bed];
+      const other = (options.find((p) => p.code === next.printerCode) ?? printer).bed;
       replace(tab, (l) => refit(l, models, other));
     }
     setChoices((all) => ({ ...all, [tab]: next }));

@@ -8,7 +8,7 @@ import { BED_VIEW, FOV, frame } from "@client/three/framing";
 import { disposeTree, makeInkModel, makeShadow } from "@client/three/ink";
 import { LetScroll } from "@client/three/let-scroll";
 import type { PlateDetail } from "@shared/api";
-import { PRINTER_BEDS, type PrinterBed } from "@shared/geometry/printers";
+import type { PrinterBed } from "@shared/geometry/printers";
 
 import { thingsOn, type Thing } from "../plates/draw-plate";
 
@@ -33,7 +33,7 @@ export default function BedView({ plate, onReady, onFail }: { plate: PlateDetail
 
   if (!things) return null;
   return (
-    <BedCanvas bed={PRINTER_BEDS[plate.printer.bed]} onReady={onReady}>
+    <BedCanvas bed={plate.printer.bed} onReady={onReady}>
       {things.map((thing) => (
         <Copy key={thing.key} thing={thing} />
       ))}

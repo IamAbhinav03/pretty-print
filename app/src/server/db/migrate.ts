@@ -5,7 +5,7 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 
 import { withCode } from "../ids";
 import { db } from "./index";
-import { jobs, printers, users } from "./schema";
+import { jobs, users } from "./schema";
 
 /**
  * Accounts that are always there, whatever happens to the demo data: one
@@ -16,15 +16,9 @@ const BASE_USERS = [
   { name: "Guest Member", email: "guest@makerspace.local", role: "member" as const },
 ];
 
-/** The makerspace's two printers; connection details are added on the Printers page. */
-const BASE_PRINTERS = [
-  { name: "H2C", model: "Bambu Lab H2C", machinePreset: "Bambu Lab H2C 0.4 nozzle", defaultProcess: "0.20mm Standard @BBL H2C" },
-  { name: "P2S", model: "Bambu Lab P2S", machinePreset: "Bambu Lab P2S 0.4 nozzle", defaultProcess: "0.20mm Standard @BBL P2S" },
-];
-
 /**
- * Bring the database up to date and make sure the base accounts and the
- * printers exist. Called once per server start from main.ts. Postgres may
+ * Bring the database up to date and make sure the base accounts exist.
+ * Printers are added by admins from the catalogue; a new install has none. Called once per server start from main.ts. Postgres may
  * still be starting when the app does, so the first connection is retried.
  */
 export async function migrateAndSeed() {
@@ -45,9 +39,5 @@ export async function migrateAndSeed() {
     const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, person.email)).limit(1);
     if (!existing) await withCode("user", (code) => db.insert(users).values({ ...person, code }));
   }
-  for (const printer of BASE_PRINTERS) {
-    const [existing] = await db.select({ id: printers.id }).from(printers).where(eq(printers.name, printer.name)).limit(1);
-    if (!existing) await withCode("printer", (code) => db.insert(printers).values({ ...printer, code }));
-  }
-  console.log("[db] migrations applied, base accounts and printers present");
+  console.log("[db] migrations applied, base accounts present");
 }

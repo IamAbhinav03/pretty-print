@@ -2,6 +2,8 @@ import { boolean, index, integer, jsonb, pgEnum, pgTable, real, text, timestamp,
 
 // Relative, not "@shared/": drizzle-kit loads this file without the app's aliases.
 import type { SendInput } from "../../shared/api";
+import type { PrinterBed } from "../../shared/geometry/printers";
+import type { PrinterLook } from "../../shared/printer-look";
 import type { PrintSettings } from "../../shared/print-settings";
 import { JOB_STATES, PLATE_STATUSES } from "../../shared/status";
 import { uuidv7 } from "../ids";
@@ -67,6 +69,26 @@ export const printers = pgTable("printers", {
   host: text("host"),
   serial: text("serial"),
   accessCode: text("access_code"),
+  /** The brand as the slicer's catalogue gives it: "Bambu Lab", "Voron", "Custom". */
+  brand: text("brand").notNull().default("Bambu Lab"),
+  /** The slicer's vendor folder for the profiles. */
+  vendor: text("vendor").notNull().default("BBL"),
+  engine: text("engine").notNull().default("bambu"),
+  /** How the app talks to it: bambu | moonraker | prusalink | none. */
+  link: text("link").notNull().default("bambu"),
+  nozzle: text("nozzle").notNull().default("0.4"),
+  accent: text("accent").notNull().default("orange"),
+  /** Only stored for custom printers; null means lookOf(brand, model). */
+  look: jsonb("look").$type<PrinterLook>(),
+  bed: jsonb("bed").$type<PrinterBed>(),
+  maintenance: boolean("maintenance").notNull().default(false),
+  maintenanceNote: text("maintenance_note"),
+  maintenanceSince: timestamp("maintenance_since", { withTimezone: true }),
+  /** Write-only: PrusaLink password or API key, or a Moonraker key. */
+  apiKey: text("api_key"),
+  port: integer("port"),
+  cameraUrl: text("camera_url"),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
   createdAt: created(),
 });
 

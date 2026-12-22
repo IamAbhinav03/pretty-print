@@ -27,6 +27,9 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<vo
   if (plate.demo) throw new HttpError(409, plate.outputPath ? "This is a demo plate: it was sliced for a preview only, so it is not sent to a printer." : "This is a demo plate: it was never really sliced, so there is nothing to send.");
   if (!plate.outputPath) throw new HttpError(409, "It has no sliced file yet.");
   const { printer } = plate;
+  if (printer.maintenance) throw new HttpError(409, `${printer.name} is under maintenance.`);
+  if (printer.archivedAt) throw new HttpError(409, `${printer.name} was removed.`);
+  if (printer.link !== "bambu") throw new HttpError(409, `Sending to ${printer.name} is not ready yet. Download the G-code from the plate page.`);
   if (!printer.host || !printer.accessCode || !printer.serial) throw new HttpError(409, `The ${printer.name} is not set up yet. Add its details on the Printers page.`);
   const link = getLink(printer.id);
   if (!link || link.state.connection !== "online") throw new HttpError(409, `The ${printer.name} is not answering right now.`);

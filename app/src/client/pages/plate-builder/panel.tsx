@@ -4,7 +4,6 @@ import { Switch } from "@client/ui/checkbox";
 import { NumberField, TextArea } from "@client/ui/fields";
 import { Select } from "@client/ui/select";
 import type { PrintOptions } from "@shared/api";
-import { PRINTER_BEDS } from "@shared/geometry/printers";
 import { BED_TYPES, BRIM_MODES, INFILL_PATTERNS, type PrintSettings } from "@shared/print-settings";
 
 import { onPrinter, profilesOf, qualityOf, type Choices } from "./choices";
@@ -62,7 +61,7 @@ export function Panel({ options, material, choices, onChoose }: Props) {
           label="Printer"
           value={printer.code}
           onChange={(code) => onChoose(onPrinter(choices, options.find((p) => p.code === code)!, material))}
-          options={options.map((p) => ({ value: p.code, label: p.name, hint: `Bed ${PRINTER_BEDS[p.bed].width} × ${PRINTER_BEDS[p.bed].depth} mm, ${PRINTER_BEDS[p.bed].height} mm tall` }))}
+          options={options.map((p) => ({ value: p.code, label: p.name, hint: `Bed ${p.bed.width} × ${p.bed.depth} mm, ${p.bed.height} mm tall` }))}
         />
         <Select
           label="Filament profile"

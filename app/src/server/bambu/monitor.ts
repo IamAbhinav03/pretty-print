@@ -1,3 +1,5 @@
+import { and, eq, isNull } from "drizzle-orm";
+
 import { db } from "@server/db";
 import { printers } from "@server/db/schema";
 
@@ -16,7 +18,7 @@ const configOf = new Map<string, string>();
 
 /** Open links for printers with full details; close or reopen ones that changed. */
 export async function syncPrinterLinks() {
-  const rows = await db.select().from(printers);
+  const rows = await db.select().from(printers).where(and(eq(printers.link, "bambu"), isNull(printers.archivedAt)));
   const seen = new Set<string>();
   for (const p of rows) {
     if (!p.host || !p.serial || !p.accessCode) continue;

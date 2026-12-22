@@ -48,6 +48,7 @@ export async function arrangeOnBed(input: ArrangeInput): Promise<ArrangeResult> 
   try {
     const answer = await arrangeObjects({
       machine: printer.machinePreset,
+      engine: printer.engine as "bambu" | "orca",
       process: printer.defaultProcess,
       bedType: printer.bedType,
       rotate: input.rotate,

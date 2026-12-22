@@ -9,7 +9,7 @@ import { announce } from "@server/events";
 import { withCode } from "@server/ids";
 import { removeStored, storeModel, writeModel } from "@server/storage";
 import { colourOf, type Colour } from "@shared/filaments";
-import { PRINTER_BEDS } from "@shared/geometry/printers";
+import type { PrinterBed } from "@shared/geometry/printers";
 import { tidyPlateName, uniqueName } from "@shared/plate-name";
 import { DEFAULT_SETTINGS } from "@shared/print-settings";
 import type { JobState, PlateStatus } from "@shared/status";
@@ -26,6 +26,34 @@ import { boundsOf, toStl, volumeOf } from "./stl";
  * Demo plates are not really sliced: their weights and times are made up and
  * they have no file to send. Edit or retry one and it is sliced for real.
  */
+
+/** The two Bambu printers the demo plates are on, added when the database has no printer of that name. */
+const DEMO_PRINTERS = [
+  {
+    name: "H2C",
+    model: "Bambu Lab H2C",
+    machinePreset: "Bambu Lab H2C 0.4 nozzle",
+    defaultProcess: "0.20mm Standard @BBL H2C",
+    brand: "Bambu Lab",
+    vendor: "BBL",
+    engine: "bambu",
+    link: "bambu",
+    accent: "orange",
+    bed: { name: "Bambu Lab H2C", width: 330, depth: 320, height: 325, origin: [0, 0], excludeAreas: [], keepClearAreas: [[145, 310, 251, 326]] } satisfies PrinterBed,
+  },
+  {
+    name: "P2S",
+    model: "Bambu Lab P2S",
+    machinePreset: "Bambu Lab P2S 0.4 nozzle",
+    defaultProcess: "0.20mm Standard @BBL P2S",
+    brand: "Bambu Lab",
+    vendor: "BBL",
+    engine: "bambu",
+    link: "bambu",
+    accent: "yellow",
+    bed: { name: "Bambu Lab P2S", width: 256, depth: 256, height: 256, origin: [0, 0], excludeAreas: [], keepClearAreas: [[153, 235, 216, 256]] } satisfies PrinterBed,
+  },
+];
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -349,8 +377,13 @@ export async function seedDemo(): Promise<boolean> {
   const models = await writeModels();
   const now = Date.now();
   const printerRows = await db.select().from(printers);
-  const printerOf = (name: "H2C" | "P2S"): Printer => printerRows.find((p) => p.name === name) ?? printerRows[0]!;
-  if (printerRows.length === 0) throw new Error("No printers: run the migrations first.");
+  for (const base of DEMO_PRINTERS) {
+    if (printerRows.some((p) => p.name === base.name)) continue;
+    const [made] = await withCode("printer", (code) => db.insert(printers).values({ ...base, code }).returning());
+    printerRows.push(made!);
+  }
+  const printerOf = (name: "H2C" | "P2S"): Printer => printerRows.find((p) => p.name === name)!;
+  const bedOf = (name: "H2C" | "P2S"): PrinterBed => printerOf(name).bed!;
 
   // People.
   const people = [...DEMO_ADMINS.map((name) => ({ name, role: "admin" as const })), ...DEMO_MEMBERS.map((name) => ({ name, role: "member" as const }))];
@@ -430,7 +463,7 @@ export async function seedDemo(): Promise<boolean> {
     let rest = copies;
     let guard = 0;
     while (rest.length && guard++ < 20) {
-      const { placed, left } = pack(rest, PRINTER_BEDS[printer]);
+      const { placed, left } = pack(rest, bedOf(printer));
       if (placed.length === 0) break;
       plateSpecs.push({
         printer,

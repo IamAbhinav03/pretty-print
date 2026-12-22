@@ -1,4 +1,4 @@
-import { TransactionRollbackError, and, asc, count, desc, eq, ilike, inArray, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { TransactionRollbackError, and, asc, count, desc, eq, ilike, inArray, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 
 import { getLink } from "@server/bambu/monitor";
 import { db, type Db } from "@server/db";
@@ -11,16 +11,20 @@ import { SlicerError, slicePlate, sliceProgress, slicerHealth } from "@server/sl
 import type { NewPlateInput, Person, PlateDetail, PlateView, SendInput, SlicingView } from "@shared/api";
 import { colourOf } from "@shared/filaments";
 import { stemOf, tidyPlateName, uniqueNames } from "@shared/plate-name";
-import { DEFAULT_PRINTER, PRINTER_BEDS, type PrinterId } from "@shared/geometry/printers";
+import type { PrinterBed } from "@shared/geometry/printers";
+import { lookOf, isAccent } from "@shared/printer-look";
 import { toBambuOverrides } from "@shared/print-settings";
 import { HOLDING_PLATE_STATUSES } from "@shared/progress";
 import { EDITABLE_PLATE_STATUSES, type JobState, type PlateStatus } from "@shared/status";
 
-export const bedOf = (printer: Pick<Printer, "model">): PrinterId =>
-  (Object.keys(PRINTER_BEDS) as PrinterId[]).find((id) => PRINTER_BEDS[id].name === printer.model) ?? DEFAULT_PRINTER;
+const FALLBACK_BED: PrinterBed = { name: "Printer", width: 256, depth: 256, height: 256, origin: [0, 0], excludeAreas: [], keepClearAreas: [] };
 
+/** The row's bed; every row has one, the fallback only covers a hand-edited database. */
+export const bedOf = (printer: Pick<Printer, "bed">): PrinterBed => printer.bed ?? FALLBACK_BED;
+
+/** The printers admins use: the ones not taken away. Plates still load theirs when it is archived. */
 export function listPrinters(): Promise<Printer[]> {
-  return db.select().from(printers).orderBy(asc(printers.name));
+  return db.select().from(printers).where(isNull(printers.archivedAt)).orderBy(asc(printers.name));
 }
 
 /* ---------- loading ---------- */
@@ -84,7 +88,16 @@ export function toPlateView(plate: PlateRow): PlateView {
     name: plate.name,
     status: plate.status,
     revision: plate.revision,
-    printer: { id: printer.id, code: printer.code, name: printer.name, bed: bedOf(printer), connected: getLink(printer.id)?.state.connection === "online" },
+    printer: {
+      id: printer.id,
+      code: printer.code,
+      name: printer.name,
+      bed: bedOf(printer),
+      connected: getLink(printer.id)?.state.connection === "online",
+      accent: isAccent(printer.accent) ? printer.accent : "orange",
+      look: printer.look ?? lookOf(printer.brand, printer.model),
+      maintenance: printer.maintenance,
+    },
     filament: plate.material,
     colourName: plate.colourName,
     colourHex: plate.colourHex,
@@ -376,6 +389,7 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
         filament: 1,
       })),
       machine: plate.printer.machinePreset,
+      engine: plate.printer.engine as "bambu" | "orca",
       process: plate.processPreset,
       filaments: [plate.filamentPreset],
       bedType: plate.bedType,

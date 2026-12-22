@@ -2,6 +2,8 @@
  * The client for the slicing worker (slicer/), which wraps the Bambu Studio
  * CLI. Paths are relative to the shared data volume.
  */
+import type { PrinterBed } from "@shared/geometry/printers";
+
 const SLICER_URL = process.env.SLICER_URL ?? "http://localhost:4400";
 
 export type SlicerHealth = { ok: boolean; version: string | null; queued: number };
@@ -65,6 +67,49 @@ export function listPresets() {
   );
 }
 
+/** One model in the slicer's printer catalogue. */
+export type CatalogueEntry = {
+  engine: "bambu" | "orca";
+  vendor: string;
+  brand: string;
+  model: string;
+  profileModel: string;
+  nozzles: Array<{
+    nozzle: string;
+    machine: string;
+    extruders: number;
+    defaultProcess: string;
+    bed: PrinterBed;
+    flavor?: string;
+    hostType?: string;
+  }>;
+};
+
+let catalogueCache: Promise<CatalogueEntry[]> | null = null;
+
+/** Every printer the slicer has profiles for. Asked for once; it only changes with a rebuild. */
+export function catalogue(): Promise<CatalogueEntry[]> {
+  catalogueCache ??= call<CatalogueEntry[]>("/catalogue", undefined, 60_000).catch((error) => {
+    catalogueCache = null;
+    throw error;
+  });
+  return catalogueCache;
+}
+
+export type PresetsFor = {
+  machine: string;
+  engine: "bambu" | "orca";
+  defaultProcess: string;
+  defaultFilament: string;
+  processes: Array<{ name: string; origin: "system" | "user"; layerHeight?: string }>;
+  filaments: Array<{ name: string; origin: "system" | "user"; filamentType?: string; filamentColour?: string }>;
+};
+
+/** The process and filament profiles that fit one machine preset. */
+export function presetsFor(machine: string, engine: "bambu" | "orca") {
+  return call<PresetsFor>(`/presets?machine=${encodeURIComponent(machine)}&engine=${engine}`, undefined, 60_000);
+}
+
 export function estimate(file: string, presets?: Partial<Estimate["presets"]>) {
   return call<Estimate>("/estimate", {
     method: "POST",
@@ -109,6 +154,8 @@ export type SliceRequest = {
     filament?: number;
   }>;
   machine: string;
+  /** Which slicer; the default is bambu. */
+  engine?: "bambu" | "orca";
   process: string;
   filaments: string[];
   bedType: string;
@@ -143,6 +190,7 @@ export function slicePlate(request: SliceRequest) {
 
 export type ArrangeRequest = {
   machine: string;
+  engine?: "bambu" | "orca";
   process: string;
   bedType: string;
   rotate: boolean;

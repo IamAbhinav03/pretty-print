@@ -1,6 +1,7 @@
-import type { PrinterId } from "./geometry/printers";
+import type { PrinterBed } from "./geometry/printers";
 import type { ModelFormat } from "./geometry/types";
 import type { PrinterState } from "./printer-state";
+import type { Accent, PrinterLook } from "./printer-look";
 import type { PrintSettings } from "./print-settings";
 import type { CopyState, Counts, JobFilter, JobStatus } from "./progress";
 import type { JobState, PlateStatus, SettableJobState, SettablePlateStatus } from "./status";
@@ -196,7 +197,7 @@ export type FinishedStatus = "done" | "rejected" | "withdrawn";
 
 /* ---------- plates (admins) ---------- */
 
-export type PrinterRef = { id: string; code: string; name: string; bed: PrinterId; connected: boolean };
+export type PrinterRef = { id: string; code: string; name: string; bed: PrinterBed; connected: boolean; accent: Accent; look: PrinterLook; maintenance: boolean };
 
 export type PlateItemView = {
   partId: string;
@@ -380,13 +381,27 @@ export type PrinterView = {
   code: string;
   name: string;
   model: string;
-  bed: PrinterId;
+  brand: string;
+  engine: PrinterEngine;
+  link: PrinterLinkKind;
+  nozzle: string;
+  machinePreset: string;
+  accent: Accent;
+  look: PrinterLook;
+  bed: PrinterBed;
   bedType: string;
   host: string;
   serial: string;
   hasAccessCode: boolean;
-  /** Has everything it needs to be reached over the LAN. */
+  /** A PrusaLink or Moonraker key is saved. Never the key itself. */
+  hasApiKey: boolean;
+  port: number | null;
+  cameraUrl: string | null;
+  maintenance: { on: boolean; note: string | null; since: string | null };
+  /** Has everything its link needs to be reached. */
   configured: boolean;
+  /** Configured, and not under maintenance: a plate can be sent to it. */
+  canSend: boolean;
   live: PrinterState | null;
   /** The plate on it now, or else the last one it printed. Null when it has printed nothing. */
   job: PrinterJobView | null;
@@ -424,14 +439,70 @@ export type PrinterJobView = {
   finishedAt: string | null;
 };
 
-export type PrinterInput = { host: string; serial: string; /** Empty keeps the saved one. */ accessCode: string; bedType: string };
+/** Which slicer makes the G-code for a printer. */
+export type PrinterEngine = "bambu" | "orca";
+
+/** How the app talks to a printer. */
+export type PrinterLinkKind = "bambu" | "moonraker" | "prusalink" | "none";
+
+/** What the Printers page saves. Which fields count depends on the printer's link. */
+export type PrinterInput = {
+  host: string;
+  serial?: string;
+  /** Empty keeps the saved one. */
+  accessCode?: string;
+  /** Empty keeps the saved one. */
+  apiKey?: string;
+  port?: number | null;
+  /** An http(s) or rtsp(s) address, or empty for none. */
+  cameraUrl?: string;
+  /** Bambu printers only. */
+  bedType?: string;
+};
+
+/** One model in the admin's list of printers to add. */
+export type CatalogueModel = {
+  engine: PrinterEngine;
+  vendor: string;
+  brand: string;
+  model: string;
+  profileModel: string;
+  look: PrinterLook;
+  link: PrinterLinkKind;
+  nozzles: Array<{
+    nozzle: string;
+    machine: string;
+    extruders: number;
+    defaultProcess: string;
+    bed: PrinterBed;
+    flavor?: string;
+    hostType?: string;
+  }>;
+};
+
+/** Adding a printer from the catalogue. `look` and `bed` only count for a Custom printer. */
+export type NewPrinterInput = {
+  machine: string;
+  engine: PrinterEngine;
+  name?: string;
+  accent?: Accent;
+  look?: PrinterLook;
+  bed?: { width: number; depth: number; height: number };
+};
+
+export type PrinterPatch = { name?: string; accent?: Accent; maintenance?: { on: boolean; note?: string } };
 
 /** What a plate can be made with, per printer. */
 export type PrintOptions = Array<{
   id: string;
   code: string;
   name: string;
-  bed: PrinterId;
+  engine: PrinterEngine;
+  accent: Accent;
+  look: PrinterLook;
+  maintenance: boolean;
+  canSend: boolean;
+  bed: PrinterBed;
   bedType: string;
   defaultProcess: string;
   processes: string[];

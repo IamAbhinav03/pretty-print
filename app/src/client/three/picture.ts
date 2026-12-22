@@ -1,6 +1,6 @@
 import { Box3, DoubleSide, Group, Matrix4, Mesh, NoToneMapping, PerspectiveCamera, Scene, ShaderMaterial, WebGLRenderer, type BufferGeometry } from "three";
 
-import { PRINTER_BEDS, type PrinterId } from "@shared/geometry/printers";
+import type { PrinterBed } from "@shared/geometry/printers";
 import type { LoadedModel, Vec3 } from "@shared/geometry/types";
 
 import { BED_MARGIN, makeBed } from "./bed";
@@ -71,7 +71,7 @@ function makePrinterModel(geometry: BufferGeometry, colour: string) {
 }
 
 /** Draw onto the shared canvas and hand it back; read it before the next drawing. */
-async function paint(items: Item[], bed: PrinterId | null, width: number, height: number, view: Vec3, look: Look = "ink", ratio = 2): Promise<HTMLCanvasElement> {
+async function paint(items: Item[], bed: PrinterBed | null, width: number, height: number, view: Vec3, look: Look = "ink", ratio = 2): Promise<HTMLCanvasElement> {
   const scene = new Scene();
   const boxes: Array<{ min: Vec3; max: Vec3 }> = [];
   const models = items.map(({ model, colour, matrix }) => {
@@ -84,8 +84,8 @@ async function paint(items: Item[], bed: PrinterId | null, width: number, height
     return drawn;
   });
   if (bed) {
-    const { width: w, depth: d } = PRINTER_BEDS[bed];
-    scene.add(await makeBed(PRINTER_BEDS[bed]));
+    const { width: w, depth: d } = bed;
+    scene.add(await makeBed(bed));
     boxes.push({ min: [-BED_MARGIN, -BED_MARGIN, 0], max: [w + BED_MARGIN, d + BED_MARGIN, 0] });
   }
   if (boxes.length === 0) throw new Error("There is nothing to draw.");
@@ -104,7 +104,7 @@ async function pngOf(canvas: HTMLCanvasElement): Promise<Blob> {
   return blob;
 }
 
-async function shoot(items: Item[], bed: PrinterId | null, width: number, height: number, view: Vec3): Promise<Blob> {
+async function shoot(items: Item[], bed: PrinterBed | null, width: number, height: number, view: Vec3): Promise<Blob> {
   return pngOf(await paint(items, bed, width, height, view));
 }
 
@@ -136,7 +136,7 @@ function inTurn<T>(task: () => Promise<T>): Promise<T> {
 
 export const drawModel = (model: LoadedModel, colour: string) => inTurn(() => shoot([{ model, colour }], null, 320, 240, MODEL_VIEW));
 
-export const drawPlate = (bed: PrinterId, items: Item[]) => inTurn(() => shoot(items, bed, 480, 360, BED_VIEW));
+export const drawPlate = (bed: PrinterBed, items: Item[]) => inTurn(() => shoot(items, bed, 480, 360, BED_VIEW));
 
 /** Bambu Studio's plate pictures: 512 px, and 128 px for the small one (PartPlate.hpp, bbs_3mf.hpp). */
 const PRINTER_PICTURE = { large: 512, small: 128 } as const;

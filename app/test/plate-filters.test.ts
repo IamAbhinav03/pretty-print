@@ -26,7 +26,7 @@ const plate = (o: Partial<PlateView> & { status?: PlateStatus } = {}): PlateView
     code: "P-4HD2Q",
     name: "Untitled",
     status: "ready",
-    printer: { id: "pr1", code: "M-7K3Q", name: "Big Bambu", bed: "H2C", connected: true },
+    printer: { id: "pr1", code: "M-7K3Q", name: "Big Bambu", bed: BED, connected: true, accent: "orange", look: LOOK, maintenance: false },
     filament: "PLA",
     colourName: "Black",
     colourHex: "#000000",
@@ -55,11 +55,14 @@ describe("plate search", () => {
   });
 });
 
+const BED = { name: "P", width: 256, depth: 256, height: 256, excludeAreas: [], keepClearAreas: [] };
+const LOOK = { base: "bambu-p2", extruders: 1, ams: true, spools: 0 } as const;
+
 describe("plate menus", () => {
   const plates = [
-    plate({ code: "P-AAAAA", filament: "PLA", colourName: "Black", printer: { id: "1", code: "M-AAAA", name: "Zed", bed: "H2C", connected: true } }),
-    plate({ code: "P-BBBBB", filament: "PETG", colourName: "White", colourHex: "#ffffff", printer: { id: "2", code: "M-BBBB", name: "Alf", bed: "P2S", connected: false } }),
-    plate({ code: "P-CCCCC", filament: "PLA", colourName: "White", colourHex: "#ffffff", printer: { id: "2", code: "M-BBBB", name: "Alf", bed: "P2S", connected: false } }),
+    plate({ code: "P-AAAAA", filament: "PLA", colourName: "Black", printer: { id: "1", code: "M-AAAA", name: "Zed", bed: BED, connected: true, accent: "orange", look: LOOK, maintenance: false } }),
+    plate({ code: "P-BBBBB", filament: "PETG", colourName: "White", colourHex: "#ffffff", printer: { id: "2", code: "M-BBBB", name: "Alf", bed: BED, connected: false, accent: "yellow", look: LOOK, maintenance: false } }),
+    plate({ code: "P-CCCCC", filament: "PLA", colourName: "White", colourHex: "#ffffff", printer: { id: "2", code: "M-BBBB", name: "Alf", bed: BED, connected: false, accent: "yellow", look: LOOK, maintenance: false } }),
   ];
   it("narrow by material, colour and printer", () => {
     const codes = (f: Partial<PlateFilters>) => plates.filter((p) => plateMatches(p, { ...none, ...f })).map((p) => p.code);

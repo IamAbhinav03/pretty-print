@@ -1,6 +1,5 @@
 import type { PlateDetail, PrintOptions } from "@shared/api";
 import { autoArrange } from "@shared/geometry/arrange";
-import { PRINTER_BEDS } from "@shared/geometry/printers";
 import { DEFAULT_SETTINGS, type PrintSettings } from "@shared/print-settings";
 
 /*
@@ -30,11 +29,11 @@ export type Piece = { size: { x: number; y: number; z: number } | null; copies: 
 /** The small printer if everything fits on it, otherwise the big one. */
 function startPrinter(options: PrintOptions, pieces: Piece[]): Printer {
   const fits = (p: Printer) => {
-    const bed = PRINTER_BEDS[p.bed];
+    const bed = p.bed;
     const boxes = pieces.flatMap((piece, i) => (piece.size ? Array.from({ length: piece.copies }, (_, k) => ({ id: `${i}-${k}`, size: [piece.size!.x, piece.size!.y] as [number, number] })) : []));
     return pieces.every((piece) => !piece.size || piece.size.z <= bed.height) && autoArrange(boxes, bed).overflow.length === 0;
   };
-  const smallFirst = [...options].sort((a, b) => PRINTER_BEDS[a.bed].width - PRINTER_BEDS[b.bed].width);
+  const smallFirst = [...options].sort((a, b) => a.bed.width - b.bed.width);
   return smallFirst.find(fits) ?? smallFirst.at(-1)!;
 }
 

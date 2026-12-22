@@ -7,7 +7,6 @@ import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
 import { Swatch } from "@client/ui/select";
 import { Card, Fact } from "@client/ui/surface";
 import type { PlateView, PrinterView } from "@shared/api";
-import { PRINTER_BEDS } from "@shared/geometry/printers";
 import type { AmsTray } from "@shared/printer-state";
 
 import { LiveCamera } from "./camera";
@@ -32,7 +31,7 @@ export function PrinterCard({
   const reading = readingOf(printer);
   const online = onlineOf(printer.live);
   const using = online?.trays.find((t) => t.index === online.trayNow);
-  const { width, depth, height } = PRINTER_BEDS[printer.bed];
+  const { width, depth, height } = printer.bed;
 
   // What is on the bed: the printer's own word when it is answering, else the plate marked as printing on it.
   const printerBusy = reading.doing === "printing" || reading.doing === "paused";
@@ -61,7 +60,8 @@ export function PrinterCard({
       <div className="ground relative flex h-[235px] flex-none items-end justify-center overflow-hidden lg:h-[304px]">
         <ArtFloor className="absolute inset-x-0 bottom-0 h-[24px] w-full" />
         <PrinterArt
-          bed={printer.bed}
+          // TODO: PrinterArt is being rewritten to take the printer's look; until then pick the old drawing by model.
+          bed={/H2C/i.test(printer.model) ? "H2C" : "P2S"}
           doing={doing}
           on={reading.on}
           percent={percent}
