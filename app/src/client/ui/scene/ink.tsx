@@ -1,5 +1,7 @@
 import { createContext, useContext, useMemo, type CSSProperties, type ReactNode } from "react";
 
+import { isAccentName, isHexAccent } from "@shared/printer-look";
+
 import { framesOf, genomeOf, paletteOf, type FrameName } from "../creature/genome";
 import { SpritePaths } from "../pixel/sprite";
 import { WOBBLE_URL, useWobble } from "../wobble";
@@ -48,6 +50,12 @@ export const MK = {
   violet: "var(--color-marker-violet)",
   oops: "var(--color-oops)",
 } as const;
+
+/** A printer's accent as a CSS colour: a marker by name, or its own "#rrggbb". */
+export function accentCss(accent: string): string {
+  if (isAccentName(accent)) return MK[accent];
+  return isHexAccent(accent) ? accent : MK.orange;
+}
 
 /** The marker colours, in the order things cycle through them. */
 export const MARKERS = [MK.yellow, MK.pink, MK.sky, MK.mint, MK.orange, MK.violet, MK.blue] as const;

@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-import { Hatch, INK_CSS, InkScope, MK, dashes, hash, line, type Pt } from "@client/ui/scene/ink";
+import { Hatch, INK_CSS, InkScope, MK, accentCss, dashes, hash, line, type Pt } from "@client/ui/scene/ink";
 import { WOBBLE_URL, useWobble } from "@client/ui/wobble";
 import type { Accent, PrinterLook } from "@shared/printer-look";
 
@@ -85,7 +85,7 @@ export function PrinterArt({
     done,
     // How much of the boat is printed.
     shown: done ? BOAT_H + 4 : busy ? Math.max(3, (clamp(percent, 0, 100) / 100) * BOAT_H) : 0,
-    accent: MK[accent],
+    accent: accentCss(accent),
     thread: isHex(thread) ? thread : MK.orange,
     spools,
   };

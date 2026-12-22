@@ -6,7 +6,7 @@ import { Button } from "@client/ui/button";
 import { NumberField } from "@client/ui/fields";
 import { Dialog } from "@client/ui/overlay";
 import { Swatch } from "@client/ui/select";
-import { MK } from "@client/ui/scene/ink";
+import { accentCss } from "@client/ui/scene/ink";
 import { useToast } from "@client/ui/toast";
 import type { PrinterView } from "@shared/api";
 import { toolheadBlocked } from "@shared/printer-controls";
@@ -31,7 +31,7 @@ export function Toolheads({
 }) {
   const [open, setOpen] = useState<number | null>(null);
   const blocked = toolheadBlocked(printer);
-  const accent = MK[printer.accent as keyof typeof MK] ?? "var(--color-run)";
+  const accent = accentCss(printer.accent);
   const current = toolheads.find((t) => t.index === open) ?? null;
   return (
     <div>

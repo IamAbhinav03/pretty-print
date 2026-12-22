@@ -46,7 +46,8 @@ import type {
 import { FILAMENT_IDS } from "@shared/filaments";
 import { BED_TYPES } from "@shared/print-settings";
 import {
-  ACCENTS,
+  isAccent,
+  tidyAccent,
   lookOf,
   nextAccent,
   type Accent,
@@ -106,9 +107,7 @@ function toView(p: Printer, job: PrinterJobView | null): PrinterView {
 }
 
 const accentOf = (p: Printer): Accent =>
-  (ACCENTS as readonly string[]).includes(p.accent)
-    ? (p.accent as Accent)
-    : "orange";
+  isAccent(p.accent) ? p.accent : "orange";
 
 /** One printer as the page shows it, with its job. */
 const viewOf = async (p: Printer) =>
@@ -160,11 +159,21 @@ const Details = z.object({
   bedType: z.enum(BED_TYPES).optional(),
 }) satisfies z.ZodType<PrinterInput, unknown>;
 
+/** A marker colour by name, or any colour as "#rrggbb" (or "#rgb"). */
+const AccentInput = z.string().transform((v, ctx) => {
+  const accent = tidyAccent(v);
+  if (!accent) {
+    ctx.addIssue({ code: "custom", message: "Pick a colour, or type one as a hex code like #ff7a00." });
+    return z.NEVER;
+  }
+  return accent;
+});
+
 const NewPrinter = z.object({
   machine: z.string().min(1, "Pick a printer."),
   engine: z.enum(["bambu", "orca"]),
   name: z.string().trim().max(PRINTER_NAME_MAX).optional(),
-  accent: z.enum(ACCENTS).optional(),
+  accent: AccentInput.optional(),
   look: z
     .object({
       base: z.enum([
@@ -197,7 +206,7 @@ const Patch = z.object({
     .min(1, "Give it a name.")
     .max(PRINTER_NAME_MAX)
     .optional(),
-  accent: z.enum(ACCENTS).optional(),
+  accent: AccentInput.optional(),
   maintenance: z
     .object({ on: z.boolean(), note: z.string().trim().max(300).optional() })
     .optional(),

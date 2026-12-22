@@ -32,12 +32,27 @@ export type PrinterLook = {
 
 /** Accent colours, in the order new printers get them. Names of marker colours, so they follow the theme. */
 export const ACCENTS = ["orange", "yellow", "pink", "mint", "sky", "violet", "blue"] as const;
-export type Accent = (typeof ACCENTS)[number];
+/** One of the marker colours by name. */
+export type AccentName = (typeof ACCENTS)[number];
+/** A printer's accent: a marker colour by name, or any colour as "#rrggbb". */
+export type Accent = AccentName | `#${string}`;
 
-export const isAccent = (v: unknown): v is Accent => typeof v === "string" && (ACCENTS as readonly string[]).includes(v);
+const HEX = /^#[0-9a-f]{6}$/i;
+export const isAccentName = (v: unknown): v is AccentName => typeof v === "string" && (ACCENTS as readonly string[]).includes(v);
+export const isHexAccent = (v: unknown): v is `#${string}` => typeof v === "string" && HEX.test(v);
+export const isAccent = (v: unknown): v is Accent => isAccentName(v) || isHexAccent(v);
+/** An accent as it is stored: names as they are, colours as lowercase "#rrggbb". "#abc" grows to "#aabbcc". */
+export function tidyAccent(v: string): Accent | null {
+  const t = v.trim().toLowerCase();
+  if (isAccentName(t)) return t;
+  const short = /^#?([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(t);
+  if (short) return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`;
+  const long = /^#?([0-9a-f]{6})$/.exec(t);
+  return long ? `#${long[1]}` : null;
+}
 
 /** The accent a new printer starts with: the next one after those already in use, cycling round. */
-export function nextAccent(taken: readonly string[]): Accent {
+export function nextAccent(taken: readonly string[]): AccentName {
   const counts = ACCENTS.map((a) => taken.filter((t) => t === a).length);
   const least = Math.min(...counts);
   return ACCENTS[counts.indexOf(least)]!;
