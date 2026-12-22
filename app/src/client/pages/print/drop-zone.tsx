@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState, type Ref } from "react";
 
-import { useMe } from "@client/lib/api";
-import { buttonClass } from "@client/ui/button";
-import { Creature, type Pose } from "@client/ui/creature";
+import { Button } from "@client/ui/button";
 import { PixelIcon } from "@client/ui/pixel/icons";
 
-import { DropDoodle, PlusDoodle } from "./doodles";
+import { PlusDoodle } from "./doodles";
 
 /** True while files are dragged anywhere over the window. Drops land wherever they are let go. */
 export function useWindowDrop(onFiles: (files: File[]) => void) {
@@ -74,43 +72,26 @@ export function FileInput({ ref, onFiles }: { ref: Ref<HTMLInputElement>; onFile
   );
 }
 
-/** Your own creature, if we know who you are yet. */
-export function MyCreature({ pose, size, flip = true, className = "" }: { pose: Pose; size: number; flip?: boolean; className?: string }) {
-  const me = useMe();
-  return me.data ? <Creature seed={me.data.id} size={size} pose={pose} flip={flip} className={className} /> : null;
-}
-
-/** Before any file: one big, friendly place to drop them, or click to pick them. */
+/**
+ * Before any file: a calm invitation and one button. Files can be dropped
+ * anywhere on the page (see useWindowDrop); while they hover, the words say
+ * so and the buddy comes over.
+ */
 export function DropZone({ over, disabled, error, onBrowse }: { over: boolean; disabled?: boolean; error: string | null; onBrowse: () => void }) {
-  const [near, setNear] = useState(false);
-  const pose = over ? "cheer" : error ? "sad" : near ? "hop" : "idle";
   return (
-    <div className="flex flex-col gap-2.5">
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={onBrowse}
-        onPointerEnter={() => setNear(true)}
-        onPointerLeave={() => setNear(false)}
-        aria-describedby={error ? "drop-error" : "drop-what"}
-        className={`squared group relative flex min-h-[21rem] w-full flex-col items-center justify-center gap-1 overflow-hidden rounded-[22px_14px_26px_16px/16px_24px_14px_22px] border-[2.5px] border-dashed px-5 pb-8 pt-7 text-center transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[24rem] ${
-          over ? "border-text bg-done-wash" : "border-[color-mix(in_srgb,var(--color-faint)_70%,var(--color-rule))] bg-link-wash/50 hover:border-link hover:bg-link-wash"
-        }`}
-      >
-        <span className="relative mb-3 block w-[300px] max-w-full sm:w-[340px]">
-          <DropDoodle hungry={over || near} className="h-auto w-full" />
-          <MyCreature pose={pose} size={72} className="absolute bottom-0 right-0" />
-        </span>
-        <span className="font-hand block text-[1.6rem] font-bold leading-tight text-text sm:text-[1.85rem]">{over ? "Let go to add them" : "Drop your files here"}</span>
-        <span id="drop-what" className="block text-[0.95rem] text-quiet">
-          STL or 3MF. Several at once is fine.
-        </span>
-        <span aria-hidden className={`${buttonClass({ kind: "main", size: "m" })} pointer-events-none mt-4 ${over ? "invisible" : ""}`}>
-          <PixelIcon name="upload" size={18} />
-          Choose files
-        </span>
-      </button>
-      {error && <DropError error={error} />}
+    <div className="flex flex-col items-center gap-1.5 px-2 pb-6 pt-8 text-center sm:pb-8 sm:pt-12">
+      <span className="font-hand block text-[1.6rem] font-bold leading-tight text-text sm:text-[1.85rem]">{over ? "Let go to add them" : "Drop your files here"}</span>
+      <span id="drop-what" className="block text-[0.95rem] text-quiet">
+        STL or 3MF, anywhere on this page. Several at once is fine.
+      </span>
+      <Button kind="main" icon="upload" onClick={onBrowse} disabled={disabled} aria-describedby={error ? "drop-error" : "drop-what"} className={`mt-4 ${over ? "invisible" : ""}`}>
+        Choose files
+      </Button>
+      {error && (
+        <div className="mt-2">
+          <DropError error={error} />
+        </div>
+      )}
     </div>
   );
 }
@@ -136,10 +117,9 @@ export function AddTile({ over, disabled, size, onBrowse }: { over: boolean; dis
 /** Over the whole composer while files hover anywhere on the page. */
 export function DropOverlay() {
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-2 z-20 flex justify-center rounded-[22px_14px_26px_16px/16px_24px_14px_22px] border-[2.5px] border-dashed border-text bg-done-wash/90">
+    <div aria-hidden className="pointer-events-none absolute inset-0 z-20 flex justify-center rounded-[inherit] bg-done-wash/90">
       {/* A tall composer may run past the screen: keep the words where the eye is. */}
       <div className="pp-pop sticky top-[30vh] mt-[min(12rem,20vh)] flex h-fit flex-col items-center gap-2 pb-10">
-        <MyCreature pose="cheer" size={72} />
         <span className="font-hand text-[1.6rem] font-bold text-text">Let go to add them</span>
       </div>
     </div>

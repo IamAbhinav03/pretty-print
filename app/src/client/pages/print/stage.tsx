@@ -7,7 +7,6 @@ import { colourOf } from "@shared/filaments";
 import { formatGrams, formatSize } from "@shared/format";
 
 import { TurnDoodle } from "./doodles";
-import { MyCreature } from "./drop-zone";
 import { UNPICKED } from "./use-picture";
 import type { Draft } from "./use-parts";
 
@@ -17,11 +16,11 @@ const ModelViewer = lazy(() => import("@client/ui/model-viewer"));
  * The selected part, large and in 3D, in the colour picked for it. It is read
  * from the file still on this computer, so it shows before the upload is done.
  */
-export function PartStage({ draft, index, count }: { draft: Draft; index: number; count: number }) {
+export function PartStage({ draft, index, count, busy }: { draft: Draft; index: number; count: number; /** Files are still going up: the buddy sits here and works. */ busy?: boolean }) {
   const colour = colourOf(draft.material, draft.colourName);
   return (
     <figure className="m-0">
-      <div className="px squared relative aspect-[4/3] overflow-hidden bg-(--ui-picture) [--px-c:var(--color-rule)] sm:aspect-[16/10]">
+      <div data-buddy={busy ? "busy" : undefined} className="px squared relative aspect-[4/3] overflow-hidden bg-(--ui-picture) [--px-c:var(--color-rule)] sm:aspect-[16/10]">
         <Suspense fallback={<Waiting />}>
           {/* A new viewer per part, so each starts turning on its own; a new colour paints the one showing. */}
           <ModelViewer key={draft.key} url={draft.url} format={draft.format} colour={colour?.hex ?? UNPICKED} label={draft.file.name} className="size-full" />
@@ -32,8 +31,6 @@ export function PartStage({ draft, index, count }: { draft: Draft; index: number
             {index + 1} of {count}
           </span>
         )}
-        {/* Your creature keeps you company, busy while the file goes up. */}
-        <MyCreature pose={!draft.upload && !draft.failed ? "walk" : "idle"} size={48} flip={false} className="pointer-events-none absolute bottom-1 left-2" />
         <span className="pointer-events-none absolute bottom-2.5 right-3 flex items-center gap-1 text-[0.78rem] text-quiet">
           <TurnDoodle size={16} />
           Drag to turn it

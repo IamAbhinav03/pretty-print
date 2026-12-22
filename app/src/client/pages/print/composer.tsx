@@ -144,7 +144,8 @@ export function Composer({ onSent }: { onSent: (job: JobView) => void }) {
   }
 
   return (
-    <Card as="section" aria-labelledby="new-print" className="relative p-5 sm:p-6">
+    <Card as="section" aria-labelledby="new-print" data-buddy="drop" className="relative isolate p-5 sm:p-6">
+      {over && !shown && <span aria-hidden className="pointer-events-none absolute inset-0 -z-10 rounded-[inherit] bg-done-wash" />}
       <FileInput ref={picker} onFiles={take} />
       {drafts.map((d) => (
         <PartWork key={d.key} draft={d} onChange={(next) => change(d.key, next)} />
@@ -181,7 +182,7 @@ export function Composer({ onSent }: { onSent: (job: JobView) => void }) {
           {over && <DropOverlay />}
           <fieldset disabled={sending} className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0">
             <div className="pp-rise flex flex-col gap-3">
-              <PartStage draft={shown} index={shownAt} count={drafts.length} />
+              <PartStage draft={shown} index={shownAt} count={drafts.length} busy={drafts.some((d) => !d.upload && !d.failed)} />
               <PartStrip drafts={drafts} selected={shown.key} over={over} disabled={sending} onSelect={setPicked} onRemove={drop} onBrowse={browse} />
               {dropError && <DropError error={dropError} />}
             </div>
