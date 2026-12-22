@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   LARGE_NAME,
+  NO_LIGHT_NAME,
   SMALL_NAME,
   ZipError,
   addPrinterPictures,
@@ -10,6 +11,7 @@ import {
   pngSize,
   printerPictureProblem,
   withPictureRelationships,
+  withThumbnailKeys,
   withPngType,
 } from "@server/bambu/printer-picture";
 
@@ -83,7 +85,7 @@ describe("addPrinterPictures", () => {
     const after = addPrinterPictures(before, pictures);
     const files = unzipSync(after);
     expect(Object.keys(files).sort()).toEqual(
-      ["3D/3dmodel.model", "Metadata/plate_1.gcode", "Metadata/plate_1.gcode.md5", "Metadata/slice_info.config", "[Content_Types].xml", "_rels/.rels", LARGE_NAME, SMALL_NAME].sort(),
+      ["3D/3dmodel.model", "Metadata/plate_1.gcode", "Metadata/plate_1.gcode.md5", "Metadata/slice_info.config", "[Content_Types].xml", "_rels/.rels", LARGE_NAME, SMALL_NAME, NO_LIGHT_NAME].sort(),
     );
     expect(files[LARGE_NAME]).toEqual(pictures.large);
     expect(files[SMALL_NAME]).toEqual(pictures.small);
@@ -118,7 +120,7 @@ describe("addPrinterPictures", () => {
     const once = addPrinterPictures(before, pictures);
     const twice = addPrinterPictures(once, { large: png(512, 512, 3), small: png(128, 128, 4) });
     const files = unzipSync(twice);
-    expect(Object.keys(files).filter((n) => n.endsWith(".png"))).toHaveLength(2);
+    expect(Object.keys(files).filter((n) => n.endsWith(".png"))).toHaveLength(3);
     expect(files[LARGE_NAME]![39]).toBe(3);
     expect(files[SMALL_NAME]![39]).toBe(4);
     expect(strFromU8(files["[Content_Types].xml"]!).match(/Extension="png"/g)).toHaveLength(1);
@@ -172,5 +174,36 @@ describe("the small helpers", () => {
     expect(withPngType('<Types><Default Extension="png" ContentType="image/png"/></Types>')).toBeNull();
     expect(withPngType("<Types>\n</Types>")).toContain('Extension="png"');
     expect(withPictureRelationships(RELS_LIKE_THE_CLI)).toBeNull();
+  });
+});
+
+describe("naming the picture in the plate's settings", () => {
+  const cli = `<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <object id="2">
+    <metadata key="name" value="J-J8XC6-1 M10 bolt"/>
+  </object>
+  <plate>
+    <metadata key="plater_id" value="1"/>
+    <metadata key="plater_name" value=""/>
+    <metadata key="gcode_file" value="Metadata/plate_1.gcode"/>
+  </plate>
+  <assemble>
+  </assemble>
+</config>
+`;
+
+  it("adds thumbnail_file and thumbnail_no_light_file right after gcode_file, as Bambu Studio does", () => {
+    const out = withThumbnailKeys(cli)!;
+    expect(out).toContain(
+      `    <metadata key="gcode_file" value="Metadata/plate_1.gcode"/>\n    <metadata key="thumbnail_file" value="Metadata/plate_1.png"/>\n    <metadata key="thumbnail_no_light_file" value="Metadata/plate_no_light_1.png"/>\n  </plate>`,
+    );
+    // Nothing else moves.
+    expect(out.replace(/\n\s*<metadata key="thumbnail[^\n]*/g, "")).toBe(cli);
+  });
+
+  it("leaves settings that already name the picture alone, and ones without a plate", () => {
+    expect(withThumbnailKeys(withThumbnailKeys(cli)!)).toBeNull();
+    expect(withThumbnailKeys("<config></config>")).toBeNull();
   });
 });

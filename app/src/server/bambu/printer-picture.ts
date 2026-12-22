@@ -21,6 +21,9 @@ export const PRINTER_PICTURE = { large: 512, small: 128 } as const;
 
 export const LARGE_NAME = "Metadata/plate_1.png";
 export const SMALL_NAME = "Metadata/plate_1_small.png";
+/** Bambu Studio also writes the picture without lighting; the plate's settings name both. */
+export const NO_LIGHT_NAME = "Metadata/plate_no_light_1.png";
+const MODEL_SETTINGS = "Metadata/model_settings.config";
 const CONTENT_TYPES = "[Content_Types].xml";
 const RELS = "_rels/.rels";
 
@@ -288,6 +291,28 @@ export function withPictureRelationships(xml: string): string | null {
   return xml.replace(/<\/Relationships>/, `${lines.join("")}</Relationships>`);
 }
 
+/**
+ * Metadata/model_settings.config with the plate's picture named in it, as
+ * Bambu Studio writes it (thumbnail_file and thumbnail_no_light_file, right
+ * after gcode_file), or null when it already names them or has no plate.
+ */
+export function withThumbnailKeys(xml: string): string | null {
+  const plate = /<plate>([\s\S]*?)<\/plate>/.exec(xml);
+  if (!plate) return null;
+  const body = plate[1]!;
+  const keys: Array<[string, string]> = [
+    ["thumbnail_file", LARGE_NAME],
+    ["thumbnail_no_light_file", NO_LIGHT_NAME],
+  ];
+  const missing = keys.filter(([key]) => !new RegExp(`key\\s*=\\s*["']${key}["']`).test(body));
+  if (missing.length === 0) return null;
+  const indent = /\n([ \t]*)<metadata\b/.exec(body)?.[1] ?? "    ";
+  const lines = missing.map(([key, value]) => `${indent}<metadata key="${key}" value="${value}"/>`).join("\n");
+  const gcode = /([ \t]*<metadata\b[^>]*key\s*=\s*["']gcode_file["'][^>]*\/>)/.exec(body);
+  const next = gcode ? body.replace(gcode[1]!, `${gcode[1]}\n${lines}`) : body.replace(/\s*$/, `\n${lines}\n  `);
+  return xml.slice(0, plate.index) + `<plate>${next}</plate>` + xml.slice(plate.index + plate[0].length);
+}
+
 /** The sliced plate with the printer's pictures in it. Pictures already there are replaced. */
 export function addPrinterPictures(input: Uint8Array, pictures: { large: Uint8Array; small: Uint8Array }, when = new Date()): Uint8Array {
   const zip = plain(input);
@@ -304,7 +329,13 @@ export function addPrinterPictures(input: Uint8Array, pictures: { large: Uint8Ar
     const changed = withPictureRelationships(new TextDecoder().decode(contentsOf(zip, rels)));
     if (changed) put.set(RELS, new TextEncoder().encode(changed));
   }
+  const settings = find(MODEL_SETTINGS);
+  if (settings) {
+    const changed = withThumbnailKeys(new TextDecoder().decode(contentsOf(zip, settings)));
+    if (changed) put.set(MODEL_SETTINGS, new TextEncoder().encode(changed));
+  }
   put.set(LARGE_NAME, pictures.large);
   put.set(SMALL_NAME, pictures.small);
+  put.set(NO_LIGHT_NAME, pictures.large);
   return rewriteZip(zip, put, when);
 }
