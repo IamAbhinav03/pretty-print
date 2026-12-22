@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { Client } from "basic-ftp";
 
-import { DATA_DIR } from "@server/storage";
+import { appWorkDir } from "@server/storage";
 
 import { DEV_MODE_HELP, ackError, ackSucceeded } from "./ack";
 import type { PrinterLink } from "./link";
@@ -90,7 +90,7 @@ function mapping(tray: number | null) {
 }
 
 /**
- * A copy of the plate with the printer's pictures in it, in DATA_DIR/work,
+ * A copy of the plate with the printer's pictures in it, in the app's own scratch folder,
  * or null when they could not be added (the print still goes, without them).
  * The caller deletes the copy.
  */
@@ -111,7 +111,7 @@ function withPictures(localFile: string, pictures: { large: string; small: strin
 export async function uploadAndPrint(link: PrinterLink, options: PrintOptions) {
   if (link.state.commandsAllowed === false) throw new Error(DEV_MODE_HELP);
   const remoteName = `${options.taskName}.gcode.3mf`;
-  const copy = path.join(DATA_DIR, "work", `send-${crypto.randomUUID()}.gcode.3mf`);
+  const copy = path.join(appWorkDir(), `send-${crypto.randomUUID()}.gcode.3mf`);
   try {
     const file = (options.pictures && withPictures(options.localFile, options.pictures, copy)) || options.localFile;
     await uploadToPrinter(options.host, options.accessCode, file, remoteName);

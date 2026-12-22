@@ -13,7 +13,7 @@ import { linkKindOf } from "@server/links/config";
 import { extractGcode } from "@server/links/gcode-file";
 import type { OtherLink } from "@server/links/monitor";
 import { getPlateById, type PlateRow } from "@server/plates";
-import { DATA_DIR, dataPath } from "@server/storage";
+import { appWorkDir, dataPath } from "@server/storage";
 import type { SendInput } from "@shared/api";
 import { sendProblem } from "@shared/nozzles";
 import { lookOf } from "@shared/printer-look";
@@ -89,8 +89,7 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<vo
  * and so on) do not apply here.
  */
 async function sendGcode(link: OtherLink, outputPath: string, taskName: string) {
-  const work = path.join(DATA_DIR, "work");
-  fs.mkdirSync(work, { recursive: true });
+  const work = appWorkDir();
   // Its own folder, so two sends never share a file name.
   const dir = fs.mkdtempSync(path.join(work, "send-"));
   const file = path.join(dir, `${taskName}.gcode`);

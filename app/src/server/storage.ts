@@ -20,6 +20,17 @@ import type { ModelFormat } from "@shared/geometry/types";
 export const DATA_DIR = path.resolve(process.env.DATA_DIR ?? path.join(process.cwd(), "..", "data"));
 export const MODELS_DIR = path.resolve(process.env.MODELS_DIR ?? path.join(process.cwd(), "..", "models"));
 export const MODELS_PREFIX = "models/";
+
+/**
+ * The app's own scratch folder for files on their way to a printer. Not
+ * DATA_DIR/work: the slicer runs as root and owns that one, and the app runs
+ * as an ordinary user, so it could not write there.
+ */
+export function appWorkDir(): string {
+  const dir = path.join(DATA_DIR, "app-work");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
 const PICTURE_DIR = "pictures";
 const MAX_PICTURE_BYTES = 2 * 1024 * 1024;
 
