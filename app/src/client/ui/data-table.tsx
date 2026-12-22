@@ -1,0 +1,232 @@
+import { AnimatePresence, motion } from "motion/react";
+import { Fragment, type ReactNode } from "react";
+
+import { Button, IconButton } from "./button";
+import { Checkbox, type Checked } from "./checkbox";
+import { PixelIcon } from "./pixel/icons";
+
+/*
+ * The table for long lists. Optional tick boxes on every row, a tick box for
+ * the whole page, rows that open to show their parts, sortable headings,
+ * and a click on the row itself to open it.
+ */
+
+export type Column<T> = {
+  key: string;
+  header: ReactNode;
+  cell: (row: T) => ReactNode;
+  /** CSS width, like "7rem" or "30%". */
+  width?: string;
+  align?: "left" | "right" | "center";
+  /** Sort key sent back through `sort.onChange`. */
+  sort?: string;
+  /** Hide on narrow screens. */
+  wide?: boolean;
+};
+
+export type SubRow = { key: string; checked?: Checked; onToggle?: (next: boolean) => void; label?: string; cells: Record<string, ReactNode> };
+
+export type Sort = { key: string; dir: "asc" | "desc" };
+
+export function DataTable<T>({
+  rows,
+  rowKey,
+  columns,
+  select,
+  subRows,
+  open,
+  onOpenToggle,
+  onRowClick,
+  active,
+  sort,
+  onSort,
+  empty,
+  loading,
+  caption,
+}: {
+  rows: T[];
+  rowKey: (row: T) => string;
+  columns: Column<T>[];
+  select?: {
+    checked: (row: T) => Checked;
+    onToggle: (row: T, next: boolean, shiftKey: boolean) => void;
+    all: Checked;
+    onAll: (next: boolean) => void;
+    label: (row: T) => string;
+  };
+  /** Rows under a row, shown when it is open. */
+  subRows?: (row: T) => SubRow[];
+  open?: ReadonlySet<string>;
+  onOpenToggle?: (key: string) => void;
+  onRowClick?: (row: T) => void;
+  /** The row whose drawer is open. */
+  active?: string | null;
+  sort?: Sort;
+  onSort?: (sort: Sort) => void;
+  empty?: ReactNode;
+  loading?: boolean;
+  caption: string;
+}) {
+  const align = (a?: Column<T>["align"]) => (a === "right" ? "text-right" : a === "center" ? "text-center" : "text-left");
+  const lead = (select ? 1 : 0) + (subRows ? 1 : 0);
+  return (
+    <div className="px px-card overflow-x-auto">
+      <table className="w-full min-w-[56rem] border-collapse text-[0.9rem]">
+        <caption className="sr-only">{caption}</caption>
+        <thead className="sticky top-0 z-10 bg-well">
+          <tr className="border-b border-rule text-[0.78rem] font-semibold uppercase tracking-[0.05em] text-quiet">
+            {select && (
+              <th className="w-11 py-2.5 pl-4 pr-1">
+                <Checkbox checked={select.all} onChange={(next) => select.onAll(next)} label="Pick every row on this page" />
+              </th>
+            )}
+            {subRows && <th className="w-8" aria-label="Open" />}
+            {columns.map((c) => {
+              const on = sort?.key === c.sort;
+              return (
+                <th key={c.key} scope="col" className={`whitespace-nowrap px-3 py-2.5 font-semibold ${align(c.align)} ${c.wide ? "max-xl:hidden" : ""}`} style={{ width: c.width }} aria-sort={on ? (sort!.dir === "asc" ? "ascending" : "descending") : undefined}>
+                  {c.sort && onSort ? (
+                    <button
+                      type="button"
+                      onClick={() => onSort({ key: c.sort!, dir: on && sort!.dir === "desc" ? "asc" : "desc" })}
+                      className={`inline-flex items-center gap-1 uppercase hover:text-text ${on ? "text-text" : ""}`}
+                    >
+                      {c.header}
+                      <PixelIcon name={on ? (sort!.dir === "asc" ? "up" : "down") : "sort"} size={12} className={on ? "" : "opacity-50"} />
+                    </button>
+                  ) : (
+                    c.header
+                  )}
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {loading
+            ? Array.from({ length: 6 }, (_, i) => (
+                <tr key={i} className="border-b border-rule/70">
+                  <td colSpan={columns.length + lead} className="px-4 py-3">
+                    <span className="block h-8 bg-[linear-gradient(90deg,#ebe9f2_0%,#f6f5fa_50%,#ebe9f2_100%)] bg-[length:200%_100%] motion-safe:animate-[px-shimmer_1.4s_linear_infinite]" />
+                  </td>
+                </tr>
+              ))
+            : rows.map((row, i) => {
+                const key = rowKey(row);
+                const isOpen = open?.has(key) ?? false;
+                const checked = select?.checked(row) ?? false;
+                const subs = isOpen && subRows ? subRows(row) : [];
+                return (
+                  <Fragment key={key}>
+                    <tr
+                      onClick={onRowClick ? () => onRowClick(row) : undefined}
+                      className={`group border-b border-rule/70 transition-colors motion-safe:animate-[px-rise_220ms_ease-out_both] ${onRowClick ? "cursor-pointer" : ""} ${
+                        active === key ? "bg-link-wash" : checked ? "bg-flame-wash/60" : "hover:bg-well"
+                      }`}
+                      style={{ animationDelay: `${Math.min(i, 20) * 14}ms` }}
+                    >
+                      {select && (
+                        <td className="py-2 pl-4 pr-1 align-middle" onClick={(e) => e.stopPropagation()}>
+                          <Checkbox checked={checked} onChange={(next, e) => select.onToggle(row, next, e.shiftKey)} label={select.label(row)} />
+                        </td>
+                      )}
+                      {subRows && (
+                        <td className="py-2 align-middle" onClick={(e) => e.stopPropagation()}>
+                          <IconButton icon={isOpen ? "down" : "right"} label={isOpen ? "Hide parts" : "Show parts"} size="s" onClick={() => onOpenToggle?.(key)} aria-expanded={isOpen} />
+                        </td>
+                      )}
+                      {columns.map((c) => (
+                        <td key={c.key} className={`px-3 py-2 align-middle ${align(c.align)} ${c.wide ? "max-xl:hidden" : ""}`}>
+                          {c.cell(row)}
+                        </td>
+                      ))}
+                    </tr>
+                    <AnimatePresence initial={false}>
+                      {subs.map((s) => (
+                        <motion.tr
+                          key={s.key}
+                          initial={{ opacity: 0, y: -4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.14 }}
+                          className={`border-b border-rule/50 ${s.checked === true ? "bg-flame-wash/40" : "bg-well/70"}`}
+                        >
+                          {select && (
+                            <td className="py-1.5 pl-4 pr-1">
+                              {s.onToggle && <Checkbox checked={s.checked ?? false} onChange={(next) => s.onToggle!(next)} label={s.label ?? s.key} />}
+                            </td>
+                          )}
+                          {subRows && (
+                            <td className="py-1.5">
+                              <span aria-hidden className="ml-3.5 block h-5 w-3 border-b-2 border-l-2 border-rule" />
+                            </td>
+                          )}
+                          {columns.map((c) => (
+                            <td key={c.key} className={`px-3 py-1.5 text-[0.86rem] ${align(c.align)} ${c.wide ? "max-xl:hidden" : ""}`}>
+                              {s.cells[c.key] ?? null}
+                            </td>
+                          ))}
+                        </motion.tr>
+                      ))}
+                    </AnimatePresence>
+                  </Fragment>
+                );
+              })}
+        </tbody>
+      </table>
+      {!loading && rows.length === 0 && <div className="px-6 py-10">{empty}</div>}
+    </div>
+  );
+}
+
+/** Page numbers under a table. */
+export function Pager({ page, pages, total, onPage, noun = "prints" }: { page: number; pages: number; total: number; onPage: (page: number) => void; noun?: string }) {
+  if (pages <= 1) return <p className="tnum mt-3 text-[0.86rem] text-quiet">{total} {noun}</p>;
+  return (
+    <div className="mt-3 flex items-center justify-between gap-3">
+      <p className="tnum text-[0.86rem] text-quiet">
+        {total} {noun} · page {page} of {pages}
+      </p>
+      <div className="flex gap-2">
+        <Button size="s" icon="left" onClick={() => onPage(page - 1)} disabled={page <= 1}>
+          Back
+        </Button>
+        <Button size="s" trail="right" onClick={() => onPage(page + 1)} disabled={page >= pages}>
+          Next
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** The bar that springs up while rows are picked: what is picked, and what to do with it. */
+export function SelectionBar({ count, summary, children, onClear }: { count: number; summary: ReactNode; children: ReactNode; onClear: () => void }) {
+  return (
+    <AnimatePresence>
+      {count > 0 && (
+        <motion.div
+          className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center px-4"
+          initial={{ y: 90, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={{ y: 90, opacity: 0 }}
+          transition={{ type: "spring", stiffness: 520, damping: 32 }}
+        >
+          <div className="px pointer-events-auto flex max-w-full flex-wrap items-center gap-x-4 gap-y-2 bg-night py-2.5 pl-4 pr-2.5 text-white [--px-b:2px] [--px-c:var(--color-night)] [--px-d:4px] [--px-dc:var(--color-flame)]">
+            <span className="flex items-center gap-2.5 text-[0.92rem]">
+              <motion.span key={count} initial={{ scale: 1.5 }} animate={{ scale: 1 }} className="tnum grid h-6 min-w-6 place-items-center bg-flame px-1.5 font-pixel text-[0.95rem] text-text">
+                {count}
+              </motion.span>
+              {summary}
+            </span>
+            <span className="flex items-center gap-2">
+              {children}
+              <Button kind="dark" size="s" onClick={onClear}>
+                Clear
+              </Button>
+            </span>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

@@ -1,0 +1,135 @@
+import { useId, type ComponentProps, type ReactNode } from "react";
+
+import { PixelIcon } from "./pixel/icons";
+
+/*
+ * Boxes you type in. Each sits in a Field: label on top, the box, then a
+ * hint or, when something is wrong, the reason in red.
+ */
+
+export const boxClass = (error?: boolean, off?: boolean) =>
+  `px w-full bg-card text-[0.95rem] text-text outline-none transition-colors placeholder:text-faint ${
+    off ? "bg-[#f1f0f5] text-faint cursor-not-allowed [--px-c:#d3d1df]" : error ? "[--px-c:var(--color-back)] [--px-b:2px]" : "[--px-c:#c9c6da] hover:[--px-c:#a9a6bf] focus:[--px-b:2px] focus:[--px-c:var(--color-link)] focus-within:[--px-b:2px] focus-within:[--px-c:var(--color-link)]"
+  }`;
+
+export function Field({
+  label,
+  hideLabel,
+  hint,
+  error,
+  optional,
+  htmlFor,
+  children,
+  className = "",
+}: {
+  label: string;
+  hideLabel?: boolean;
+  hint?: ReactNode;
+  error?: string | null;
+  optional?: boolean;
+  htmlFor: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={`flex min-w-0 flex-col gap-1.5 ${className}`}>
+      <label htmlFor={htmlFor} className={hideLabel ? "sr-only" : "flex items-baseline gap-2 text-[0.86rem] font-semibold text-text"}>
+        {label}
+        {optional && <span className="text-[0.8rem] font-normal text-faint">optional</span>}
+      </label>
+      {children}
+      {error ? (
+        <p id={`${htmlFor}-error`} className="flex items-center gap-1.5 text-[0.84rem] font-medium text-back-deep">
+          <PixelIcon name="warning" size={12} />
+          {error}
+        </p>
+      ) : (
+        hint && <p className="text-[0.84rem] leading-snug text-quiet">{hint}</p>
+      )}
+    </div>
+  );
+}
+
+type Common = { label: string; hideLabel?: boolean; hint?: ReactNode; error?: string | null; optional?: boolean; className?: string };
+
+export function TextField({ label, hideLabel, hint, error, optional, className, ...input }: Common & Omit<ComponentProps<"input">, "className">) {
+  const id = useId();
+  return (
+    <Field label={label} hideLabel={hideLabel} hint={hint} error={error} optional={optional} htmlFor={id} className={className}>
+      <input id={id} aria-invalid={Boolean(error) || undefined} aria-describedby={error ? `${id}-error` : undefined} className={`${boxClass(Boolean(error), input.disabled)} h-10 px-3`} {...input} />
+    </Field>
+  );
+}
+
+export function TextArea({ label, hideLabel, hint, error, optional, className, rows = 3, ...input }: Common & Omit<ComponentProps<"textarea">, "className">) {
+  const id = useId();
+  return (
+    <Field label={label} hideLabel={hideLabel} hint={hint} error={error} optional={optional} htmlFor={id} className={className}>
+      <textarea id={id} rows={rows} aria-invalid={Boolean(error) || undefined} className={`${boxClass(Boolean(error), input.disabled)} resize-y px-3 py-2 leading-snug`} {...input} />
+    </Field>
+  );
+}
+
+/** A plain number box with − and + either side. No tiny spinner arrows. */
+export function NumberField({
+  label,
+  hideLabel,
+  hint,
+  error,
+  value,
+  onChange,
+  min = 1,
+  max = 99,
+  className,
+  compact,
+}: Common & { value: number; onChange: (n: number) => void; min?: number; max?: number; compact?: boolean }) {
+  const id = useId();
+  const set = (n: number) => onChange(Math.max(min, Math.min(max, Math.round(n) || min)));
+  const step = "grid h-full w-8 place-items-center text-quiet hover:bg-text/[0.06] hover:text-text disabled:opacity-30";
+  return (
+    <Field label={label} hideLabel={hideLabel} hint={hint} error={error} htmlFor={id} className={className}>
+      <div className={`${boxClass(Boolean(error))} flex ${compact ? "h-9 w-[7.5rem]" : "h-10 w-[8.5rem]"} items-stretch`}>
+        <button type="button" className={step} onClick={() => set(value - 1)} disabled={value <= min} aria-label="One fewer" tabIndex={-1}>
+          <PixelIcon name="minus" size={12} />
+        </button>
+        <input
+          id={id}
+          inputMode="numeric"
+          className="plain-number tnum w-full min-w-0 bg-transparent text-center font-semibold outline-none"
+          value={value}
+          onChange={(e) => set(Number(e.target.value.replace(/\D/g, "")))}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowUp") set(value + 1);
+            if (e.key === "ArrowDown") set(value - 1);
+          }}
+        />
+        <button type="button" className={step} onClick={() => set(value + 1)} disabled={value >= max} aria-label="One more" tabIndex={-1}>
+          <PixelIcon name="plus" size={12} />
+        </button>
+      </div>
+    </Field>
+  );
+}
+
+/** Search as you type. Escape clears it. */
+export function SearchField({ value, onChange, placeholder = "Search", label = "Search", className = "" }: { value: string; onChange: (v: string) => void; placeholder?: string; label?: string; className?: string }) {
+  return (
+    <label className={`${boxClass()} relative flex h-10 items-center gap-2 px-3 ${className}`}>
+      <span className="sr-only">{label}</span>
+      <PixelIcon name="search" size={18} className="text-quiet" />
+      <input
+        type="search"
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && onChange("")}
+        className="h-full min-w-0 flex-1 bg-transparent outline-none [&::-webkit-search-cancel-button]:hidden"
+      />
+      {value && (
+        <button type="button" onClick={() => onChange("")} aria-label="Clear search" className="grid size-6 place-items-center text-quiet hover:text-text">
+          <PixelIcon name="x" size={12} />
+        </button>
+      )}
+    </label>
+  );
+}
