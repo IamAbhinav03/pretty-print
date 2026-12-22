@@ -32,6 +32,8 @@ export interface Link {
   ): Promise<void>;
   /** Pick up, park, heat, load or unload one toolhead of a toolchanger (0-based index). Undefined when the printer is not one. */
   toolheadAction?(index: number, action: ToolheadActionInput): Promise<void>;
+  /** Wake a camera that sleeps until asked (the Snapmaker U1's). Call it again every half minute while someone watches. */
+  wakeCamera?(): Promise<void>;
   /** Where its camera is, if it has one. A snapshot is a JPEG to fetch again and again. */
   camera(): Promise<
     | { kind: "mjpeg"; url: string }

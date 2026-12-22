@@ -367,6 +367,13 @@ async function proxyMjpeg(
 }
 
 const SNAPSHOT_EVERY_MS = 500;
+const WAKE_EVERY_MS = 30_000;
+
+function sameBytes(a: Uint8Array, b: Uint8Array) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 
 /** One JPEG from a snapshot camera, or null when it did not answer with one. */
 async function fetchSnapshot(
@@ -400,7 +407,16 @@ async function streamSnapshots(
   url: string,
   check: boolean,
   signal: AbortSignal,
+  wake?: () => Promise<void>,
 ): Promise<Response> {
+  // A sleeping camera (the U1's) is woken first and kept awake while watched.
+  let wokeAt = 0;
+  const keepAwake = async () => {
+    if (!wake || Date.now() - wokeAt < WAKE_EVERY_MS) return;
+    wokeAt = Date.now();
+    await wake().catch(() => {});
+  };
+  await keepAwake();
   const first = await fetchSnapshot(url, signal);
   if (!first)
     throw new HttpError(
@@ -423,17 +439,23 @@ async function streamSnapshots(
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let next: Uint8Array | null = first;
+      let last: Uint8Array | null = null;
       let misses = 0;
       while (!signal.aborted) {
         const began = Date.now();
         if (next) {
           misses = 0;
-          try {
-            controller.enqueue(frame(next));
-          } catch {
-            return;
+          // The same picture again is not sent twice.
+          if (!last || !sameBytes(last, next)) {
+            try {
+              controller.enqueue(frame(next));
+            } catch {
+              return;
+            }
+            last = next;
           }
         } else if (++misses >= 6) break;
+        await keepAwake();
         const wait = Math.max(0, SNAPSHOT_EVERY_MS - (Date.now() - began));
         await new Promise<void>((resolve) => {
           const t = setTimeout(resolve, wait);
@@ -705,9 +727,16 @@ export const printerRoutes = new Hono()
     let target: CameraTarget;
     if (printer.link === "bambu") target = cameraOf(printer);
     else {
-      const found = await otherCameraOf(printer, getOtherLink(printer.id));
+      const other = getOtherLink(printer.id);
+      const found = await otherCameraOf(printer, other);
       if (found.kind === "snapshot")
-        return streamSnapshots(printer, found.url, check, signal);
+        return streamSnapshots(
+          printer,
+          found.url,
+          check,
+          signal,
+          other?.wakeCamera ? () => other.wakeCamera!() : undefined,
+        );
       if (found.kind === "mjpeg")
         return proxyMjpeg(printer, found.url, check, signal);
       // Any RTSP stream goes through ffmpeg like Bambu's; its login, if any, is in the address.

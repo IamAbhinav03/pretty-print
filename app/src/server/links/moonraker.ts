@@ -645,6 +645,16 @@ export class MoonrakerLink implements Link {
     await this.gcode(toolheadGcode(index, action));
   }
 
+  /**
+   * The U1's camera sleeps until asked. camera.start_monitor (websocket only,
+   * as Snapmaker's own slicer sends it) makes it write a fresh monitor.jpg
+   * about once a second for a few minutes.
+   */
+  async wakeCamera() {
+    if (!isU1(this.config.model)) return;
+    await this.rpc("camera.start_monitor", { domain: "lan", interval: 0 });
+  }
+
   /** The U1's stock camera: a JPEG snapshot served on port 80. */
   private get snapshotUrl() {
     return `http://${this.config.host}/server/files/camera/monitor.jpg`;
