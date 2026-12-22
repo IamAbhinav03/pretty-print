@@ -2,11 +2,9 @@ import { useEffect, type ReactNode } from "react";
 
 import { Switch } from "@client/ui/checkbox";
 import { NumberField, TextArea } from "@client/ui/fields";
-import { Select, Swatch } from "@client/ui/select";
+import { Select } from "@client/ui/select";
 import { useToast } from "@client/ui/toast";
 import type { PrintOptions, PrinterView } from "@shared/api";
-import { hasNozzleChoice, mm, nozzleChoices, nozzleNoun, sizeProblem } from "@shared/nozzles";
-import { colourDistance, family } from "@shared/tray-match";
 import { BED_TYPES, BRIM_MODES, INFILL_PATTERNS, type PrintSettings } from "@shared/print-settings";
 
 import { isCustom, onPrinter, profileLabel, profilesOf, qualityOf, settle, settleNozzle, withProfile, type Choices } from "./choices";
@@ -26,9 +24,8 @@ type Props = {
   options: PrintOptions;
   /** The tab's material: it decides the filament profiles. */
   material: string;
-  colourName: string;
   colourHex: string;
-  /** The chosen printer as it is now (nozzles, what is loaded), once known. */
+  /** The chosen printer as it is now (nozzles, what is loaded), once known: the nozzle is picked from it, out of sight. */
   printerView: PrinterView | undefined;
   /** Fill an empty nozzle choice with the best one. */
   pickNozzle: boolean;
@@ -60,7 +57,7 @@ function Section({ tone, title, children }: { tone: keyof typeof SECTION_TONE; t
 }
 
 /** How one plate prints, in sections: everything is in view, nothing folded away. */
-export function Panel({ options, material, colourName, colourHex, printerView, pickNozzle, choices: asGiven, onChoose }: Props) {
+export function Panel({ options, material, colourHex, printerView, pickNozzle, choices: asGiven, onChoose }: Props) {
   const toast = useToast();
   const printer = options.find((p) => p.code === asGiven.printerCode) ?? options[0]!;
   // A value no select offers (another printer's profile, an old plate's) shows as the nearest one it does, never blank.
@@ -90,9 +87,6 @@ export function Panel({ options, material, colourName, colourHex, printerView, p
           onChange={(code) => onChoose(onPrinter(choices, printer, options.find((p) => p.code === code)!, material))}
           options={options.map((p) => ({ value: p.code, label: p.name, disabled: p.maintenance && p.code !== printer.code, hint: p.maintenance ? "Under maintenance" : `Bed ${p.bed.width} × ${p.bed.depth} mm, ${p.bed.height} mm tall` }))}
         />
-        {printerView && hasNozzleChoice(printerView, printerView.live) && (
-          <NozzlePicker view={printerView} material={material} colourName={colourName} colourHex={colourHex} value={choices.extruder} onChange={(extruder) => set({ extruder })} />
-        )}
         {profiles.length > 0 ? (
           <Select
             label="Filament profile"
@@ -174,59 +168,3 @@ export function Panel({ options, material, colourName, colourHex, printerView, p
   );
 }
 
-/** "red PLA", from what a nozzle reports. */
-const loadedWords = (s: { type: string | null; name: string | null }) => [s.name && s.name !== s.type ? s.name : null, s.type].filter(Boolean).join(" ");
-
-/** Which nozzle (H2) or toolhead (U1) prints the plate, with what is loaded on each. */
-function NozzlePicker({
-  view,
-  material,
-  colourName,
-  colourHex,
-  value,
-  onChange,
-}: {
-  view: PrinterView;
-  material: string;
-  colourName: string;
-  colourHex: string;
-  value: number | null;
-  onChange: (extruder: number) => void;
-}) {
-  const heads = nozzleChoices(view, view.live);
-  const online = view.live?.connection === "online";
-  const chosen = heads.find((h) => h.index === value);
-  const loaded = chosen?.sources.filter((s) => s.loaded) ?? [];
-  // On a toolchanger the toolhead is the spool: say when it holds something other than this plate's filament.
-  const other =
-    view.link !== "bambu" && loaded[0] && (family(loaded[0].type) !== family(material) || (loaded[0].colour != null && colourDistance(loaded[0].colour, colourHex) > 180))
-      ? loaded[0]
-      : null;
-  return (
-    <Select
-      label={nozzleNoun(view)}
-      value={value === null ? null : String(value)}
-      placeholder={`Pick a ${nozzleNoun(view).toLowerCase()}`}
-      onChange={(v) => onChange(Number(v))}
-      options={heads.map((h) => {
-        const problem = sizeProblem(h, view.nozzle);
-        const feeds = h.sources.filter((s) => s.loaded);
-        const what = [...new Set(feeds.map(loadedWords))].slice(0, 3).join(", ");
-        return {
-          value: String(h.index),
-          label: `${h.label}${h.diameter != null ? ` · ${mm(h.diameter)}` : ""}`,
-          lead: online && feeds.length === 1 ? <Swatch hex={feeds[0]!.colour} /> : undefined,
-          hint: problem ?? (online ? what || "Nothing loaded" : h.active ? "In use" : undefined),
-          disabled: Boolean(problem),
-        };
-      })}
-      hint={
-        other
-          ? family(other.type) !== family(material)
-            ? `${chosen!.label} has ${loadedWords(other)} loaded, not ${material}.`
-            : `${chosen!.label} has ${loadedWords(other)} in another colour, not ${colourName.toLowerCase()}.`
-          : undefined
-      }
-    />
-  );
-}

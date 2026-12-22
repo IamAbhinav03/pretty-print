@@ -961,7 +961,6 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
             <Panel
               options={options}
               material={here.material}
-              colourName={here.colourName}
               colourHex={here.colourHex}
               printerView={printerView}
               // An edited plate keeps "no nozzle picked" until it moves printer; a new one gets the best.
