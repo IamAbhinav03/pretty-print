@@ -22,10 +22,10 @@ export function TopBar() {
   const { data: me } = useMe();
   const role = me?.role ?? "user";
   return (
-    <header className="mx-auto flex w-full max-w-[96rem] flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 pt-4 sm:px-7">
+    <header className="mx-auto flex w-full max-w-[96rem] flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pt-4 sm:gap-x-6 sm:px-7">
       <Link to={HOME[role]} className="press flex items-center gap-2 text-ink no-underline">
-        <img src="/icon.svg" alt="" width={50} height={50} />
-        <span className="text-[1.65rem] font-extrabold leading-none" style={{ fontVariationSettings: '"INFM" 100, "BNCE" 34' }}>
+        <img src="/icon.svg" alt="" className="size-[42px] sm:size-[50px]" />
+        <span className="text-[1.35rem] font-extrabold leading-none sm:text-[1.65rem]" style={{ fontVariationSettings: '"INFM" 100, "BNCE" 34' }}>
           Pretty Print
         </span>
       </Link>

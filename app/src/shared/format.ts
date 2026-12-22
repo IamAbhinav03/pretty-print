@@ -49,3 +49,13 @@ export function relativeTime(date: Date | string, now = new Date()): string {
   }
   return "just now";
 }
+
+/** 1 becomes "Next in line", 2 becomes "2nd in line". */
+export function placeInLine(place: number) {
+  if (place === 1) return "Next in line";
+  const tens = place % 100;
+  const end = tens >= 11 && tens <= 13 ? "th" : (["th", "st", "nd", "rd"][place % 10] ?? "th");
+  return `${place}${end} in line`;
+}
+
+export const copies = (count: number) => (count === 1 ? "1 copy" : `${count} copies`);

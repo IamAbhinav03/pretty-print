@@ -3,7 +3,7 @@ import { Navigate, Outlet, createBrowserRouter } from "react-router";
 
 import { ButtonLink } from "@client/components/button";
 import { Loopy } from "@client/components/loopy";
-import { Page, type Area } from "@client/components/page";
+import { Page } from "@client/components/page";
 import { Empty } from "@client/components/paper-card";
 import { HOME, useLiveUpdates, useMe } from "@client/lib/data";
 import type { Role } from "@shared/api";
@@ -33,16 +33,6 @@ function For({ role, children }: { role: Role; children: ReactNode }) {
   return me.role === role ? children : <Navigate to={HOME[me.role]} replace />;
 }
 
-function StillDrawing({ area, title }: { area: Area; title: string }) {
-  return (
-    <Page area={area} title={title}>
-      <Empty picture={<Loopy mood="spinning" size={170} />} title="Still drawing this page">
-        <p>{title} is on its way.</p>
-      </Empty>
-    </Page>
-  );
-}
-
 function Lost() {
   const { data: me } = useMe();
   return (
@@ -56,6 +46,14 @@ function Lost() {
   );
 }
 
+const NewPrint = lazy(() => import("@client/pages/new-print"));
+const MyPrints = lazy(() => import("@client/pages/my-prints"));
+const Queue = lazy(() => import("@client/pages/queue"));
+const Plates = lazy(() => import("@client/pages/plates"));
+const PlatePage = lazy(() => import("@client/pages/plate"));
+const MakePlate = lazy(() => import("@client/pages/make-plate"));
+const Printers = lazy(() => import("@client/pages/printers"));
+
 /** Every drawn part on one page, while developing. Not in the built site. */
 const Kit = import.meta.env.DEV ? lazy(() => import("@client/pages/kit")) : null;
 
@@ -63,13 +61,13 @@ export const router = createBrowserRouter([
   {
     element: <Root />,
     children: [
-      { path: "/", element: <For role="user"><StillDrawing area="sky" title="New print" /></For> },
-      { path: "/prints", element: <For role="user"><StillDrawing area="sky" title="My prints" /></For> },
-      { path: "/queue", element: <For role="admin"><StillDrawing area="sun" title="Queue" /></For> },
-      { path: "/plates", element: <For role="admin"><StillDrawing area="gum" title="Plates" /></For> },
-      { path: "/plates/new", element: <For role="admin"><StillDrawing area="gum" title="Make a plate" /></For> },
-      { path: "/plates/:id", element: <For role="admin"><StillDrawing area="gum" title="Plate" /></For> },
-      { path: "/printers", element: <For role="admin"><StillDrawing area="mint" title="Printers" /></For> },
+      { path: "/", element: <For role="user"><NewPrint /></For> },
+      { path: "/prints", element: <For role="user"><MyPrints /></For> },
+      { path: "/queue", element: <For role="admin"><Queue /></For> },
+      { path: "/plates", element: <For role="admin"><Plates /></For> },
+      { path: "/plates/new", element: <For role="admin"><MakePlate /></For> },
+      { path: "/plates/:id", element: <For role="admin"><PlatePage /></For> },
+      { path: "/printers", element: <For role="admin"><Printers /></For> },
       ...(Kit ? [{ path: "/kit", element: <Kit /> }] : []),
       { path: "*", element: <Lost /> },
     ],
