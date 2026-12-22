@@ -54,7 +54,7 @@ function draw(canvas: HTMLCanvasElement, bed: PrinterBed) {
   ctx.fillStyle = "#17142e";
   ctx.font = '600 5.6px "Figtree Variable"';
   ctx.textAlign = "right";
-  ctx.fillText(`Front of the ${bed.name.replace("Bambu Lab ", "")}`, W - m - 6, D - 8.2);
+  ctx.fillText(bed.name ? `Front of the ${bed.name.replace("Bambu Lab ", "")}` : "Front", W - m - 6, D - 8.2);
 }
 
 /** The bed as a mesh, printable area from (0, 0) to (width, depth), top at z = 0. */

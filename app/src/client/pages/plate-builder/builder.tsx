@@ -10,6 +10,7 @@ import {
   savePlatePicture,
   savePrinterPicture,
   useCreatePlates,
+  useMe,
   usePrinters,
   useRenamePlate,
   useSendPlate,
@@ -38,7 +39,7 @@ import type { SupportPaint } from "@shared/geometry/paint";
 import { matrixOf } from "@shared/geometry/placement";
 import type { Quat, Vec2 } from "@shared/geometry/types";
 
-import { startChoices, type Choices } from "./choices";
+import { loadRemembered, saveRemembered, startChoices, type Choices } from "./choices";
 import { cloneNumber, isExtra, orderCopies } from "./copies";
 import { useHistory } from "./use-history";
 import { bedMenu, keyWords, objectMenu } from "./menus";
@@ -122,8 +123,11 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
 
   /* ----- each tab's printer and settings ----- */
 
-  const [choices, setChoices] = useState<Record<string, Choices>>(() =>
-    Object.fromEntries(
+  const userId = useMe().data?.id;
+  const [choices, setChoices] = useState<Record<string, Choices>>(() => {
+    // A new plate starts from what this person used last; an edited one keeps its own.
+    const remembered = loadRemembered(userId);
+    return Object.fromEntries(
       tabs.map((t) => [
         t.key,
         t.choices ??
@@ -131,10 +135,28 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
             options,
             t.material,
             t.parts.map((p) => ({ size: known.get(p.id)?.part.size ?? null, copies: typeof p.copies === "number" ? p.copies : p.copies.length })),
+            remembered,
           ),
       ]),
-    ),
-  );
+    );
+  });
+  // Remember the choices for next time (and for a reload): always on a new plate, on an edited one only once changed.
+  const firstChoices = useRef(choices);
+  const unwritten = useRef<(() => void) | null>(null);
+  const tabMaterial = tabs.find((t) => t.key === tab)?.material;
+  useEffect(() => {
+    const now = choices[tab];
+    if (!now || !tabMaterial || (editing && now === firstChoices.current[tab])) return;
+    const write = () => {
+      saveRemembered(userId, now, tabMaterial);
+      unwritten.current = null;
+    };
+    unwritten.current = write;
+    const timer = setTimeout(write, 300);
+    return () => clearTimeout(timer);
+  }, [choices, tab, tabMaterial, editing, userId]);
+  // Leaving straight after a change (Save goes to the plate's page) still remembers it.
+  useEffect(() => () => unwritten.current?.(), []);
   const printerOf = (key: string) => options.find((p) => p.code === choices[key]?.printerCode) ?? options[0]!;
   const bedOf = (key: string) => printerOf(key).bed;
 
@@ -445,6 +467,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       printerCode: c.printerCode,
       processPreset: c.processPreset,
       filamentPreset: c.filamentPreset,
+      extruder: c.extruder,
       filament: t.material,
       colourName: t.colourName,
       bedType: c.bedType,
@@ -935,7 +958,17 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
 
           <Card className="p-4">
             <h2 className="mb-3 text-[1rem] font-bold">{several ? `${label(tab)} plate` : "Print settings"}</h2>
-            <Panel options={options} material={here.material} choices={choices[tab]!} onChoose={choose} />
+            <Panel
+              options={options}
+              material={here.material}
+              colourName={here.colourName}
+              colourHex={here.colourHex}
+              printerView={printerView}
+              // An edited plate keeps "no nozzle picked" until it moves printer; a new one gets the best.
+              pickNozzle={!editing || choices[tab]!.printerCode !== editing.printer.code}
+              choices={choices[tab]!}
+              onChoose={choose}
+            />
           </Card>
         </div>
       </div>
@@ -957,7 +990,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
         open={asking}
         onClose={() => setAsking(false)}
         {...(directSend ? { title: `Send to the ${printer.name}`, confirm: "Start printing" } : sliceAndSendWords(printer.name))}
-        plate={{ what: <span className="font-semibold">{tidyPlateName(names[tab])}</span>, filament: here.material, colourName: here.colourName, colourHex: here.colourHex }}
+        plate={{ what: <span className="font-semibold">{tidyPlateName(names[tab])}</span>, filament: here.material, colourName: here.colourName, colourHex: here.colourHex, extruder: choices[tab]!.extruder }}
         printer={printerView}
         busy={busy === "send" && (directSend ? "Sending" : "Starting")}
         error={sendFailed}
