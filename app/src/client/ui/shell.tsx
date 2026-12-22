@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { NavLink } from "react-router";
+import { NavLink, useMatch } from "react-router";
 
 import { Button } from "./button";
 import { Switch } from "./checkbox";
@@ -40,25 +40,22 @@ export function navFor(role: ShellUser["role"], counts: { queue?: number | null;
 }
 
 function Item({ item, slim }: { item: NavItem; slim: boolean }) {
+  // Worked out here, not by NavLink: in slim mode a tooltip wraps the link and
+  // merges props onto it, which would turn a className function into text.
+  const isActive = useMatch({ path: item.to, end: Boolean(item.end) }) != null;
   const link = (
     <NavLink
       to={item.to}
       end={item.end}
-      className={({ isActive }) =>
-        `relative flex h-10 items-center gap-3 font-semibold transition-colors ${slim ? "justify-center px-0" : "px-3"} ${
-          isActive ? "bg-night-2 text-white" : "text-white/65 hover:bg-white/[0.05] hover:text-white"
-        }`
-      }
+      className={`relative flex h-10 items-center gap-3 font-semibold transition-colors ${slim ? "justify-center px-0" : "px-3"} ${
+        isActive ? "bg-night-2 text-white" : "text-white/65 hover:bg-white/[0.05] hover:text-white"
+      }`}
     >
-      {({ isActive }) => (
-        <>
-          {isActive && <span aria-hidden className="absolute inset-y-1.5 left-0 w-[3px] bg-flame" />}
-          <PixelIcon name={item.icon} size={18} />
-          {!slim && <span className="flex-1 text-[0.93rem]">{item.label}</span>}
-          {!slim && item.count != null && item.count > 0 && <span className="tnum bg-white/10 px-1.5 py-0.5 font-mono text-[0.72rem] text-white/80">{item.count}</span>}
-          {slim && <span className="sr-only">{item.label}</span>}
-        </>
-      )}
+      {isActive && <span aria-hidden className="absolute inset-y-1.5 left-0 w-[3px] bg-flame" />}
+      <PixelIcon name={item.icon} size={18} />
+      {!slim && <span className="flex-1 text-[0.93rem]">{item.label}</span>}
+      {!slim && item.count != null && item.count > 0 && <span className="tnum bg-white/10 px-1.5 py-0.5 font-mono text-[0.72rem] text-white/80">{item.count}</span>}
+      {slim && <span className="sr-only">{item.label}</span>}
     </NavLink>
   );
   return slim ? (
