@@ -203,14 +203,14 @@ function Small({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-const DOT: Record<CopyView["state"], string> = { printed: "bg-done", printing: "bg-run", planned: "bg-plan/70", waiting: "bg-[#cfcde0]" };
+const DOT: Record<CopyView["state"], string> = { printed: "bg-done", printing: "bg-run", planned: "bg-plan", waiting: "bg-card" };
 
 /** Where one copy (or a run of them) is, in words. */
 function Where({ copy, stopped }: { copy: CopyView; stopped: boolean }) {
   const plate = copy.plate && <IdChip code={copy.plate.code} />;
   return (
     <span className="inline-flex items-center gap-2 font-medium">
-      <span aria-hidden className={`size-[8px] flex-none ${DOT[copy.state]} ${copy.state === "printing" ? "motion-safe:animate-[px-blink_1s_steps(2,end)_infinite]" : ""}`} />
+      <span aria-hidden className={`size-[10px] flex-none rounded-full border-[1.5px] border-ink ${DOT[copy.state]} ${copy.state === "printing" ? "throb" : ""}`} />
       {copy.state === "printed" ? (
         <>
           <span className="inline-flex items-center gap-1 text-done-deep">

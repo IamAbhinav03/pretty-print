@@ -98,7 +98,7 @@ export default function Kit() {
   const STATUS_RUN: JobStatus[] = ["queued", "planned", "printing", "partly_printed", "done", "sent_back"];
 
   // Table state: picked parts by id, open rows, sort.
-  const [picked, setPicked] = useState<Set<string>>(new Set(["p1", "p2"]));
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<Set<string>>(new Set(["J-7K3QX"]));
   const [sort, setSort] = useState<Sort>({ key: "submitted", dir: "desc" });
   const jobChecked = (r: Row): Checked => {
@@ -660,15 +660,15 @@ export default function Kit() {
             {SCENES.map((s) => (
               <div key={s} className="flex flex-col gap-1.5">
                 <span className="text-[0.84rem] font-semibold text-quiet">{s}</span>
-                <div className="px ground relative isolate h-[220px] overflow-hidden">
-                  <Backdrop scene={s} />
+                <div className="px ground relative isolate h-[170px] overflow-hidden">
+                  <Backdrop scene={s} scale={1.5} />
                 </div>
               </div>
             ))}
             <div className="flex flex-col gap-1.5">
               <span className="text-[0.84rem] font-semibold text-quiet">signin · night</span>
-              <div className="relative isolate h-[220px] overflow-hidden bg-night">
-                <Backdrop scene="signin" tone="night" />
+              <div className="relative isolate h-[170px] overflow-hidden bg-night">
+                <Backdrop scene="signin" tone="night" scale={1.5} />
               </div>
             </div>
           </div>

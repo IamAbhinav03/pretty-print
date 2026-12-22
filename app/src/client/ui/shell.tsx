@@ -218,7 +218,7 @@ export function AppShell({
         ))}
       </nav>
 
-      <main className="ground relative min-h-dvh overflow-x-clip pb-24 sm:ml-[72px] sm:pb-0 nav:ml-[248px]">{children}</main>
+      <main className="ground relative min-h-dvh overflow-x-clip pb-16 sm:ml-[72px] sm:pb-0 nav:ml-[248px]">{children}</main>
 
       {me.buddyOn && (
         <div aria-hidden className="pointer-events-none fixed bottom-16 left-0 right-0 z-[15] h-[110px] sm:bottom-0 sm:left-[72px] nav:left-[248px]">

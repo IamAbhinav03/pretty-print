@@ -19,13 +19,13 @@ export type Line = {
   place: number | null;
 };
 
-/* The flash after "Where's mine?": three pixel blinks of an orange edge. Two names, so a second press starts it again. */
+/* The flash after "Where's mine?": three soft pulses of a marker edge. Two names, so a second press starts it again. */
 const CSS = `
 @keyframes ppq-flash-0 { 0%, 100% { box-shadow: inset 0 0 0 2px var(--color-flame); } 50% { box-shadow: inset 0 0 0 2px transparent; } }
 @keyframes ppq-flash-1 { 0%, 100% { box-shadow: inset 0 0 0 2px var(--color-flame); } 50% { box-shadow: inset 0 0 0 2px transparent; } }
 .ppq-flash { box-shadow: inset 0 0 0 2px var(--color-flame); }
 @media (prefers-reduced-motion: no-preference) {
-  .ppq-flash { animation: ppq-flash-0 520ms steps(1, end) 3; }
+  .ppq-flash { animation: ppq-flash-0 620ms ease-in-out 3; }
   .ppq-flash[data-again="1"] { animation-name: ppq-flash-1; }
 }`;
 
@@ -84,7 +84,7 @@ function Lead({ lane, place, mine }: { lane: Lane; place: number | null; mine: b
   }
   return (
     <span aria-hidden className="grid w-3 flex-none place-items-start sm:w-9">
-      <span className={`size-[8px] ${lane === "printing" ? "bg-run motion-safe:animate-[px-blink_1s_steps(2,end)_infinite]" : "bg-plan"}`} />
+      <span className={`size-[10px] rounded-full border-[1.5px] border-ink ${lane === "printing" ? "throb bg-run" : "bg-plan"}`} />
     </span>
   );
 }

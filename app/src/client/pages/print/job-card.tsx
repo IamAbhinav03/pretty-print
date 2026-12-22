@@ -59,7 +59,7 @@ export function JobCard({ job, fresh, onOpen, draw }: { job: JobView; fresh?: bo
           </div>
         ) : (
           <p className="m-0 flex items-center gap-1.5 text-[0.88rem] text-quiet">
-            {job.status === "done" && <PixelIcon name="check" size={12} className="text-done" />}
+            {job.status === "done" && <PixelIcon name="check" size={12} className="text-done-deep" />}
             {JOB_STATUS_HINT[job.status]}
           </p>
         )}

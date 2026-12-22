@@ -183,13 +183,10 @@ function Unreadable() {
 /** The file going up, as ten blocks. */
 function UploadBar({ fraction }: { fraction: number }) {
   const percent = Math.round(fraction * 100);
-  const filled = Math.round(fraction * 10);
   return (
     <span className="flex items-center gap-2.5">
-      <span className="flex w-full max-w-[11rem] gap-[2px]" role="progressbar" aria-label="Upload" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-        {Array.from({ length: 10 }, (_, i) => (
-          <span key={i} className={`h-[6px] flex-1 ${i < filled ? "bg-link" : "bg-[#e3e1ec]"}`} />
-        ))}
+      <span className="relative block h-[10px] w-full max-w-[11rem] overflow-hidden rounded-full border-[1.5px] border-ink bg-card" role="progressbar" aria-label="Upload" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+        <span className="hatch crawl absolute inset-y-0 left-0 bg-link transition-[width] duration-200" style={{ width: `${percent}%` }} />
       </span>
       <span className="tnum whitespace-nowrap">Uploading {percent}%</span>
     </span>

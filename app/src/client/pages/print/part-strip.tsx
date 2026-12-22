@@ -42,15 +42,15 @@ export function PartStrip({
           >
             <PartThumb part={{ id: d.key, title: d.file.name, pictureUrl: d.picture, colourHex: colourOf(d.material, d.colourName)?.hex ?? null }} size={SIZE} className="bg-card" />
             {d.quantity > 1 && (
-              <span className="tnum absolute -right-1.5 -top-1.5 z-[1] grid h-[18px] min-w-[18px] place-items-center bg-text px-1 text-[0.68rem] font-bold leading-none text-white">×{d.quantity}</span>
+              <span className="tnum absolute -right-1.5 -top-1.5 z-[1] grid h-[20px] min-w-[20px] rotate-6 place-items-center rounded-full border-[1.5px] border-ink bg-flame px-1 text-[0.68rem] font-bold leading-none text-ink">×{d.quantity}</span>
             )}
             {d.failed ? (
-              <span className="absolute -left-1.5 -top-1.5 z-[1] grid size-[18px] place-items-center bg-back text-white" title="Did not upload">
+              <span className="absolute -left-1.5 -top-1.5 z-[1] grid size-[20px] -rotate-6 place-items-center rounded-full border-[1.5px] border-ink bg-back text-ink" title="Did not upload">
                 <PixelIcon name="warning" size={12} />
               </span>
             ) : uploading ? (
-              <span aria-hidden className="absolute inset-x-1.5 bottom-1.5 h-[4px] overflow-hidden bg-[#e3e1ec]">
-                <span className="block h-full bg-link transition-[width] duration-200" style={{ width: `${Math.round(d.fraction * 100)}%` }} />
+              <span aria-hidden className="absolute inset-x-1.5 bottom-1.5 h-[7px] overflow-hidden rounded-full border border-ink bg-card">
+                <span className="hatch crawl block h-full bg-link transition-[width] duration-200" style={{ width: `${Math.round(d.fraction * 100)}%` }} />
               </span>
             ) : null}
           </button>
