@@ -37,7 +37,8 @@ export function PlateFacts({ plate }: { plate: PlateDetail }) {
   if (plate.grams != null) facts.push(["Weight", mono(formatGrams(plate.grams))]);
   if (plate.seconds != null) facts.push(["Print time", mono(formatDuration(plate.seconds))]);
   if (plate.supportUsed != null) facts.push(["Supports used", plate.supportUsed ? "Yes" : "None"]);
-  facts.push(["Revision", plate.revision > 1 ? `${plate.revision}, edited` : "1"]);
+  // A demo plate moves on a revision when it is sliced for a preview, edited or not.
+  facts.push(["Revision", plate.revision > 1 ? `${plate.revision}, ${plate.demo ? "sliced for a preview" : "edited"}` : "1"]);
   facts.push([
     "Made by",
     <span className="flex items-center gap-1.5">

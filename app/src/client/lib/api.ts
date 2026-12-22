@@ -29,6 +29,7 @@ import type {
   PrintOptions,
   QueueView,
   SendInput,
+  SlicingView,
   Topic,
   Upload,
   Weighed,
@@ -327,6 +328,32 @@ export const useControlPlate = () =>
   usePlateChange(({ code, action }: { code: string } & ControlInput) =>
     request<PlateDetail>(`/plates/${encodeURIComponent(code)}/control`, { method: "POST", json: { action } }),
   );
+
+/**
+ * Where a plate's slice is up to. Asks every second while it waits or slices
+ * (pass `active` when the plate says it is slicing), and once it finishes
+ * fetches the plate again, so the page moves on without waiting for the
+ * live-update stream.
+ */
+export function useSlicing(code: string | null | undefined, active = true) {
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: ["plates", "slicing", code ?? ""],
+    queryFn: ({ signal }) => request<SlicingView>(`/plates/${encodeURIComponent(code!)}/slicing`, { signal }),
+    enabled: Boolean(code) && active,
+    staleTime: 0,
+    refetchInterval: (q) => (q.state.data && !["waiting", "slicing"].includes(q.state.data.state) ? false : 1000),
+    refetchIntervalInBackground: false,
+  });
+  const state = query.data?.state;
+  useEffect(() => {
+    if (code && (state === "done" || state === "failed")) void client.invalidateQueries({ queryKey: keys.plate(code) });
+  }, [state, code, client]);
+  return query;
+}
+
+/** Slice a demo plate for real, to preview it. It stays a demo plate. */
+export const useSliceDemo = () => usePlateChange((code: string) => request<PlateDetail>(`/plates/${encodeURIComponent(code)}/slice-demo`, { method: "POST" }));
 
 /** The sliced 3MF, to download. */
 export const plateFileUrl = (code: string) => `/api/plates/${encodeURIComponent(code)}/file`;

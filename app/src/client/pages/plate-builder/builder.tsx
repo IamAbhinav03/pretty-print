@@ -301,7 +301,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
         await keepPicture(plate.code, tab);
         cheerBuddy();
         toast.say(`${plate.code} is being sliced again.`);
-        go(`/plates/${plate.code}`);
+        go(`/plates/sliced?plates=${plate.code}`);
         return;
       }
       const made = await create.mutateAsync({ plates: filled.map((t) => inputOf(t.key)) });
@@ -313,7 +313,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       );
       cheerBuddy();
       toast.say(made.length === 1 ? `${made[0]!.code} is being sliced.` : `${made.length} plates are being sliced: ${made.map((p) => p.code).join(", ")}.`);
-      go(made.length === 1 ? `/plates/${made[0]!.code}` : "/plates");
+      go(`/plates/sliced?plates=${made.map((p) => p.code).join(",")}`);
     } catch (error) {
       setBusy(false);
       sadBuddy();

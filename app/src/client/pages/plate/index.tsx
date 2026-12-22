@@ -126,7 +126,7 @@ function Plate({ plate }: { plate: PlateDetail }) {
       }
     >
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-        <Card className="relative h-[clamp(260px,68vw,440px)] overflow-hidden !bg-well lg:h-auto lg:min-h-[520px]">
+        <Card className="relative h-[clamp(420px,112vw,580px)] overflow-hidden !bg-well lg:h-auto lg:min-h-[600px]">
           <PlateStage plate={plate} />
         </Card>
         <div className="flex min-w-0 flex-col gap-5">

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 
-import { useControlPlate, usePrinters, useRetryPlate, useTakeApart } from "@client/lib/api";
+import { useControlPlate, usePrinters, useRetryPlate, useSlicing, useTakeApart } from "@client/lib/api";
 import { Button, ButtonLink } from "@client/ui/button";
 import { Dialog } from "@client/ui/overlay";
 import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
@@ -12,6 +12,7 @@ import { useToast } from "@client/ui/toast";
 import type { PlateDetail, PlateProgressView, PrinterView } from "@shared/api";
 import { relativeTime } from "@shared/format";
 
+import { SlicingCard } from "../sliced/slicing-card";
 import { SendDialog } from "./send";
 import { minutesLeft, objects, plainSliceError, printerProblem } from "./words";
 
@@ -36,14 +37,7 @@ function Body({ plate, printer, printersLoading }: { plate: PlateDetail; printer
   const name = plate.printer.name;
   switch (plate.status) {
     case "slicing":
-      return (
-        <div className="flex flex-col gap-4">
-          <Headline icon="refresh" tone="plan" title={plate.revision > 1 ? "Slicing it again" : "Slicing it now"}>
-            This takes a few minutes. You can leave this page; it updates by itself.
-          </Headline>
-          <Marching tone="plan" label="Slicing" />
-        </div>
-      );
+      return <Slicing plate={plate} />;
     case "ready":
       return <Ready plate={plate} printer={printer} printersLoading={printersLoading} />;
     case "sending":
@@ -78,6 +72,20 @@ function Body({ plate, printer, printersLoading }: { plate: PlateDetail; printer
         </div>
       );
   }
+}
+
+/** Its critter at work, the slicer's own progress, and the time so far. A seeded demo plate only pretends. */
+function Slicing({ plate }: { plate: PlateDetail }) {
+  const slicing = useSlicing(plate.code, true);
+  if (slicing.data?.state === "demo") {
+    return (
+      <Headline icon="refresh" tone="plan" title="Slicing, in pretend">
+        A demo plate: it is not really in the slicer. Use Slice it for a preview on the left to slice it for real.
+      </Headline>
+    );
+  }
+  // A demo plate past its first revision was asked to be sliced for real (see sliceDemo on the server).
+  return <SlicingCard code={plate.code} seed={plate.id} slicing={slicing.data} again={plate.revision > 1 && !plate.demo} compact />;
 }
 
 /** A tinted square with an icon, a title and a line under it. */
@@ -116,7 +124,9 @@ function Ready({ plate, printer, printersLoading }: { plate: PlateDetail; printe
     <div className="flex flex-col gap-4">
       <Headline icon="plate" tone="plan" title="Ready to print">
         {plate.demo
-          ? "A demo plate: it was never really sliced, so the printer will turn it away."
+          ? plate.hasFile
+            ? "A demo plate, sliced for a preview only: the printer will turn it away."
+            : "A demo plate: it was never really sliced, so the printer will turn it away."
           : plate.hasFile
             ? `Send it to the ${name}, or download the file and print it from a USB stick.`
             : `Send it to the ${name} when the bed is clear.`}
