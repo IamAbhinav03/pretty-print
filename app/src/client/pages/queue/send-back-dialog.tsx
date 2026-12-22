@@ -3,8 +3,11 @@ import { useState } from "react";
 import { Button } from "@client/components/button";
 import { Dialog } from "@client/components/dialog";
 import { NoteBox } from "@client/components/fields";
+import { JobPicture } from "@client/components/job-picture";
+import { Sketch } from "@client/components/sketch";
 import { useNotes } from "@client/components/toast";
 import { RequestError, useJobStatus } from "@client/lib/data";
+import { panelFor } from "@client/lib/panel";
 import type { JobView } from "@shared/api";
 
 /** Nothing goes back without a word about why. */
@@ -23,7 +26,7 @@ function Form({ job, onClose }: { job: JobView; onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   return (
     <form
-      className="flex flex-col gap-5"
+      className="flex flex-col gap-6"
       onSubmit={(e) => {
         e.preventDefault();
         change.mutate(
@@ -38,6 +41,9 @@ function Form({ job, onClose }: { job: JobView; onClose: () => void }) {
         );
       }}
     >
+      <Sketch seed={job.id} fill={panelFor(job.colourHex)} shadow={4} className="h-[150px] sm:h-[180px]">
+        <JobPicture job={job} className="absolute inset-0 size-full p-3" />
+      </Sketch>
       <NoteBox
         label="What needs fixing?"
         autoFocus
@@ -51,7 +57,7 @@ function Form({ job, onClose }: { job: JobView; onClose: () => void }) {
           setError(null);
         }}
       />
-      <Button type="submit" kind="main" icon="uturn" busy={change.isPending && "Sending it back"}>
+      <Button type="submit" kind="main" size="l" icon="uturn" busy={change.isPending && "Sending it back"}>
         Send it back
       </Button>
     </form>
