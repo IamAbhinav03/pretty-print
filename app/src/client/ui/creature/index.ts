@@ -1,6 +1,6 @@
 /** Pixel creatures: everyone's own, grown from their UID. */
 export { BODIES, BODY_NAMES, type BodyName } from "./bodies";
-export { Buddy, cheerBuddy, sadBuddy } from "./buddy";
+export { Buddy, buddyLook, buddyVisit, cheerBuddy, sadBuddy } from "./buddy";
 export { Creature, creatureName, frameAt, onTick, useFrame, useReducedMotion, type CreatureProps } from "./creature";
 export {
   ACCESSORIES,

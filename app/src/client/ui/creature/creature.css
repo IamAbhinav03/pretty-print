@@ -1,10 +1,39 @@
-/* The buddy's little effects: sleepy z's, a heart when clicked, confetti when cheering. */
+/* The buddy's playground, and its little effects: sleepy z's, a heart when clicked, confetti when cheering, a thought while you type. */
+
+/*
+ * A fixed layer over the main area: beside the sidebar (72 px slim from
+ * `sm`, 248 px full from `nav`), and between the top bar and the tabs on
+ * phones. Clicks go through it; only the buddy itself can be pressed.
+ * Dialogs (z-50), drawers (z-40), the toast and tooltips sit above it.
+ */
+.buddy-ground {
+  position: fixed;
+  z-index: 15;
+  top: 56px;
+  bottom: 64px;
+  left: 0;
+  right: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+@media (min-width: 40rem) {
+  .buddy-ground {
+    top: 0;
+    bottom: 0;
+    left: 72px;
+  }
+}
+@media (min-width: 68.75rem) {
+  .buddy-ground {
+    left: 248px;
+  }
+}
 
 .buddy {
   transition: opacity 160ms ease;
   position: absolute;
   left: 0;
-  bottom: 0;
+  top: 0;
   z-index: 20;
   touch-action: none;
   user-select: none;
@@ -24,7 +53,7 @@
   outline-offset: 2px;
 }
 
-/* A soft pixel shadow on the floor, smaller when it is up in the air. */
+/* A soft pixel shadow on the ground under it, smaller when it is up in the air. */
 .buddy-shadow {
   position: absolute;
   left: 50%;
@@ -35,6 +64,61 @@
   background: rgb(23 23 43 / 0.14);
   clip-path: polygon(0 33%, 8% 33%, 8% 0, 92% 0, 92% 33%, 100% 33%, 100% 67%, 92% 67%, 92% 100%, 8% 100%, 8% 67%, 0 67%);
   pointer-events: none;
+}
+
+/* "…": a pixel thought bubble while you type, its dots taking turns. */
+.buddy-think {
+  position: absolute;
+  display: flex;
+  gap: 3px;
+  padding: 5px 6px;
+  background: var(--color-card, #fff);
+  box-shadow:
+    0 -2px 0 0 var(--color-ink, #1d1a33),
+    0 2px 0 0 var(--color-ink, #1d1a33),
+    -2px 0 0 0 var(--color-ink, #1d1a33),
+    2px 0 0 0 var(--color-ink, #1d1a33);
+  pointer-events: none;
+  image-rendering: pixelated;
+}
+.buddy-think::after {
+  /* Two little puffs down toward its head. */
+  content: "";
+  position: absolute;
+  bottom: -8px;
+  width: 4px;
+  height: 4px;
+  background: var(--color-ink, #1d1a33);
+  box-shadow: -4px 4px 0 -1px var(--color-ink, #1d1a33);
+}
+.buddy-think[data-side="right"]::after {
+  left: 4px;
+}
+.buddy-think[data-side="left"]::after {
+  right: 4px;
+  box-shadow: 4px 4px 0 -1px var(--color-ink, #1d1a33);
+}
+.buddy-think i {
+  width: 4px;
+  height: 4px;
+  background: var(--color-ink, #1d1a33);
+  animation: buddy-dot 1200ms steps(1, end) infinite;
+}
+.buddy-think i:nth-child(2) {
+  animation-delay: 200ms;
+}
+.buddy-think i:nth-child(3) {
+  animation-delay: 400ms;
+}
+@keyframes buddy-dot {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  30%,
+  70% {
+    opacity: 1;
+  }
 }
 
 .buddy-fx {
@@ -85,7 +169,8 @@
   }
   .buddy-z,
   .buddy-heart,
-  .buddy-confetti {
+  .buddy-confetti,
+  .buddy-think {
     display: none;
   }
 }

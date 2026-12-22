@@ -30,7 +30,7 @@ import { WOBBLE_URL } from "@client/ui/wobble";
  * page, to review side by side. Nothing here talks to the server.
  */
 
-const ME: ShellUser = { id: "0193f2a1-7c3e-7b10-9d2a-3f6c1e8b4a21", code: "U-7K3Q", name: "Aarav Mehta", role: "admin", buddyOn: true };
+const ME: ShellUser = { id: "0193f2a1-7c3e-7b10-9d2a-3f6c1e8b4a21", code: "U-7K3Q", name: "Aarav Mehta", role: "admin" };
 
 const SEEDS = ["U-7K3Q", "U-2HXM", "U-9PLD", "U-4RTA", "U-0BCE", "U-6WQZ", "U-1MNS", "U-8YKF", "U-3JGV", "U-5DUH", "U-QX12", "U-ZZ90", "U-K4P8", "U-T7RE", "U-AA01", "U-MOCH"];
 

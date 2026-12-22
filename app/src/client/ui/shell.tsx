@@ -15,7 +15,7 @@ import { WobbleFilter } from "./wobble";
 /*
  * The frame around every signed-in page: the sidebar on the left (pages at
  * the top, you at the bottom), the dotted page on the right with its
- * background drawing, and your buddy walking along the bottom.
+ * background drawing, and your buddy, who wanders and climbs about the page.
  *
  * The sidebar and phone bars are the theme's "chrome": bg-night with
  * on-night text. In most themes that is a sheet of paper in the same world
@@ -24,7 +24,7 @@ import { WobbleFilter } from "./wobble";
  * that differ between a light and a dark sidebar.
  */
 
-export type ShellUser = { id: string; code: string; name: string; role: "admin" | "member"; buddyOn: boolean };
+export type ShellUser = { id: string; code: string; name: string; role: "admin" | "member" };
 export type Scene = "print" | "queue" | "prints" | "plates" | "printers" | "signin";
 
 type NavItem = { to: string; label: string; icon: IconName; count?: number | null; end?: boolean };
@@ -157,8 +157,6 @@ export function AppShell({
 }: {
   me: ShellUser;
   counts?: { queue?: number | null; review?: number | null };
-  /** No longer used: the buddy is always about. Kept so callers still fit. */
-  onBuddy?: (on: boolean) => void;
   onLogout: () => void;
   children: ReactNode;
 }) {
@@ -237,10 +235,8 @@ export function AppShell({
 
       <main className="ground relative min-h-dvh overflow-x-clip pb-16 sm:ml-[72px] sm:pb-0 nav:ml-[248px]">{children}</main>
 
-      {/* The buddy is always about (it keeps still under reduced motion). */}
-      <div aria-hidden className="pointer-events-none fixed bottom-16 left-0 right-0 z-[15] h-[110px] sm:bottom-0 sm:left-[72px] nav:left-[248px]">
-        <Buddy seed={me.id} />
-      </div>
+      {/* Always about (still under reduced motion). It draws its own playground over the page. */}
+      <Buddy seed={me.id} />
     </div>
   );
 }
