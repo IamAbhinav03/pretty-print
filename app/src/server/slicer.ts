@@ -113,6 +113,8 @@ export type SliceRequest = {
   overrides: Record<string, string>;
   arrange: boolean;
   output: string;
+  /** Names the slice for GET /progress: "<plate id>:<revision>". */
+  job?: string;
 };
 
 export type SliceResult = {
@@ -135,4 +137,21 @@ export function slicePlate(request: SliceRequest) {
     { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request) },
     45 * 60_000,
   );
+}
+
+/** What the slicer says about one job. "unknown": it has not been sent yet, or was forgotten. */
+export type SliceProgress = {
+  state: "waiting" | "slicing" | "done" | "failed" | "unknown";
+  /** Slices and estimates in front of it, the running one included. */
+  ahead: number | null;
+  percent: number | null;
+  stage: string | null;
+  /** True when the CLI reported the percent, false when it is estimated from time. */
+  real?: boolean | null;
+  queuedAt: string | null;
+  startedAt: string | null;
+};
+
+export function sliceProgress(job: string) {
+  return call<SliceProgress>(`/progress?job=${encodeURIComponent(job)}`, undefined, 2_500);
 }

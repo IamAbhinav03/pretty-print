@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { count, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { db } from "@server/db";
 import { jobParts, jobs, plateObjects, plateParts, plates, printers, users, type Printer } from "@server/db/schema";
@@ -571,11 +571,39 @@ export async function seedDemo(): Promise<boolean> {
   return true;
 }
 
-/** Seed on first start: only when there are no jobs at all. */
+/** Seed on first start: only when there are no jobs at all. Then a few plates are sliced for real, in the background. */
 export async function seedIfEmpty(): Promise<boolean> {
   const [row] = await db.select({ n: count() }).from(jobs);
   if ((row?.n ?? 0) > 0) return false;
-  return seedDemo();
+  const added = await seedDemo();
+  if (added) void sliceSomeDemoPlates().catch((error) => console.warn("[seed] could not slice the demo plates:", error));
+  return added;
+}
+
+/**
+ * Demo plates are made up and have no sliced file, so there would be nothing
+ * to preview. Slice the three smallest ready ones for real, once the slicer
+ * answers. They stay demo plates: the printer still turns them away.
+ */
+export async function sliceSomeDemoPlates(howMany = 3) {
+  const { getPlateById, sliceDemo, slicerReady } = await import("@server/plates");
+  if (!(await slicerReady())) {
+    console.warn("[seed] the slicer never answered; demo plates stay unsliced");
+    return;
+  }
+  const ready = await db
+    .select({ id: plates.id, objects: count(plateObjects.id) })
+    .from(plates)
+    .innerJoin(plateObjects, eq(plateObjects.plateId, plates.id))
+    .where(and(eq(plates.demo, true), eq(plates.status, "ready"), isNull(plates.outputPath)))
+    .groupBy(plates.id)
+    .orderBy(asc(count(plateObjects.id)), asc(plates.createdAt))
+    .limit(howMany);
+  for (const { id } of ready) {
+    const plate = await getPlateById(id);
+    if (plate) await sliceDemo(plate).catch((error) => console.warn(`[seed] could not slice ${plate.code}:`, (error as Error).message));
+  }
+  console.log(`[seed] slicing ${ready.length} demo plates for a preview`);
 }
 
 /**

@@ -248,6 +248,31 @@ export type PlateDetail = PlateView & {
   }>;
 };
 
+/**
+ * Where a plate's slice is up to (GET /api/plates/:code/slicing).
+ *   waiting  queued in the slicer (or about to be), `ahead` in front of it
+ *   slicing  the slicer is on it: `percent` and `stage`
+ *   done     sliced: there is a file to preview
+ *   failed   slicing failed: `stage` says why
+ *   idle     not slicing, and never sliced
+ *   demo     a demo plate that only pretends to be slicing
+ */
+export type SlicingState = "waiting" | "slicing" | "done" | "failed" | "idle" | "demo";
+
+export type SlicingView = {
+  state: SlicingState;
+  /** Slices in front of it in the slicer, the running one included. Null when not known. */
+  ahead: number | null;
+  percent: number | null;
+  stage: string | null;
+  /** When it joined the slicer's queue. */
+  queuedAt: string | null;
+  /** When the slicer started on it. Null while it waits. */
+  startedAt: string | null;
+  /** The slicer reported the percent itself (true) or it is estimated from time (false). */
+  real: boolean | null;
+};
+
 export type PlatePartInput = { partId: string; paint: { enforce: number[]; block: number[] }; matrices: number[][] };
 
 export type NewPlateInput = {

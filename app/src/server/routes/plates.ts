@@ -19,6 +19,8 @@ import {
   listPlates,
   resolvePlateInput,
   runSlice,
+  sliceDemo,
+  slicingOf,
   toPlateDetail,
   wanted,
   writeContents,
@@ -233,6 +235,19 @@ export const plateRoutes = new Hono()
     return c.json(await detail(plate.id));
   })
 
+  /** Where its slice is up to: waiting in the slicer, how far through, or done. Asked every second while it slices. */
+  .get("/:code/slicing", async (c) => {
+    c.header("cache-control", "no-store");
+    return c.json(await slicingOf(await need(c)));
+  })
+
+  /** Slice a demo plate for real, to preview it. It stays a demo plate, so the printer still turns it away. */
+  .post("/:code/slice-demo", async (c) => {
+    const plate = await need(c);
+    await sliceDemo(plate);
+    return c.json(await detail(plate.id), 202);
+  })
+
   /** A failed plate, again: slice it if slicing failed, or make it ready to print if the print did. */
   .post("/:code/retry", async (c) => {
     const plate = await need(c);
@@ -264,6 +279,8 @@ export const plateRoutes = new Hono()
     const plate = await need(c);
     const options = await body(c, Send);
     if (plate.status !== "ready") throw new HttpError(409, "Only a ready plate can be sent.");
+    // A demo plate may have been sliced for a preview; it still belongs to nobody real.
+    if (plate.demo) throw new HttpError(409, plate.outputPath ? "This is a demo plate: it was sliced for a preview only, so it is not sent to a printer." : "This is a demo plate: it was never really sliced, so there is nothing to send.");
     if (!plate.outputPath) {
       throw new HttpError(409, plate.demo ? "This is a demo plate: it was never really sliced, so there is nothing to send." : "It has no sliced file yet.");
     }

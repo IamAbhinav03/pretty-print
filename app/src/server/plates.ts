@@ -7,8 +7,8 @@ import { announce } from "@server/events";
 import { HttpError } from "@server/http";
 import { objectCode, partCode, withCode } from "@server/ids";
 import { partUrls, personOf, versionOf } from "@server/jobs";
-import { SlicerError, slicePlate } from "@server/slicer";
-import type { NewPlateInput, Person, PlateDetail, PlateView } from "@shared/api";
+import { SlicerError, slicePlate, sliceProgress, slicerHealth } from "@server/slicer";
+import type { NewPlateInput, Person, PlateDetail, PlateView, SlicingView } from "@shared/api";
 import { colourOf } from "@shared/filaments";
 import { DEFAULT_PRINTER, PRINTER_BEDS, type PrinterId } from "@shared/geometry/printers";
 import { toBambuOverrides } from "@shared/print-settings";
@@ -242,16 +242,36 @@ export async function inTransaction<T>(run: (tx: Tx) => Promise<T>): Promise<T> 
 
 /* ---------- slicing ---------- */
 
+/** The slicer's name for one version of a plate, so its progress can be asked for. */
+export const jobOf = (plate: Pick<Plate, "id" | "revision">) => `${plate.id}:${plate.revision}`;
+
+/**
+ * Demo plates are made up: their weights and times are invented and they
+ * have no file. One is sliced for real only when someone asks (an edit, or
+ * "Slice it for a preview"), and every such ask is a new revision, so a demo
+ * plate past revision 1 is a real slice and the seeded ones are not.
+ */
+export const slicedForReal = (plate: Pick<Plate, "demo" | "revision">) => !plate.demo || plate.revision > 1;
+
+/** Plates being sliced for a preview only, keeping their status (printed demo plates). */
+const previewing = new Set<string>();
+
 /**
  * Slice a plate that is in the "slicing" state and record the outcome. Runs
  * in the background, so nothing here throws. If the plate was edited or
  * moved by hand meanwhile, the newer version stands.
+ *
+ * With `keepStatus` it slices whatever the status (a printed demo plate, to
+ * preview it) and only adds the file and what the slicer predicted.
  */
-export async function runSlice(plateId: string) {
+export async function runSlice(plateId: string, { keepStatus = false }: { keepStatus?: boolean } = {}) {
   const plate = await getPlateById(plateId);
-  if (!plate || plate.status !== "slicing") return;
+  if (!plate || (!keepStatus && plate.status !== "slicing")) return;
   const revision = plate.revision;
-  const current = and(eq(plates.id, plate.id), eq(plates.status, "slicing"), eq(plates.revision, revision));
+  const current = keepStatus
+    ? and(eq(plates.id, plate.id), eq(plates.revision, revision))
+    : and(eq(plates.id, plate.id), eq(plates.status, "slicing"), eq(plates.revision, revision));
+  if (keepStatus) previewing.add(plate.id);
   try {
     const result = await slicePlate({
       objects: plate.items.map(({ part, job, paint }) => ({
@@ -268,11 +288,12 @@ export async function runSlice(plateId: string) {
       overrides: toBambuOverrides(plate.settings),
       arrange: false,
       output: `plates/${plate.code}-r${revision}.3mf`,
+      job: jobOf(plate),
     });
     await db
       .update(plates)
       .set({
-        status: "ready",
+        ...(keepStatus ? {} : { status: "ready" as const, error: null, errorDetail: null }),
         outputPath: result.output,
         outputBytes: result.bytes,
         grams: result.grams,
@@ -280,8 +301,6 @@ export async function runSlice(plateId: string) {
         plateCount: result.plates,
         supportUsed: result.supportUsed,
         warnings: result.warnings,
-        error: null,
-        errorDetail: null,
         slicedAt: new Date(),
       })
       .where(current);
@@ -290,18 +309,90 @@ export async function runSlice(plateId: string) {
     const detail = error instanceof SlicerError ? (error.detail ?? null) : String(error);
     console.error(`[plates] slicing ${plate.code} failed:`, message, detail ?? "");
     // Its copies go back to waiting by themselves: a failed plate holds none.
-    await db.update(plates).set({ status: "failed", error: message, errorDetail: detail }).where(current);
+    // A preview that failed leaves the plate as it was.
+    if (!keepStatus) await db.update(plates).set({ status: "failed", error: message, errorDetail: detail }).where(current);
+  } finally {
+    previewing.delete(plate.id);
   }
   announce("plates", "jobs", "queue");
 }
 
-/** Slice whatever was mid-slice when the server last stopped. Demo plates stay as they are. */
+/**
+ * Slice whatever was mid-slice when the server last stopped. Demo plates
+ * stay as they are, unless someone asked for one to be sliced for real.
+ */
 export async function resumeSlicing() {
   const rows = await db
-    .select({ id: plates.id })
+    .select({ id: plates.id, demo: plates.demo, revision: plates.revision })
     .from(plates)
-    .where(and(eq(plates.status, "slicing"), eq(plates.demo, false)));
-  for (const { id } of rows) await runSlice(id);
+    .where(eq(plates.status, "slicing"));
+  for (const row of rows) if (slicedForReal(row)) await runSlice(row.id);
+}
+
+/** A demo plate that has not printed can go back to slicing; one that has keeps its story. */
+const reslices = (plate: PlateRow) => plate.status === "ready" || plate.status === "slicing" || (plate.status === "failed" && !plate.printError);
+
+/**
+ * Slice a demo plate for real, to preview it. It stays a demo plate, so it
+ * still cannot be sent. One that has not printed goes back to slicing (and
+ * then ready); a printed one keeps its status and only gains the file.
+ * Answers the HTTP error to show when it cannot.
+ */
+export async function sliceDemo(plate: PlateRow): Promise<void> {
+  if (!plate.demo) throw new HttpError(409, "Only demo plates are sliced this way. Edit the plate to slice it again.");
+  if (plate.status === "cancelled") throw new HttpError(409, "This plate was taken apart, so there is nothing to slice.");
+  if (plate.outputPath) throw new HttpError(409, "It is sliced already.");
+  if (previewing.has(plate.id) || (plate.status === "slicing" && slicedForReal(plate))) throw new HttpError(409, "It is being sliced right now.");
+  const keepStatus = !reslices(plate);
+  const claimed = await inTransaction(async (tx) => {
+    const [row] = await tx.select({ status: plates.status, revision: plates.revision }).from(plates).where(eq(plates.id, plate.id)).for("update");
+    if (!row || row.revision !== plate.revision || row.status !== plate.status) return false;
+    // A failed plate let go of its copies; slicing it again takes them back.
+    if (plate.status === "failed") await claimCopies(tx, heldBy(plate), plate.id);
+    await tx
+      .update(plates)
+      .set({ revision: row.revision + 1, ...(keepStatus ? {} : { status: "slicing" as const, error: null, errorDetail: null, finishedAt: null }) })
+      .where(eq(plates.id, plate.id));
+    return true;
+  });
+  if (!claimed) throw new HttpError(409, "Someone else changed this plate a moment ago. Try again.");
+  void runSlice(plate.id, { keepStatus });
+  announce("plates", "jobs", "queue");
+}
+
+/**
+ * Where a plate's slice is up to, from the slicer itself. A plate waiting
+ * for its turn in this server (after a restart) is not in the slicer yet:
+ * that counts as waiting too.
+ */
+export async function slicingOf(plate: PlateRow): Promise<SlicingView> {
+  const quiet: SlicingView = { state: "idle", ahead: null, percent: null, stage: null, queuedAt: null, startedAt: null, real: null };
+  const live = plate.status === "slicing" || previewing.has(plate.id);
+  if (!live) {
+    if (plate.outputPath) return { ...quiet, state: "done", percent: 100 };
+    if (plate.status === "failed" && !plate.printError) return { ...quiet, state: "failed", stage: plate.error };
+    return quiet;
+  }
+  if (!slicedForReal(plate)) return { ...quiet, state: "demo" };
+  const said = await sliceProgress(jobOf(plate)).catch(() => null);
+  if (!said || said.state === "unknown") return { ...quiet, state: "waiting", percent: 0 };
+  // Finished in the slicer, and being written down here: a moment from ready.
+  if (said.state === "done" || said.state === "failed") return { ...quiet, state: "slicing", percent: said.state === "done" ? 100 : said.percent, stage: "Saving the file", queuedAt: said.queuedAt, startedAt: said.startedAt, real: said.real ?? null };
+  return { state: said.state, ahead: said.ahead, percent: said.percent, stage: said.stage, queuedAt: said.queuedAt, startedAt: said.startedAt, real: said.real ?? null };
+}
+
+/** Wait until the slicer answers, for work queued as the stack starts. */
+export async function slicerReady(timeoutMs = 5 * 60_000): Promise<boolean> {
+  const until = Date.now() + timeoutMs;
+  while (Date.now() < until) {
+    const ok = await slicerHealth().then(
+      (h) => h.ok,
+      () => false,
+    );
+    if (ok) return true;
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  return false;
 }
 
 export type { Db };
