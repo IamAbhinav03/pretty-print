@@ -246,7 +246,6 @@ function WithdrawDialog({ job, open, onClose, onDone }: { job: JobView; open: bo
   };
   return (
     <Dialog
-      over
       open={open}
       onClose={close}
       title="Withdraw this print?"

@@ -95,8 +95,6 @@ export function Dialog({
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
-  /** No longer needed: a dialog always opens above a drawer. Kept so older calls still type-check. */
-  over?: boolean;
 }) {
   const focus = useReturnFocus();
   return (
