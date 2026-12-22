@@ -10,7 +10,10 @@
     "start": "node dist/server/main.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "seed": "tsx src/server/seed/cli.ts",
+    "seed:clear": "tsx src/server/seed/cli.ts clear",
+    "typecheck:server": "tsc --noEmit -p tsconfig.server.json"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.3.1",
