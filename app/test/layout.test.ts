@@ -1,0 +1,134 @@
+import { BoxGeometry } from "three";
+import { describe, expect, it } from "vitest";
+
+import { collide, keepOnBed, moveTo, placeAll, setCopies, settle as settleOn, startLayout, takeOff, tidy, troubles, turn, whyNot, type Layout } from "@client/pages/make-plate/layout";
+import { boundsFrom } from "@shared/geometry/finish";
+import { matrixOf } from "@shared/geometry/placement";
+import { PRINTER_BEDS } from "@shared/geometry/printers";
+import type { LoadedModel, Quat, Vec2 } from "@shared/geometry/types";
+
+const bed = PRINTER_BEDS.P2S;
+
+/** A box standing on z = 0 with its corner at the origin, as a loaded file would be. */
+function box(w: number, d: number, h: number): LoadedModel {
+  const geometry = new BoxGeometry(w, d, h).toNonIndexed().translate(w / 2, d / 2, h / 2);
+  return { geometry, triangleCount: 12, bounds: boundsFrom([0, 0, 0], [w, d, h]), parts: [] };
+}
+
+const settle = (layout: Layout, models: Record<number, LoadedModel>) => settleOn(layout, models, bed);
+
+describe("copies on the bed", () => {
+  it("shows every copy, each in its own spot, none touching", () => {
+    const models = { 1: box(60, 40, 20) };
+    const layout = settle(startLayout([{ id: 1, copies: 3 }]), models);
+    const placed = placeAll(layout, models);
+    expect(placed).toHaveLength(3);
+    expect(new Set(placed.map((p) => p.copy.at!.join())).size).toBe(3);
+    expect(troubles(placed, bed).size).toBe(0);
+  });
+
+  it("gives the slicer a matrix that lands the model where it was put", () => {
+    const models = { 1: box(60, 40, 20) };
+    const layout: Layout = { ...startLayout([{ id: 1, copies: 1 }]), copies: [{ id: "1-0", jobId: 1, at: [100, 50] }] };
+    const m = matrixOf(placeAll(layout, models)[0]!.transform);
+    // The file's corner (0, 0, 0) lands half a footprint before the middle, on the bed.
+    expect([m[12], m[13], m[14]]).toEqual([70, 30, 0]);
+  });
+
+  it("adds copies without moving the ones already placed, and takes the last away first", () => {
+    const start: Layout = { ...startLayout([{ id: 1, copies: 1 }]), copies: [{ id: "1-0", jobId: 1, at: [30, 30] }] };
+    const more = setCopies(start, 1, 3);
+    expect(more.copies.map((c) => c.at)).toEqual([[30, 30], null, null]);
+    const settled = settle(more, { 1: box(40, 40, 10) });
+    expect(settled.copies[0]!.at).toEqual([30, 30]);
+    expect(setCopies(settled, 1, 1).copies.map((c) => c.id)).toEqual(["1-0"]);
+  });
+
+  it("parks what does not fit beside the bed and says so", () => {
+    const models = { 1: box(200, 200, 10) };
+    const placed = placeAll(settle(startLayout([{ id: 1, copies: 3 }]), models), models);
+    const trouble = troubles(placed, bed);
+    expect([...trouble.values()]).toEqual(["off", "off"]);
+    expect(whyNot(trouble, "P2S")).toMatch(/^2 prints do not fit/);
+  });
+});
+
+describe("changing the plate", () => {
+  const models = { 1: box(60, 40, 20), 2: box(30, 30, 10) };
+  const start = () => settle(startLayout([{ id: 1, copies: 2 }, { id: 2, copies: 1 }]), models);
+  /** A quarter turn about X: the box stands on its long side. */
+  const upended: Quat = [Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+
+  it("waits for every model before finding spots", () => {
+    const layout = startLayout([{ id: 1, copies: 1 }, { id: 2, copies: 1 }]);
+    expect(settle(layout, { 1: models[1] })).toBe(layout);
+  });
+  it("moves one copy and leaves its twin", () => {
+    const before = start();
+    const after = moveTo(before, "1-1", [100, 200]);
+    expect(after.copies.find((c) => c.id === "1-1")!.at).toEqual([100, 200]);
+    expect(after.copies.find((c) => c.id === "1-0")).toBe(before.copies.find((c) => c.id === "1-0"));
+  });
+  it("tidies up prints that were left touching", () => {
+    const heap = start().copies.reduce((l, c) => moveTo(l, c.id, [60, 60]), start());
+    expect(troubles(placeAll(heap, models), bed).size).toBe(3);
+    expect(troubles(placeAll(settle(tidy(heap), models), models), bed).size).toBe(0);
+  });
+  it("turns every copy of a job, keeping its spot when it still fits", () => {
+    const before = moveTo(moveTo(moveTo(start(), "1-0", [60, 60]), "1-1", [160, 60]), "2-0", [60, 180]);
+    const after = turn(before, 1, upended, models, bed);
+    expect(after.copies.map((c) => c.at)).toEqual(before.copies.map((c) => c.at));
+    for (const p of placeAll(after, models).filter((p) => p.copy.jobId === 1)) {
+      expect(p.transform.world.size[2]).toBeCloseTo(40);
+      expect(p.transform.world.min[2]).toBeCloseTo(0);
+    }
+  });
+  it("finds a new spot for a print that would turn into its neighbour", () => {
+    const tall = { 1: box(20, 20, 100), 2: box(30, 30, 10) };
+    const before = moveTo(moveTo(settle(startLayout([{ id: 1, copies: 1 }, { id: 2, copies: 1 }]), tall), "1-0", [60, 60]), "2-0", [60, 95]);
+    expect(troubles(placeAll(before, tall), bed).size).toBe(0);
+    const after = turn(before, 1, upended, tall, bed);
+    expect(troubles(placeAll(after, tall), bed).size).toBe(0);
+    expect(after.copies.find((c) => c.id === "2-0")!.at).toEqual([60, 95]);
+  });
+  it("takes a job off with all its copies", () => {
+    const after = takeOff(start(), 1);
+    expect(after.copies.map((c) => c.jobId)).toEqual([2]);
+    expect(Object.keys(after.poses)).toEqual(["2"]);
+  });
+});
+
+describe("dragging", () => {
+  it("stops at the edge of the bed", () => {
+    expect(keepOnBed([-50, 500], [60, 40], bed)).toEqual([30, bed.depth - 20]);
+    expect(keepOnBed([100, 100], [60, 40], bed)).toEqual([100, 100]);
+  });
+  it("centres something bigger than the bed", () => {
+    expect(keepOnBed([0, 0], [400, 40], bed)[0]).toBe(bed.width / 2);
+  });
+});
+
+describe("touching", () => {
+  const at = (x: number, y: number, model: LoadedModel, id: string) =>
+    placeAll({ poses: { 1: { rotation: [0, 0, 0, 1], paint: { enforce: [], block: [] } } }, copies: [{ id, jobId: 1, at: [x, y] as Vec2 }] }, { 1: model })[0]!;
+
+  it("notices two prints running into each other", () => {
+    const model = box(40, 40, 20);
+    expect(collide(at(50, 50, model, "a"), at(75, 50, model, "b"))).toBe(true);
+    expect(collide(at(50, 50, model, "a"), at(95, 50, model, "b"))).toBe(false);
+    const trouble = troubles([at(50, 50, model, "a"), at(75, 50, model, "b")], bed);
+    expect(whyNot(trouble, "P2S")).toMatch(/touching/);
+  });
+  it("notices copies in exactly the same spot, and a small print swallowed by a big one", () => {
+    const model = box(40, 40, 20);
+    expect(collide(at(50, 50, model, "a"), at(50, 50, model, "b"))).toBe(true);
+    expect(collide(at(50, 50, box(80, 80, 40), "a"), at(50, 50, box(10, 10, 10), "b"))).toBe(true);
+    expect(collide(at(50, 50, box(10, 10, 10), "a"), at(50, 50, box(80, 80, 40), "b"))).toBe(true);
+  });
+  it("lets something sit in the crook of an L, where only the boxes overlap", async () => {
+    const { mergeGeometries } = await import("three/examples/jsm/utils/BufferGeometryUtils.js");
+    const l = mergeGeometries([box(80, 10, 10).geometry, box(10, 80, 10).geometry]);
+    const el: LoadedModel = { geometry: l, triangleCount: 24, bounds: boundsFrom([0, 0, 0], [80, 80, 10]), parts: [] };
+    expect(collide(at(60, 60, el, "l"), at(75, 75, box(30, 30, 10), "b"))).toBe(false);
+  });
+});
