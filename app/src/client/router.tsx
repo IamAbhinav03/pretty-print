@@ -1,7 +1,7 @@
 import { Suspense, lazy, type ReactNode } from "react";
 import { Navigate, Outlet, createBrowserRouter, useLocation } from "react-router";
 
-import { RequestError, SIGN_IN_PATH, useLiveUpdates, useMe, useQueue, useSignOut, useUpdateMe } from "@client/lib/api";
+import { RequestError, SIGN_IN_PATH, useJobs, useLiveUpdates, useMe, useQueue, useSignOut, useUpdateMe } from "@client/lib/api";
 import { ButtonLink } from "@client/ui/button";
 import { EmptyState } from "@client/ui/scene/empty-state";
 import { AppShell, Page } from "@client/ui/shell";
@@ -28,6 +28,8 @@ function Waiting() {
 function SignedIn() {
   const me = useMe();
   const queue = useQueue();
+  // Admins see how many prints wait for review: the same number as the In review tab.
+  const review = useJobs({ scope: "all", status: "in_review" }, { enabled: me.data?.role === "admin" });
   const signOut = useSignOut();
   const updateMe = useUpdateMe();
   const toast = useToast();
@@ -51,7 +53,7 @@ function SignedIn() {
   return (
     <AppShell
       me={me.data}
-      counts={{ queue: inQueue, review: inQueue }}
+      counts={{ queue: inQueue, review: review.data?.counts.in_review ?? null }}
       onBuddy={(buddyOn) => updateMe.mutate({ buddyOn }, { onError: (e) => toast.oops(e) })}
       onLogout={() => signOut.mutate()}
     >

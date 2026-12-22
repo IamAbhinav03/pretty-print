@@ -195,11 +195,12 @@ export const useQueue = () => useQuery({ queryKey: keys.queue, queryFn: () => re
 /* ---------- jobs ---------- */
 
 /** A page of jobs. Members only ever get their own; admins pass scope "all". Keeps the last page on screen while the next loads. */
-export const useJobs = (query: JobQuery = {}) =>
+export const useJobs = (query: JobQuery = {}, options: { enabled?: boolean } = {}) =>
   useQuery({
     queryKey: keys.jobs(query),
     queryFn: ({ signal }) => request<JobPage>(`/jobs${search({ ...query })}`, { signal }),
     placeholderData: keepPreviousData,
+    enabled: options.enabled ?? true,
   });
 
 export const useJob = (code: string | null | undefined) =>
