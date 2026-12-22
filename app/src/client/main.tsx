@@ -7,6 +7,7 @@ import { RouterProvider } from "react-router/dom";
 import { queryClient } from "@client/lib/api";
 import { router } from "@client/router";
 
+import { ThemePicker } from "./ui/theme/theme-picker";
 import { Toaster } from "./ui/toast";
 import "./styles.css";
 
@@ -16,6 +17,8 @@ createRoot(document.getElementById("root")!).render(
       <MotionConfig reducedMotion="user">
         <Toaster>
           <RouterProvider router={router} />
+          {/* Pinned to the top right of every page, sign-in included. */}
+          <ThemePicker />
         </Toaster>
       </MotionConfig>
     </QueryClientProvider>

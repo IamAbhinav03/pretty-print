@@ -5,14 +5,30 @@
 @import "@fontsource-variable/jetbrains-mono/wght.css";
 @import "./ui/ui.css";
 
+/* dark: follows the theme's page tone, never the computer's setting. */
+@custom-variant dark (&:where([data-tone="dark"], [data-tone="dark"] *));
+/* chrome-dark: the sidebar and phone bars are dark (ink night and the dark themes). */
+@custom-variant chrome-dark (&:where([data-chrome="dark"] *));
+
 /*
  * Pretty Print v2.1, "marker sketchbook, pixel critters": dotted paper, ink
  * outlines, vivid marker colours, hand-lettered titles. Figtree for
  * everything you read, Shantell Sans for page titles, big numbers and the
  * logo, JetBrains Mono for codes. Pixels are only for the creatures.
  * See ui/ui.css for the sheets, stickers and motion.
+ *
+ * Colour themes: @theme holds the default theme ("sketchbook"). Each theme
+ * re-points the same --color-* variables under [data-theme="…"], so every
+ * Tailwind colour utility follows it. <html> carries data-theme, data-tone
+ * ("light" or "dark": the page) and data-chrome (the sidebar's tone). The
+ * blocks are not tied to :root, so any element with data-theme shows that
+ * theme inside it (the theme cards on /kit do). The list, names and swatches
+ * are in ui/theme/themes.ts; index.html sets the attributes before the first
+ * paint; test/themes.test.ts checks they agree and checks the contrast.
+ * "static": every colour variable is written out, even one only a var()
+ * in a style attribute uses.
  */
-@theme {
+@theme static {
   /* Everything you read and press. */
   --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
   /* Page titles, big numbers, the logo. */
@@ -26,17 +42,18 @@
   /* The sidebar opens out to full width from here. */
   --breakpoint-nav: 68.75rem;
 
-  /* ----- the marker sketchbook (plan §1) ----- */
-  --color-ink: #17142e;
-  /* Quiet text: over 8:1 on paper. */
-  --color-pencil: #4a4566;
+  /* ----- colours: the default theme, "sketchbook" (One sketchbook: warm dotted paper, a kraft-cream sidebar sheet with an ink edge, vivid markers.) ----- */
+  /* Outlines and strokes. */
+  --color-ink: #1d1a33;
+  /* Quiet ink. */
+  --color-pencil: #4d4760;
   /* The dotted page. */
-  --color-paper: #fbfaff;
+  --color-paper: #fdfbf6;
   /* A sheet on it. */
   --color-sheet: #ffffff;
-  /* The soft shadow under a sheet. */
-  --color-drop: #d9d4ee;
-  /* Markers. Ink text reads on every one of them; white text only on oops. */
+  /* The hard shadow under a sheet. */
+  --color-drop: #e4dccb;
+  /* Markers: on-marker text reads on every one but blue. */
   --color-marker-blue: #2f4bff;
   --color-marker-sky: #8fa0ff;
   --color-marker-yellow: #ffd23f;
@@ -44,65 +61,691 @@
   --color-marker-mint: #00c2a0;
   --color-marker-orange: #ff7a1a;
   --color-marker-violet: #a88bff;
-  /* Red text and the failed status. */
+  /* Red text. */
   --color-oops: #c4122f;
+  /* Surfaces. */
+  --color-ground: #fdfbf6;
+  --color-card: #ffffff;
+  --color-well: #f8f4ea;
+  /* The chrome: sidebar, phone bars, tooltips, the picking bar. */
+  --color-night: #f5eedf;
+  --color-night-2: #fffdf8;
+  --color-night-3: #ece3cf;
+  /* Lines. */
+  --color-rule: #e0d8c5;
+  --color-rule-2: #ede7d8;
+  /* Text: 4.5:1 or better on card, ground and well. */
+  --color-text: #1d1a33;
+  --color-quiet: #4d4760;
+  --color-faint: #6a6475;
+  /* The main action. Never as text. */
+  --color-flame: #ffd23f;
+  --color-flame-2: #ffdc5c;
+  --color-flame-wash: #fff4c9;
+  --color-flame-deep: #6b5000;
+  /* Links and "this one". */
+  --color-link: #2f4bff;
+  --color-link-wash: #e8ebff;
+  /* Statuses: base (a marker fill), wash (a background), deep (text on wash and on card). Waiting. */
+  --color-wait: #8fa0ff;
+  --color-wait-wash: #e9ecff;
+  --color-wait-deep: #2b3cc4;
+  /* On a plate. */
+  --color-plan: #a88bff;
+  --color-plan-wash: #f1ebff;
+  --color-plan-deep: #5a2fd0;
+  /* Printing. */
+  --color-run: #ff7a1a;
+  --color-run-wash: #ffeddd;
+  --color-run-deep: #a03c00;
+  /* Partly printed. */
+  --color-part: #ffd23f;
+  --color-part-wash: #fff4c9;
+  --color-part-deep: #6b5000;
+  /* Done. */
+  --color-done: #00c2a0;
+  --color-done-wash: #d5f6ee;
+  --color-done-deep: #006b58;
+  /* Sent back, things to fix. */
+  --color-back: #ff3d7f;
+  --color-back-wash: #ffe5ef;
+  --color-back-deep: #b3134f;
+  /* Failed. */
+  --color-fail: #ff5c6c;
+  --color-fail-wash: #fde3e7;
+  --color-fail-deep: #a10f27;
+  /* Text and icons on a marker or flame fill, and on status bases. */
+  --color-on-marker: #1d1a33;
+  /* Text and icons on the chrome. */
+  --color-on-night: #1d1a33;
+  --color-on-night-quiet: #57506a;
+  /* The dots on the page and the squares behind pictures. */
+  --color-dot: rgb(29 26 51 / 0.12);
+  --color-grid: rgb(29 26 51 / 0.06);
+}
 
-  /* ----- the v2 names the pages use, pointed at the markers ----- */
-  /* Surfaces */
+/*
+ * ----- the themes -----
+ * Each one re-points every colour. The default is here too (the same values
+ * as @theme), so a box with data-theme="sketchbook" shows it inside another
+ * theme. test/themes.test.ts checks that each defines every colour and keeps
+ * its contrast: text, quiet and faint 4.5:1 on card, ground and well; each
+ * -deep 4.5:1 on its -wash and on card; on-marker 4.5:1 on flame and every
+ * status base; on-night 4.5:1 on night, night-2 and night-3.
+ */
+/* Sketchbook (the default, the same as @theme): One sketchbook: warm dotted paper, a kraft-cream sidebar sheet with an ink edge, vivid markers. */
+[data-theme="sketchbook"] {
+  color-scheme: light;
+  --color-ink: #1d1a33;
+  --color-pencil: #4d4760;
+  --color-paper: #fdfbf6;
+  --color-sheet: #ffffff;
+  --color-drop: #e4dccb;
+  --color-marker-blue: #2f4bff;
+  --color-marker-sky: #8fa0ff;
+  --color-marker-yellow: #ffd23f;
+  --color-marker-pink: #ff3d7f;
+  --color-marker-mint: #00c2a0;
+  --color-marker-orange: #ff7a1a;
+  --color-marker-violet: #a88bff;
+  --color-oops: #c4122f;
+  --color-ground: #fdfbf6;
+  --color-card: #ffffff;
+  --color-well: #f8f4ea;
+  --color-night: #f5eedf;
+  --color-night-2: #fffdf8;
+  --color-night-3: #ece3cf;
+  --color-rule: #e0d8c5;
+  --color-rule-2: #ede7d8;
+  --color-text: #1d1a33;
+  --color-quiet: #4d4760;
+  --color-faint: #6a6475;
+  --color-flame: #ffd23f;
+  --color-flame-2: #ffdc5c;
+  --color-flame-wash: #fff4c9;
+  --color-flame-deep: #6b5000;
+  --color-link: #2f4bff;
+  --color-link-wash: #e8ebff;
+  --color-wait: #8fa0ff;
+  --color-wait-wash: #e9ecff;
+  --color-wait-deep: #2b3cc4;
+  --color-plan: #a88bff;
+  --color-plan-wash: #f1ebff;
+  --color-plan-deep: #5a2fd0;
+  --color-run: #ff7a1a;
+  --color-run-wash: #ffeddd;
+  --color-run-deep: #a03c00;
+  --color-part: #ffd23f;
+  --color-part-wash: #fff4c9;
+  --color-part-deep: #6b5000;
+  --color-done: #00c2a0;
+  --color-done-wash: #d5f6ee;
+  --color-done-deep: #006b58;
+  --color-back: #ff3d7f;
+  --color-back-wash: #ffe5ef;
+  --color-back-deep: #b3134f;
+  --color-fail: #ff5c6c;
+  --color-fail-wash: #fde3e7;
+  --color-fail-deep: #a10f27;
+  --color-on-marker: #1d1a33;
+  --color-on-night: #1d1a33;
+  --color-on-night-quiet: #57506a;
+  --color-dot: rgb(29 26 51 / 0.12);
+  --color-grid: rgb(29 26 51 / 0.06);
+}
+
+/* Ink night: The v2.1 look: lavender dotted paper with a deep ink-navy sidebar and a yellow marker edge. */
+[data-theme="ink-night"] {
+  color-scheme: light;
+  --color-ink: #17142e;
+  --color-pencil: #4a4566;
+  --color-paper: #fbfaff;
+  --color-sheet: #ffffff;
+  --color-drop: #d9d4ee;
+  --color-marker-blue: #2f4bff;
+  --color-marker-sky: #8fa0ff;
+  --color-marker-yellow: #ffd23f;
+  --color-marker-pink: #ff3d7f;
+  --color-marker-mint: #00c2a0;
+  --color-marker-orange: #ff7a1a;
+  --color-marker-violet: #a88bff;
+  --color-oops: #c4122f;
   --color-ground: #fbfaff;
   --color-card: #ffffff;
   --color-well: #f6f4ff;
-  /* Deep ink navy: the sidebar, tooltips, the picking bar. */
   --color-night: #1a1744;
   --color-night-2: #282359;
   --color-night-3: #3a3474;
   --color-rule: #d9d4ee;
   --color-rule-2: #e8e4f6;
-  /* Text (4.5:1 or better on white and on well) */
   --color-text: #17142e;
   --color-quiet: #4a4566;
   --color-faint: #686385;
-  /* The main action: yellow marker with ink text. Never yellow text. */
   --color-flame: #ffd23f;
   --color-flame-2: #ffdc5c;
   --color-flame-wash: #fff5cc;
   --color-flame-deep: #6b5000;
-  /* Links and "this one": marker blue. */
   --color-link: #2f4bff;
   --color-link-wash: #e7eaff;
-  /* Status: base (marker), wash (background), deep (text on wash). */
-  /* Waiting: sky. */
   --color-wait: #8fa0ff;
   --color-wait-wash: #e9ecff;
   --color-wait-deep: #2b3cc4;
-  /* On a plate: violet. */
   --color-plan: #a88bff;
   --color-plan-wash: #f1ebff;
   --color-plan-deep: #5a2fd0;
-  /* Printing: orange. */
   --color-run: #ff7a1a;
   --color-run-wash: #ffeddd;
   --color-run-deep: #a03c00;
-  /* Partly printed: yellow. */
   --color-part: #ffd23f;
   --color-part-wash: #fff5cc;
   --color-part-deep: #6b5000;
-  /* Done: mint. */
   --color-done: #00c2a0;
   --color-done-wash: #d5f6ee;
   --color-done-deep: #006b58;
-  /* Sent back (and things to fix): pink. */
   --color-back: #ff3d7f;
   --color-back-wash: #ffe5ef;
   --color-back-deep: #b3134f;
-  /* Failed: oops red. */
-  --color-fail: #c4122f;
+  --color-fail: #ff5c6c;
   --color-fail-wash: #fde3e7;
   --color-fail-deep: #a10f27;
+  --color-on-marker: #17142e;
+  --color-on-night: #ffffff;
+  --color-on-night-quiet: #c3bfe6;
+  --color-dot: rgb(23 20 46 / 0.11);
+  --color-grid: rgb(23 20 46 / 0.06);
+}
+
+/* Kraft: Brown kraft paper with cream sheets pinned on, a corrugated-card sidebar, dark brown ink. */
+[data-theme="kraft"] {
+  color-scheme: light;
+  --color-ink: #2b1d12;
+  --color-pencil: #56412c;
+  --color-paper: #d8c09a;
+  --color-sheet: #fbf4e6;
+  --color-drop: #a8875a;
+  --color-marker-blue: #2449e0;
+  --color-marker-sky: #8fa3ff;
+  --color-marker-yellow: #ffcb3a;
+  --color-marker-pink: #ff4f86;
+  --color-marker-mint: #14b897;
+  --color-marker-orange: #ff7a22;
+  --color-marker-violet: #a68bff;
+  --color-oops: #b0102a;
+  --color-ground: #d8c09a;
+  --color-card: #fbf4e6;
+  --color-well: #f1e5cc;
+  --color-night: #bf9c6a;
+  --color-night-2: #f6ead2;
+  --color-night-3: #a9844f;
+  --color-rule: #c9b08a;
+  --color-rule-2: #e2d2b4;
+  --color-text: #2b1d12;
+  --color-quiet: #4d3a27;
+  --color-faint: #5f4a34;
+  --color-flame: #ffcb3a;
+  --color-flame-2: #ffd560;
+  --color-flame-wash: #fdefc4;
+  --color-flame-deep: #664700;
+  --color-link: #1b3bb8;
+  --color-link-wash: #e4e7fb;
+  --color-wait: #8fa3ff;
+  --color-wait-wash: #e7e9fb;
+  --color-wait-deep: #2a3bb8;
+  --color-plan: #a68bff;
+  --color-plan-wash: #eee6fb;
+  --color-plan-deep: #5530c2;
+  --color-run: #ff7a22;
+  --color-run-wash: #fde6d2;
+  --color-run-deep: #963800;
+  --color-part: #ffcb3a;
+  --color-part-wash: #fdefc4;
+  --color-part-deep: #664700;
+  --color-done: #14b897;
+  --color-done-wash: #d6f0e3;
+  --color-done-deep: #00634f;
+  --color-back: #ff4f86;
+  --color-back-wash: #fde0e7;
+  --color-back-deep: #a8124a;
+  --color-fail: #ff5f6b;
+  --color-fail-wash: #fbdedd;
+  --color-fail-deep: #9c0f25;
+  --color-on-marker: #2b1d12;
+  --color-on-night: #2b1d12;
+  --color-on-night-quiet: #3f2d1b;
+  --color-dot: rgb(72 46 20 / 0.22);
+  --color-grid: rgb(72 46 20 / 0.08);
+}
+
+/* Bubblegum: Pink paper and a candy-pink sidebar, plum ink, a bubblegum main button. */
+[data-theme="bubblegum"] {
+  color-scheme: light;
+  --color-ink: #3a0f31;
+  --color-pencil: #6b3560;
+  --color-paper: #fff0f6;
+  --color-sheet: #ffffff;
+  --color-drop: #f5c1d6;
+  --color-marker-blue: #3d55ff;
+  --color-marker-sky: #99a8ff;
+  --color-marker-yellow: #ffd84a;
+  --color-marker-pink: #ff4d94;
+  --color-marker-mint: #10c9a6;
+  --color-marker-orange: #ff8333;
+  --color-marker-violet: #b394ff;
+  --color-oops: #c0103a;
+  --color-ground: #fff0f6;
+  --color-card: #ffffff;
+  --color-well: #fff4f8;
+  --color-night: #ffd3e4;
+  --color-night-2: #fff7fa;
+  --color-night-3: #ffbcd5;
+  --color-rule: #f3c3d6;
+  --color-rule-2: #fadbe7;
+  --color-text: #3a0f31;
+  --color-quiet: #683259;
+  --color-faint: #80466f;
+  --color-flame: #ff7eb9;
+  --color-flame-2: #ff92c4;
+  --color-flame-wash: #ffe3f0;
+  --color-flame-deep: #9e1257;
+  --color-link: #3346e8;
+  --color-link-wash: #ebedff;
+  --color-wait: #99a8ff;
+  --color-wait-wash: #eceeff;
+  --color-wait-deep: #2d3ec2;
+  --color-plan: #b394ff;
+  --color-plan-wash: #f3ecff;
+  --color-plan-deep: #5a2fd0;
+  --color-run: #ff8333;
+  --color-run-wash: #ffeadb;
+  --color-run-deep: #9c3a00;
+  --color-part: #ffd84a;
+  --color-part-wash: #fff5cc;
+  --color-part-deep: #6b5000;
+  --color-done: #10c9a6;
+  --color-done-wash: #d6f6ef;
+  --color-done-deep: #006b58;
+  --color-back: #ff5a6e;
+  --color-back-wash: #ffe4e8;
+  --color-back-deep: #ad1530;
+  --color-fail: #ff6a5c;
+  --color-fail-wash: #ffe3df;
+  --color-fail-deep: #a3150a;
+  --color-on-marker: #3a0f31;
+  --color-on-night: #3a0f31;
+  --color-on-night-quiet: #6a2d5a;
+  --color-dot: rgb(140 30 90 / 0.14);
+  --color-grid: rgb(140 30 90 / 0.07);
+}
+
+/* Riso: A two-colour risograph: fluorescent pink and riso blue on off-white newsprint, pink halftone dots. */
+[data-theme="riso"] {
+  color-scheme: light;
+  --color-ink: #15205e;
+  --color-pencil: #3a4489;
+  --color-paper: #f6f2e8;
+  --color-sheet: #fffdf7;
+  --color-drop: #ffb3d9;
+  --color-marker-blue: #0f62c8;
+  --color-marker-sky: #6fb0ee;
+  --color-marker-yellow: #ffe62e;
+  --color-marker-pink: #ff48b0;
+  --color-marker-mint: #00b37a;
+  --color-marker-orange: #ff6c2f;
+  --color-marker-violet: #a07ee6;
+  --color-oops: #c8102e;
+  --color-ground: #f6f2e8;
+  --color-card: #fffdf7;
+  --color-well: #f8f0f0;
+  --color-night: #ffa6d6;
+  --color-night-2: #fff5f9;
+  --color-night-3: #ff85c7;
+  --color-rule: #d9d2c4;
+  --color-rule-2: #e9e3d6;
+  --color-text: #15205e;
+  --color-quiet: #3a4489;
+  --color-faint: #4f5a99;
+  --color-flame: #ff48b0;
+  --color-flame-2: #ff62bc;
+  --color-flame-wash: #ffe0f1;
+  --color-flame-deep: #a3005e;
+  --color-link: #0a55b3;
+  --color-link-wash: #e1edfb;
+  --color-wait: #6fb0ee;
+  --color-wait-wash: #e2effc;
+  --color-wait-deep: #0b4f9e;
+  --color-plan: #a07ee6;
+  --color-plan-wash: #efe8fb;
+  --color-plan-deep: #5229b8;
+  --color-run: #ff6c2f;
+  --color-run-wash: #ffe7dc;
+  --color-run-deep: #a43400;
+  --color-part: #ffe62e;
+  --color-part-wash: #fff8c2;
+  --color-part-deep: #665800;
+  --color-done: #00b37a;
+  --color-done-wash: #d7f3e6;
+  --color-done-deep: #00653f;
+  --color-back: #ff48b0;
+  --color-back-wash: #ffe0f1;
+  --color-back-deep: #a3005e;
+  --color-fail: #ff5c5c;
+  --color-fail-wash: #ffe1de;
+  --color-fail-deep: #a8101e;
+  --color-on-marker: #15205e;
+  --color-on-night: #15205e;
+  --color-on-night-quiet: #2c3577;
+  --color-dot: rgb(255 72 176 / 0.34);
+  --color-grid: rgb(21 32 94 / 0.08);
+}
+
+/* Mint: Pale teal paper and a sea-glass sidebar, deep teal ink, a coral main button. */
+[data-theme="mint"] {
+  color-scheme: light;
+  --color-ink: #0f2e2a;
+  --color-pencil: #335650;
+  --color-paper: #eaf7f3;
+  --color-sheet: #ffffff;
+  --color-drop: #bfe2d8;
+  --color-marker-blue: #2f56f0;
+  --color-marker-sky: #8fa8ff;
+  --color-marker-yellow: #ffd84a;
+  --color-marker-pink: #ff4f8a;
+  --color-marker-mint: #00b597;
+  --color-marker-orange: #ff7f2a;
+  --color-marker-violet: #a48bff;
+  --color-oops: #bf1530;
+  --color-ground: #eaf7f3;
+  --color-card: #ffffff;
+  --color-well: #f1faf7;
+  --color-night: #c6ebe0;
+  --color-night-2: #f6fffc;
+  --color-night-3: #a6dccd;
+  --color-rule: #b9ddd3;
+  --color-rule-2: #d5ece6;
+  --color-text: #0f2e2a;
+  --color-quiet: #335650;
+  --color-faint: #466a63;
+  --color-flame: #ff8a6b;
+  --color-flame-2: #ff9d83;
+  --color-flame-wash: #ffe7df;
+  --color-flame-deep: #9a2f12;
+  --color-link: #2349d8;
+  --color-link-wash: #e6ecff;
+  --color-wait: #8fa8ff;
+  --color-wait-wash: #e8edff;
+  --color-wait-deep: #2a3fc0;
+  --color-plan: #a48bff;
+  --color-plan-wash: #efeaff;
+  --color-plan-deep: #5530c8;
+  --color-run: #ff7f2a;
+  --color-run-wash: #ffebdc;
+  --color-run-deep: #9c3a00;
+  --color-part: #ffd84a;
+  --color-part-wash: #fff5cc;
+  --color-part-deep: #6b5000;
+  --color-done: #00b597;
+  --color-done-wash: #d3f3ea;
+  --color-done-deep: #00634f;
+  --color-back: #ff4f8a;
+  --color-back-wash: #ffe5ee;
+  --color-back-deep: #ad134b;
+  --color-fail: #ff5f68;
+  --color-fail-wash: #fde2e4;
+  --color-fail-deep: #a10f27;
+  --color-on-marker: #0f2e2a;
+  --color-on-night: #0f2e2a;
+  --color-on-night-quiet: #2c4d47;
+  --color-dot: rgb(15 70 60 / 0.15);
+  --color-grid: rgb(15 70 60 / 0.07);
+}
+
+/* Blueprint: Deep blue drafting paper, white ink lines and a white grid, safety-yellow main button. */
+[data-theme="blueprint"] {
+  color-scheme: dark;
+  --color-ink: #f1f5ff;
+  --color-pencil: #c3d3f2;
+  --color-paper: #153b75;
+  --color-sheet: #1a4687;
+  --color-drop: #0a2550;
+  --color-marker-blue: #8fb2ff;
+  --color-marker-sky: #9fb8ff;
+  --color-marker-yellow: #ffd23f;
+  --color-marker-pink: #ff8fb4;
+  --color-marker-mint: #45e0bd;
+  --color-marker-orange: #ffa15c;
+  --color-marker-violet: #c2adff;
+  --color-oops: #ffa3a3;
+  --color-ground: #153b75;
+  --color-card: #1a4687;
+  --color-well: #123468;
+  --color-night: #0e2b5b;
+  --color-night-2: #18427f;
+  --color-night-3: #22528f;
+  --color-rule: #4a76b8;
+  --color-rule-2: #2f5c9c;
+  --color-text: #f1f5ff;
+  --color-quiet: #c3d3f2;
+  --color-faint: #adc3e9;
+  --color-flame: #ffd23f;
+  --color-flame-2: #ffdc66;
+  --color-flame-wash: #486279;
+  --color-flame-deep: #ffe48a;
+  --color-link: #b8d0ff;
+  --color-link-wash: #2a5598;
+  --color-wait: #9fb8ff;
+  --color-wait-wash: #355d9f;
+  --color-wait-deep: #cfdcff;
+  --color-plan: #c2adff;
+  --color-plan-wash: #3c5b9f;
+  --color-plan-deep: #e1d6ff;
+  --color-run: #ffa15c;
+  --color-run-wash: #48587e;
+  --color-run-deep: #ffd0ae;
+  --color-part: #ffd23f;
+  --color-part-wash: #486279;
+  --color-part-deep: #ffe99f;
+  --color-done: #45e0bd;
+  --color-done-wash: #236592;
+  --color-done-deep: #a2f0de;
+  --color-back: #ff8fb4;
+  --color-back-wash: #485590;
+  --color-back-deep: #ffc7da;
+  --color-fail: #ff8f8f;
+  --color-fail-wash: #485589;
+  --color-fail-deep: #ffc7c7;
+  --color-on-marker: #0b1a3a;
+  --color-on-night: #f1f5ff;
+  --color-on-night-quiet: #b3c8ec;
+  --color-dot: rgb(255 255 255 / 0.16);
+  --color-grid: rgb(255 255 255 / 0.1);
+}
+
+/* Chalkboard: A green-black slate in a walnut frame, chalk-white lines and pastel chalk markers. */
+[data-theme="chalkboard"] {
+  color-scheme: dark;
+  --color-ink: #efeee4;
+  --color-pencil: #c4cbc0;
+  --color-paper: #21302a;
+  --color-sheet: #2a3a33;
+  --color-drop: #131c18;
+  --color-marker-blue: #9bbcff;
+  --color-marker-sky: #a9c4ff;
+  --color-marker-yellow: #ffe680;
+  --color-marker-pink: #ffa8c6;
+  --color-marker-mint: #8fe3c6;
+  --color-marker-orange: #ffbd85;
+  --color-marker-violet: #cdb8ff;
+  --color-oops: #ffabab;
+  --color-ground: #21302a;
+  --color-card: #2a3a33;
+  --color-well: #1c2924;
+  --color-night: #4a3727;
+  --color-night-2: #5b4532;
+  --color-night-3: #6d543d;
+  --color-rule: #4e6359;
+  --color-rule-2: #3a4c44;
+  --color-text: #efeee4;
+  --color-quiet: #c4cbc0;
+  --color-faint: #aab5ab;
+  --color-flame: #ffe680;
+  --color-flame-2: #ffec9c;
+  --color-flame-wash: #505941;
+  --color-flame-deep: #fff0b3;
+  --color-link: #b3cbff;
+  --color-link-wash: #41545c;
+  --color-wait: #a9c4ff;
+  --color-wait-wash: #415358;
+  --color-wait-deep: #d0dfff;
+  --color-plan: #cdb8ff;
+  --color-plan-wash: #475158;
+  --color-plan-deep: #e4d8ff;
+  --color-run: #ffbd85;
+  --color-run-wash: #505242;
+  --color-run-deep: #ffdbbc;
+  --color-part: #ffe680;
+  --color-part-wash: #505941;
+  --color-part-deep: #fff1b9;
+  --color-done: #8fe3c6;
+  --color-done-wash: #3c584d;
+  --color-done-deep: #c1f0e0;
+  --color-back: #ffa8c6;
+  --color-back-wash: #504e4d;
+  --color-back-deep: #ffcfe0;
+  --color-fail: #ff9f9f;
+  --color-fail-wash: #504c46;
+  --color-fail-deep: #ffcaca;
+  --color-on-marker: #1b2621;
+  --color-on-night: #f6eedf;
+  --color-on-night-quiet: #dccbb3;
+  --color-dot: rgb(239 238 228 / 0.11);
+  --color-grid: rgb(239 238 228 / 0.08);
+}
+
+/* Midnight: Deep violet night paper, lilac ink and neon markers: magenta main button, cyan links. */
+[data-theme="midnight"] {
+  color-scheme: dark;
+  --color-ink: #ede7ff;
+  --color-pencil: #c4b9ec;
+  --color-paper: #181033;
+  --color-sheet: #221846;
+  --color-drop: #0a0619;
+  --color-marker-blue: #6fa0ff;
+  --color-marker-sky: #7fd4ff;
+  --color-marker-yellow: #f2ff66;
+  --color-marker-pink: #ff5ad9;
+  --color-marker-mint: #45ffc7;
+  --color-marker-orange: #ffa24d;
+  --color-marker-violet: #c09aff;
+  --color-oops: #ff8f9f;
+  --color-ground: #181033;
+  --color-card: #221846;
+  --color-well: #140d2c;
+  --color-night: #0f0924;
+  --color-night-2: #1f1645;
+  --color-night-3: #2e2163;
+  --color-rule: #4a3b86;
+  --color-rule-2: #33276a;
+  --color-text: #ede7ff;
+  --color-quiet: #c4b9ec;
+  --color-faint: #a99dd6;
+  --color-flame: #ff5ad9;
+  --color-flame-2: #ff78e0;
+  --color-flame-wash: #4e2563;
+  --color-flame-deep: #ffb3ef;
+  --color-link: #7fe3ff;
+  --color-link-wash: #333a67;
+  --color-wait: #7fd4ff;
+  --color-wait-wash: #353e6b;
+  --color-wait-deep: #bfeaff;
+  --color-plan: #c09aff;
+  --color-plan-wash: #42326b;
+  --color-plan-deep: #e0cdff;
+  --color-run: #ffa24d;
+  --color-run-wash: #4e3447;
+  --color-run-deep: #ffd1a6;
+  --color-part: #f2ff66;
+  --color-part-wash: #4c464c;
+  --color-part-deep: #f9ffb3;
+  --color-done: #45ffc7;
+  --color-done-wash: #294660;
+  --color-done-deep: #a2ffe3;
+  --color-back: #ff7aa6;
+  --color-back-wash: #4e2c59;
+  --color-back-deep: #ffbdd3;
+  --color-fail: #ff7d7d;
+  --color-fail-wash: #4e2c51;
+  --color-fail-deep: #ffbebe;
+  --color-on-marker: #140a26;
+  --color-on-night: #ede7ff;
+  --color-on-night-quiet: #b0a4de;
+  --color-dot: rgb(200 180 255 / 0.13);
+  --color-grid: rgb(200 180 255 / 0.08);
+}
+
+/* Graphite: Charcoal paper and soft pencil-grey ink, with one loud yellow highlighter. */
+[data-theme="graphite"] {
+  color-scheme: dark;
+  --color-ink: #ececec;
+  --color-pencil: #bdbdc1;
+  --color-paper: #1f2023;
+  --color-sheet: #2a2b2f;
+  --color-drop: #0e0f11;
+  --color-marker-blue: #86a6ff;
+  --color-marker-sky: #a3b8ff;
+  --color-marker-yellow: #ffd400;
+  --color-marker-pink: #ff85ab;
+  --color-marker-mint: #52dbb4;
+  --color-marker-orange: #ff9e52;
+  --color-marker-violet: #bca6ff;
+  --color-oops: #ff9494;
+  --color-ground: #1f2023;
+  --color-card: #2a2b2f;
+  --color-well: #1a1b1e;
+  --color-night: #151618;
+  --color-night-2: #24252a;
+  --color-night-3: #33353a;
+  --color-rule: #4a4b51;
+  --color-rule-2: #37383d;
+  --color-text: #ededed;
+  --color-quiet: #bdbdc1;
+  --color-faint: #a0a0a6;
+  --color-flame: #ffd400;
+  --color-flame-2: #ffdd33;
+  --color-flame-wash: #4c4627;
+  --color-flame-deep: #ffe466;
+  --color-link: #9db8ff;
+  --color-link-wash: #3b4154;
+  --color-wait: #a3b8ff;
+  --color-wait-wash: #404454;
+  --color-wait-deep: #d1dcff;
+  --color-plan: #bca6ff;
+  --color-plan-wash: #444154;
+  --color-plan-deep: #ded3ff;
+  --color-run: #ff9e52;
+  --color-run-wash: #504035;
+  --color-run-deep: #ffcfa9;
+  --color-part: #ffd400;
+  --color-part-wash: #504927;
+  --color-part-deep: #ffea80;
+  --color-done: #52dbb4;
+  --color-done-wash: #314b47;
+  --color-done-deep: #a9edda;
+  --color-back: #ff85ab;
+  --color-back-wash: #503b45;
+  --color-back-deep: #ffc2d5;
+  --color-fail: #ff8a8a;
+  --color-fail-wash: #503c3f;
+  --color-fail-deep: #ffc5c5;
+  --color-on-marker: #18181a;
+  --color-on-night: #ededed;
+  --color-on-night-quiet: #ababb0;
+  --color-dot: rgb(255 255 255 / 0.09);
+  --color-grid: rgb(255 255 255 / 0.06);
 }
 
 @layer base {
   html {
+    color-scheme: light;
     font-size: 16px;
     -webkit-text-size-adjust: 100%;
   }
@@ -110,7 +753,7 @@
     margin: 0;
     min-height: 100dvh;
     /* Dotted paper. */
-    background: radial-gradient(rgb(23 20 46 / 0.11) 1px, transparent 1.2px) 0 0 / 22px 22px var(--color-ground);
+    background: radial-gradient(var(--color-dot) 1px, transparent 1.2px) 0 0 / 22px 22px var(--color-ground);
     color: var(--color-text);
     font-family: var(--font-sans);
     font-weight: 450;
@@ -157,7 +800,7 @@
 @layer components {
   /* Squared paper behind a picture of a part or a model. */
   .squared {
-    background-image: linear-gradient(rgb(23 20 46 / 0.06) 1px, transparent 1px), linear-gradient(90deg, rgb(23 20 46 / 0.06) 1px, transparent 1px);
+    background-image: linear-gradient(var(--color-grid) 1px, transparent 1px), linear-gradient(90deg, var(--color-grid) 1px, transparent 1px);
     background-position:
       0 -1px,
       -1px 0;

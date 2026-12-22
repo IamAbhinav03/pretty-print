@@ -21,6 +21,7 @@ import { JOB_LABEL, PLATE_LABEL, type JobStatus, type PlateStatus } from "@clien
 import { burst } from "@client/ui/sparks";
 import { Card, Fact, PageHeader, Section, Skeleton, StatTile, Stats } from "@client/ui/surface";
 import { Tabs, Tip } from "@client/ui/tabs";
+import { ThemeCards } from "@client/ui/theme/theme-picker";
 import { useToast } from "@client/ui/toast";
 import { WOBBLE_URL } from "@client/ui/wobble";
 
@@ -80,7 +81,7 @@ function Block({ title, children, note }: { title: string; note?: string; childr
 
 export default function Kit() {
   const toast = useToast();
-  const [me, setMe] = useState(ME);
+  const me = ME;
   const [tab, setTab] = useState<"review" | "plate" | "all">("review");
   const [search, setSearch] = useState("");
   const [material, setMaterial] = useState<string | null>(null);
@@ -167,7 +168,7 @@ export default function Kit() {
   ];
 
   return (
-    <AppShell me={me} counts={{ queue: 23, review: 11 }} onBuddy={(b) => setMe((m) => ({ ...m, buddyOn: b }))} onLogout={() => toast.note("Logging out goes to the sign-in screen.")}>
+    <AppShell me={me} counts={{ queue: 23, review: 11 }} onLogout={() => toast.note("Logging out goes to the sign-in screen.")}>
       <Page title="Design kit" kicker="Pretty Print v2.1" lead="Marker world, pixel critters: every part of the look on one page. Nothing here talks to the server." scene="print" wide actions={<Button kind="main" icon="upload" onClick={() => cheerBuddy()}>Main action</Button>}>
         <Block title="Logo">
           <div className="flex flex-wrap items-center gap-6">
@@ -181,6 +182,10 @@ export default function Kit() {
               <Logo size={64} />
             </Card>
           </div>
+        </Block>
+
+        <Block title="Themes" note="Click one to keep it, like the picker at the top right. Each card is drawn in its theme's own colours.">
+          <ThemeCards />
         </Block>
 
         <Block title="Type and colour" note="Shantell Sans for titles and big numbers, Figtree to read, mono for codes">
@@ -202,9 +207,9 @@ export default function Kit() {
                 <div className="mb-2 text-[0.8rem] font-semibold uppercase tracking-[0.06em] text-faint">Paper and ink</div>
                 <div className="grid grid-cols-5 gap-2.5 text-[0.75rem] font-semibold">
                   {[
-                    ["Ink", "bg-ink text-white"],
-                    ["Pencil", "bg-pencil text-white"],
-                    ["Night", "bg-night text-white"],
+                    ["Ink", "bg-ink text-card"],
+                    ["Pencil", "bg-pencil text-card"],
+                    ["Night", "bg-night text-on-night"],
                     ["Paper", "bg-paper ground"],
                     ["Drop", "bg-drop"],
                   ].map(([n, c]) => (
@@ -218,14 +223,14 @@ export default function Kit() {
                 <div className="mb-2 text-[0.8rem] font-semibold uppercase tracking-[0.06em] text-faint">Markers</div>
                 <div className="grid grid-cols-4 gap-2.5 text-[0.75rem] font-semibold sm:grid-cols-8">
                   {[
-                    ["Blue", "bg-marker-blue text-white"],
-                    ["Sky", "bg-marker-sky"],
-                    ["Yellow", "bg-marker-yellow"],
-                    ["Pink", "bg-marker-pink"],
-                    ["Mint", "bg-marker-mint"],
-                    ["Orange", "bg-marker-orange"],
-                    ["Violet", "bg-marker-violet"],
-                    ["Oops", "bg-oops text-white"],
+                    ["Blue", "bg-marker-blue text-card"],
+                    ["Sky", "bg-marker-sky text-on-marker"],
+                    ["Yellow", "bg-marker-yellow text-on-marker"],
+                    ["Pink", "bg-marker-pink text-on-marker"],
+                    ["Mint", "bg-marker-mint text-on-marker"],
+                    ["Orange", "bg-marker-orange text-on-marker"],
+                    ["Violet", "bg-marker-violet text-on-marker"],
+                    ["Oops", "bg-oops text-card"],
                   ].map(([n, c], i) => (
                     <div key={n} className={`px sticker flex h-14 items-end p-2 [--px-b:2px] [--px-d:2px] ${c}`} style={{ ["--tilt" as string]: `${(i % 3) - 1}deg` }}>
                       {n}
@@ -542,7 +547,7 @@ export default function Kit() {
                   <figure key={String(boil)} className="m-0 flex flex-col items-center gap-1.5 text-[0.76rem] text-quiet">
                     <svg viewBox="0 0 64 64" width={84} height={84} fill="none" stroke="var(--color-ink)" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" style={boil ? { filter: WOBBLE_URL } : undefined}>
                       <path d="M32 6Q55 6.5 56 30Q55.5 55 32 56Q8.5 55.5 8 31Q8.5 6.5 32 6Z" fill="var(--color-marker-yellow)" />
-                      <path d="M32 22Q40.5 22.2 40.6 31Q40.4 39.6 32 39.8Q23.6 39.6 23.4 31Q23.6 22.2 32 22Z" fill="#fff" />
+                      <path d="M32 22Q40.5 22.2 40.6 31Q40.4 39.6 32 39.8Q23.6 39.6 23.4 31Q23.6 22.2 32 22Z" fill="var(--color-card)" />
                       <path d="M32 13Q47 13.5 48.5 29M15.5 33Q17 48.5 32 49" />
                     </svg>
                     {boil ? "Boiling" : "Still"}
@@ -638,7 +643,7 @@ export default function Kit() {
             {BODY_NAMES.map((b) => {
               const g = withBody(genomeOf(me.id), b);
               return (
-                <div key={b} className="flex flex-col items-center gap-1 text-[0.74rem] text-white/60">
+                <div key={b} className="flex flex-col items-center gap-1 text-[0.74rem] text-on-night-quiet">
                   <Sprite grid={framesOf(g).idle0} palette={paletteOf(g)} size={48} />
                   {b}
                 </div>

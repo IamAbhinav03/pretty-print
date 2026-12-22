@@ -5,7 +5,35 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Pretty Print</title>
     <meta name="description" content="Send your 3D models to the makerspace printers." />
-    <meta name="theme-color" content="#fbfaff" />
+    <meta name="theme-color" content="#f5eedf" />
+    <script>
+      // The colour theme, set before the first paint so the page never flashes the default.
+      // id: [page tone, chrome tone, bar colour]. Keep in step with ui/theme/themes.ts (test/themes.test.ts checks).
+      (function () {
+        var T = {
+          sketchbook: ["light", "light", "#f5eedf"],
+          "ink-night": ["light", "dark", "#1a1744"],
+          kraft: ["light", "light", "#bf9c6a"],
+          bubblegum: ["light", "light", "#ffd3e4"],
+          riso: ["light", "light", "#ffa6d6"],
+          mint: ["light", "light", "#c6ebe0"],
+          blueprint: ["dark", "dark", "#0e2b5b"],
+          chalkboard: ["dark", "dark", "#4a3727"],
+          midnight: ["dark", "dark", "#0f0924"],
+          graphite: ["dark", "dark", "#151618"],
+        };
+        var id = "sketchbook";
+        try {
+          var kept = localStorage.getItem("pp-theme");
+          if (kept && Object.prototype.hasOwnProperty.call(T, kept)) id = kept;
+        } catch (e) {}
+        var h = document.documentElement;
+        h.setAttribute("data-theme", id);
+        h.setAttribute("data-tone", T[id][0]);
+        h.setAttribute("data-chrome", T[id][1]);
+        document.querySelector('meta[name="theme-color"]').setAttribute("content", T[id][2]);
+      })();
+    </script>
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
