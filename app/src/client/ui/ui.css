@@ -24,6 +24,41 @@
 @property --px-dc { syntax: "*"; inherits: false; }
 @property --px-r { syntax: "*"; inherits: false; }
 
+/*
+ * A few in-between colours, mixed from the theme's tokens so that every
+ * theme gets its own: switched-off controls, plain tags, the highlighter
+ * swipe and the hatching on a marker fill.
+ */
+:root {
+  /* A control you cannot use yet, and its edge. */
+  --ui-off: color-mix(in srgb, var(--color-rule-2) 55%, var(--color-card));
+  --ui-off-edge: color-mix(in srgb, var(--color-faint) 20%, var(--color-rule));
+  /* A plain tag (material, a count), and its edge. */
+  --ui-tag: color-mix(in srgb, var(--color-rule-2) 70%, var(--color-card));
+  --ui-tag-edge: color-mix(in srgb, var(--color-faint) 28%, var(--color-rule));
+  /* The soft shadow under a box you are pointing at. */
+  --ui-drop-hover: color-mix(in srgb, var(--color-faint) 20%, var(--color-drop));
+  /* A short key name (Shift, Delete). */
+  --ui-key: color-mix(in srgb, var(--color-rule-2) 60%, var(--color-card));
+  /* The highlighter behind what is under the pointer. */
+  --ui-swipe: color-mix(in srgb, var(--color-flame) 55%, transparent);
+  --ui-swipe-soft: color-mix(in srgb, var(--color-flame) 35%, transparent);
+  /* Behind a picture of a part or a 3D view (with .squared on top). */
+  --ui-picture: var(--color-well);
+  /* Marker strokes across a fill (progress bars): the dark of text on a marker. */
+  --ui-hatch: color-mix(in srgb, var(--color-on-marker) 28%, transparent);
+}
+/* On a dark page a yellow swipe this strong would drown light text. */
+:root[data-tone="dark"] {
+  --ui-swipe: color-mix(in srgb, var(--color-flame) 26%, transparent);
+  --ui-swipe-soft: color-mix(in srgb, var(--color-flame) 18%, transparent);
+  /*
+   * The pictures and 3D views keep their own dark ink outlines, so a black
+   * part would vanish on a dark well: lift what is behind them to a mid tone.
+   */
+  --ui-picture: color-mix(in srgb, var(--color-pencil) 30%, var(--color-card));
+}
+
 @layer components {
   .px {
     --_b: var(--px-b, 2px);
@@ -132,7 +167,7 @@
     inset: 3px -2px;
     z-index: -1;
     border-radius: 10px 4px 12px 3px / 4px 12px 3px 10px;
-    background: var(--swipe, rgb(255 210 63 / 0.55));
+    background: var(--swipe, var(--ui-swipe));
     transform: scaleX(0) skewX(-8deg) rotate(-0.6deg);
     transform-origin: 0 50%;
     transition: transform 220ms cubic-bezier(0.3, 0.8, 0.3, 1);
@@ -175,12 +210,12 @@
 
   /* The page: dotted paper. */
   .ground {
-    background: radial-gradient(rgb(23 20 46 / 0.11) 1px, transparent 1.2px) 0 0 / 22px 22px var(--color-ground);
+    background: radial-gradient(var(--color-dot) 1px, transparent 1.2px) 0 0 / 22px 22px var(--color-ground);
   }
 
   /* Hatching for a progress fill: diagonal marker strokes that tile seamlessly. */
   .hatch {
-    background-image: linear-gradient(-45deg, var(--hatch, rgb(23 20 46 / 0.28)) 0 16%, transparent 16% 50%, var(--hatch, rgb(23 20 46 / 0.28)) 50% 66%, transparent 66%);
+    background-image: linear-gradient(-45deg, var(--hatch, var(--ui-hatch)) 0 16%, transparent 16% 50%, var(--hatch, var(--ui-hatch)) 50% 66%, transparent 66%);
     background-size: 10px 10px;
   }
 

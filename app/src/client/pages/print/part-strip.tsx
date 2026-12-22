@@ -59,13 +59,13 @@ export function PartStrip({
                 className="bg-card"
               />
               {d.quantity > 1 && (
-                <span className="tnum absolute -bottom-1.5 -right-1.5 z-[1] grid h-[20px] min-w-[20px] rotate-6 place-items-center rounded-full border-[1.5px] border-ink bg-flame px-1 text-[0.68rem] font-bold leading-none text-ink">
+                <span className="tnum absolute -bottom-1.5 -right-1.5 z-[1] grid h-[20px] min-w-[20px] rotate-6 place-items-center rounded-full border-[1.5px] border-ink bg-flame px-1 text-[0.68rem] font-bold leading-none text-on-marker">
                   ×{d.quantity}
                 </span>
               )}
               {d.failed ? (
                 <span
-                  className="absolute -left-1.5 -top-1.5 z-[1] grid size-[20px] -rotate-6 place-items-center rounded-full border-[1.5px] border-ink bg-back text-ink"
+                  className="absolute -left-1.5 -top-1.5 z-[1] grid size-[20px] -rotate-6 place-items-center rounded-full border-[1.5px] border-ink bg-back text-on-marker"
                   title="Did not upload"
                 >
                   <PixelIcon name="warning" size={12} />

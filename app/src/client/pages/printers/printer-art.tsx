@@ -1,4 +1,4 @@
-import { useId, type CSSProperties } from "react";
+import { useId } from "react";
 
 import { Glint, Hatch, INK_CSS, Ink, InkScope, MK, Shape, Tube, arc, blob, dashes, hash, hatch, line, poly, rbox, ring, smooth, zed, type Pt } from "@client/ui/scene/ink";
 import { WOBBLE_URL, useWobble } from "@client/ui/wobble";
@@ -17,6 +17,10 @@ import type { Doing } from "./words";
  *
  * The canvas is 336 × 260, drawn at 3/4 size on small screens and full size
  * from `lg`, the same footprint as the pixel printers it replaces.
+ *
+ * Everything but the filament follows the theme (the kit's MK colours): the
+ * H2C stays the pale machine and the P2S the dark one in every theme. Only
+ * the screen and the shade on the P2S stay fixed, as the darkest darks.
  */
 
 const W = 336;
@@ -39,11 +43,14 @@ type Model = {
 };
 
 const MODELS: Record<PrinterId, Model> = {
-  H2C: { w: 256, h: 196, body: "#efedf7", trim: MK.orange, head: 52, nozzles: [-12, 12], pace: 1.6 },
+  H2C: { w: 256, h: 196, body: MK.pale, trim: MK.orange, head: 52, nozzles: [-12, 12], pace: 1.6 },
   P2S: { w: 200, h: 172, body: MK.pencil, shade: "#0d0b1f", trim: MK.yellow, head: 40, nozzles: [0], pace: 1.25 },
 };
 
-const DIM = "#a6a1bd";
+/** Rubber feet: always the darkest thing on the machine. */
+const FEET = "color-mix(in srgb, var(--sc-pencil) 50%, black)";
+/** A lamp that is off. */
+const DIM = "color-mix(in srgb, var(--color-faint) 60%, var(--color-rule))";
 const LAMP: Record<Doing, string> = {
   printing: MK.orange,
   paused: MK.violet,
@@ -55,7 +62,6 @@ const LAMP: Record<Doing, string> = {
   unknown: DIM,
 };
 
-const VARS = { "--sc-ink": MK.ink, "--sc-paper": "#ffffff", "--sc-glint": "#ffffff" } as CSSProperties;
 const SLIP: Pt = [1.8, 1.4];
 
 /** The head runs this far either side of the print. */
@@ -140,13 +146,13 @@ const WOUND_R = 13.2;
 /** One slot, seen face on: the rim, the filament wound as thick as what is left, the hub. Empty slots are a dashed ring. */
 function Slot({ cx, cy, spool, turning }: { cx: number; cy: number; spool: Spool | null; turning: boolean }) {
   if (!spool) return <path d={ring(cx, cy, SPOOL_R - 1.5, SPOOL_R - 1.5, 0.03, 10)} className="ppsc-l" style={{ strokeWidth: 1.6, strokeDasharray: "3.5 4.5", opacity: 0.4 }} />;
-  const fill = isHex(spool.colour) ? spool.colour : "#c9c4dc";
+  const fill = isHex(spool.colour) ? spool.colour : MK.drop;
   const left = Math.max(0, Math.min(100, spool.remain ?? 80)) / 100;
   // By area, so a spool half used looks half used.
   const wound = Math.sqrt(HUB_R * HUB_R + (WOUND_R * WOUND_R - HUB_R * HUB_R) * left);
   return (
     <>
-      <Shape d={blob(cx, cy, SPOOL_R, SPOOL_R, 0.02, 10)} ink={ring(cx, cy, SPOOL_R, SPOOL_R, 0.02, 10)} fill="#f6f4fd" slip={false} w={1.8} />
+      <Shape d={blob(cx, cy, SPOOL_R, SPOOL_R, 0.02, 10)} ink={ring(cx, cy, SPOOL_R, SPOOL_R, 0.02, 10)} fill="var(--color-well)" slip={false} w={1.8} />
       {wound > HUB_R + 0.8 && (
         <>
           <Shape d={blob(cx, cy, wound, wound, 0.03, 9)} fill={fill} w={1.3} />
@@ -217,7 +223,7 @@ export function PrinterArt({
   const dw = dx1 - dx0;
   const door = rbox(dx0, dy0, dw, dy1 - dy0, 6);
   const lit = on || doing === "printing" || doing === "paused" || doing === "finished";
-  const glass = lit ? "#fff3cf" : "#dedaec";
+  const glass = lit ? "var(--color-flame-wash)" : "var(--color-rule)";
 
   // The gantry, the nozzle's tip, and the rods the bed rides on.
   const rail = dy0 + 20;
@@ -248,8 +254,7 @@ export function PrinterArt({
     <svg
       aria-hidden
       viewBox={`0 0 ${W} ${H}`}
-      className={`ppsc ppsc-live block h-[195px] w-[252px] flex-none overflow-visible lg:h-[260px] lg:w-[336px] ${className}`}
-      style={VARS}
+      className={`ppsc ppsc-spot ppsc-live block h-[195px] w-[252px] flex-none overflow-visible lg:h-[260px] lg:w-[336px] ${className}`}
     >
       <style>{INK_CSS + CSS}</style>
       <defs>
@@ -273,18 +278,18 @@ export function PrinterArt({
 
         <g filter={WOBBLE_URL}>
           {/* feet */}
-          <Shape d={rbox(bx0 + 14, by1 - 3, 30, FLOOR - by1 + 3, 2)} fill={MK.ink} slip={false} />
-          <Shape d={rbox(bx1 - 44, by1 - 3, 30, FLOOR - by1 + 3, 2)} fill={MK.ink} slip={false} />
+          <Shape d={rbox(bx0 + 14, by1 - 3, 30, FLOOR - by1 + 3, 2)} fill={FEET} slip={false} />
+          <Shape d={rbox(bx1 - 44, by1 - 3, 30, FLOOR - by1 + 3, 2)} fill={FEET} slip={false} />
 
           {/* the filament box on top: a clear lid over four spools, on its base */}
           <Shape d={rbox(ax0 - 3, at + 31, 166, 17, 4)} fill={MK.pencil} />
-          <Shape d={rbox(ax0, at, 160, 37, 8)} fill="#eef0ff" />
+          <Shape d={rbox(ax0, at, 160, 37, 8)} fill="var(--color-link-wash)" />
           {slots.slice(0, 4).map((spool, i) => {
             const turning = printing && !turned && !!spool && isHex(spool.colour) && spool.colour.toLowerCase() === colour.toLowerCase();
             if (turning) turned = true;
             return <Slot key={i} cx={ax0 + 20 + i * 40} cy={at + 18} spool={spool} turning={turning} />;
           })}
-          <Hatch d={[0, 1, 2, 3, 4, 5].map((i) => line(ax0 + 26 + i * 22, at + 40, ax0 + 36 + i * 22, at + 40, 0)).join("")} colour="#d9d4ee" w={2} />
+          <Hatch d={[0, 1, 2, 3, 4, 5].map((i) => line(ax0 + 26 + i * 22, at + 40, ax0 + 36 + i * 22, at + 40, 0)).join("")} colour={MK.drop} w={2} />
 
           {/* body */}
           <Shape d={rbox(bx0, by0, m.w, m.h, 10)} fill={m.body} hatch={m.shade ? undefined : hatch(bx1 - 13, by0 + 9, 10, m.h - 20, 6)} />
@@ -364,7 +369,7 @@ export function PrinterArt({
                 c={MK.sky}
                 w={3}
               />
-              <Shape d={rbox(bx1 + 22, FLOOR - 10, 13, 9, 2)} fill="#eef0ff" slip={false} w={1.7} />
+              <Shape d={rbox(bx1 + 22, FLOOR - 10, 13, 9, 2)} fill="var(--color-link-wash)" slip={false} w={1.7} />
               <Ink d={line(bx1 + 26, FLOOR - 11.5, bx1 + 32, FLOOR - 11.5, 0)} w={1.6} />
               <path d={[0, 1, 2].map((i) => line(bx1 + 34.5, FLOOR - 7.5 + i * 2.4, bx1 + 37, FLOOR - 7.5 + i * 2.4, 0)).join("")} fill="none" stroke={MK.yellow} strokeWidth={1.3} strokeLinecap="round" />
             </>
@@ -396,8 +401,8 @@ export function ArtFloor({ className = "" }: { className?: string }) {
   }
   return (
     <svg aria-hidden viewBox={`0 0 ${w} 24`} preserveAspectRatio="xMidYMin slice" className={`pointer-events-none block ${className}`}>
-      <rect x={0} y={2} width={w} height={22} fill="#f1eef9" />
-      <g filter={WOBBLE_URL} fill="none" stroke={MK.ink} strokeLinecap="round">
+      <rect x={0} y={2} width={w} height={22} fill="color-mix(in srgb, var(--color-rule-2) 60%, var(--color-ground))" />
+      <g filter={WOBBLE_URL} fill="none" stroke="var(--color-ink)" strokeLinecap="round">
         <path d={d} strokeWidth={2.25} />
         <path d={specks} strokeWidth={1.3} opacity={0.35} />
       </g>

@@ -47,7 +47,7 @@ export function PartRow({
     <li
       aria-label={file.name}
       className={`@container relative transition-colors duration-150 ${
-        selected ? "px z-[1] bg-[#fffbe6] p-3.5 [--px-b:2px] [--px-c:var(--color-text)] [--px-d:3px] [--px-dc:var(--color-text)] sm:p-4" : "px-3.5 py-3 hover:bg-text/[0.035] sm:px-4"
+        selected ? "px z-[1] bg-flame-wash/45 p-3.5 [--px-b:2px] [--px-c:var(--color-text)] [--px-d:3px] [--px-dc:var(--color-text)] sm:p-4" : "px-3.5 py-3 hover:bg-text/[0.035] sm:px-4"
       }`}
     >
       <div className="flex items-start gap-2">

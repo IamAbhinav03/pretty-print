@@ -51,7 +51,8 @@ export function PageHeader({ title, lead, actions, kicker, mono }: { title: stri
         {kicker && <div className="mb-1.5 text-[0.8rem] font-semibold uppercase tracking-[0.08em] text-quiet">{kicker}</div>}
         <h1 className={`${mono ? "font-mono font-bold tracking-tight" : "font-hand"} text-[clamp(1.9rem,3.2vw,2.6rem)] leading-[1.08] text-text`}>
           <span className="relative isolate inline-block" key={title}>
-            <MarkerLine className="-bottom-[0.12em] left-[-3%] -z-10 h-[0.42em] w-[106%]" width={11} />
+            {/* On a dark page light letters would drown in the marker, so it drops below them. */}
+            <MarkerLine className="-bottom-[0.12em] left-[-3%] -z-10 h-[0.42em] w-[106%] dark:-bottom-[0.2em] dark:h-[0.26em]" width={11} />
             {title}
           </span>
         </h1>
@@ -73,7 +74,8 @@ export function StatTile({ value, label, hint, tone = "plain", icon }: { value: 
         {icon && <span className="text-text">{icon}</span>}
       </div>
       <div className="font-hand tnum relative isolate self-start text-[2.2rem] leading-none text-text">
-        <MarkerLine colour={TONE_MARK[tone]} className="bottom-[0.02em] left-[-10%] -z-10 h-[0.5em] w-[125%] opacity-80" width={14} delay={250} />
+        {/* Fainter on a dark page, so the light number stays readable over it. */}
+        <MarkerLine colour={TONE_MARK[tone]} className="bottom-[0.02em] left-[-10%] -z-10 h-[0.5em] w-[125%] opacity-80 dark:opacity-40" width={14} delay={250} />
         {value}
       </div>
       {hint && <div className="text-[0.8rem] text-quiet">{hint}</div>}
@@ -91,7 +93,7 @@ export function Skeleton({ className = "" }: { className?: string }) {
   return (
     <span
       aria-hidden
-      className={`block rounded-[7px_3px_6px_4px/4px_6px_3px_7px] bg-[linear-gradient(90deg,#ece9f7_0%,#f8f6ff_50%,#ece9f7_100%)] bg-[length:200%_100%] motion-safe:animate-[px-shimmer_1.4s_linear_infinite] ${className}`}
+      className={`block rounded-[7px_3px_6px_4px/4px_6px_3px_7px] bg-[linear-gradient(90deg,var(--color-rule-2)_0%,var(--color-well)_50%,var(--color-rule-2)_100%)] bg-[length:200%_100%] motion-safe:animate-[px-shimmer_1.4s_linear_infinite] ${className}`}
     />
   );
 }

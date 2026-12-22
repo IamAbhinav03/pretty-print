@@ -17,22 +17,36 @@ import { WOBBLE_URL, useWobble } from "../wobble";
  *   --sc-paper   what a shape is filled with under its marker (it hides what is behind)
  *   --sc-glint   the shine on glass and plastic
  *
+ * (and --sc-pencil, --sc-drop and --sc-pale, the surface greys MK names).
+ * A tone class beside it fills them in from the theme's tokens (see INK_CSS):
+ * `ppsc-spot` for drawings on a card, `ppsc-soft` for a scene faded onto the
+ * page and `ppsc-night` for one on the chrome. On a dark theme a soft scene
+ * draws like a night one: light ink over that theme's page, with its glows
+ * lit (anything in `ppsc-dark` shows only then, anything in `ppsc-light`
+ * only by day). The marker fills stay vivid in every theme.
+ *
  * Motion runs only inside `.ppsc-live` and only when the person has not asked
  * for reduced motion.
  */
 
+/**
+ * The kit's colours, as CSS so they follow the theme: the line, two greys for
+ * surfaces (pencil, the darker; drop, the paler) and a pale one for plastic,
+ * all set by the tone class (INK_CSS), and the theme's own markers.
+ */
 export const MK = {
-  ink: "#17142e",
-  pencil: "#4a4566",
-  drop: "#d9d4ee",
-  blue: "#2f4bff",
-  sky: "#8fa0ff",
-  yellow: "#ffd23f",
-  pink: "#ff3d7f",
-  mint: "#00c2a0",
-  orange: "#ff7a1a",
-  violet: "#a88bff",
-  oops: "#c4122f",
+  ink: "var(--sc-ink)",
+  pencil: "var(--sc-pencil)",
+  drop: "var(--sc-drop)",
+  pale: "var(--sc-pale)",
+  blue: "var(--color-marker-blue)",
+  sky: "var(--color-marker-sky)",
+  yellow: "var(--color-marker-yellow)",
+  pink: "var(--color-marker-pink)",
+  mint: "var(--color-marker-mint)",
+  orange: "var(--color-marker-orange)",
+  violet: "var(--color-marker-violet)",
+  oops: "var(--color-oops)",
 } as const;
 
 /** The marker colours, in the order things cycle through them. */
@@ -353,6 +367,14 @@ export function Critter({ seed, x, y, px = 2, pose = "idle", flip, beat = 1.3 }:
 /* ---------- styles and motion ---------- */
 
 export const INK_CSS = `
+.ppsc-spot,.ppsc-soft{--sc-ink:var(--color-ink);--sc-paper:var(--color-card);--sc-glint:#fff;--sc-pencil:var(--color-pencil);--sc-drop:var(--color-rule);--sc-pale:color-mix(in srgb,var(--color-rule-2) 70%,var(--color-card))}
+.ppsc-soft{--sc-art:.36;--sc-critters:.55;--sc-under:.6}
+:root[data-tone="dark"] .ppsc-spot,:root[data-tone="dark"] .ppsc-soft{--sc-pencil:color-mix(in srgb,var(--color-pencil) 30%,var(--color-ground));--sc-drop:color-mix(in srgb,var(--color-pencil) 55%,var(--color-ground));--sc-pale:color-mix(in srgb,var(--color-pencil) 75%,var(--color-ground))}
+:root[data-tone="dark"] .ppsc-soft{--sc-paper:var(--color-ground);--sc-art:.42;--sc-critters:.6;--sc-under:.5}
+.ppsc-night{--sc-ink:color-mix(in srgb,var(--color-on-night) 88%,var(--color-night));--sc-paper:var(--color-night);--sc-glint:#fff;--sc-pencil:color-mix(in srgb,var(--color-on-night) 25%,var(--color-night));--sc-drop:color-mix(in srgb,var(--color-on-night) 80%,var(--color-night));--sc-pale:color-mix(in srgb,var(--color-on-night) 92%,var(--color-night));--sc-art:.42;--sc-critters:.6;--sc-under:.5}
+.ppsc-dark{display:none}
+.ppsc-night .ppsc-dark,:root[data-tone="dark"] .ppsc-soft .ppsc-dark{display:inline}
+.ppsc-night .ppsc-light,:root[data-tone="dark"] .ppsc-soft .ppsc-light{display:none}
 .ppsc-l{fill:none;stroke:var(--sc-ink);stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round}
 .ppsc-p{fill:var(--sc-paper)}
 .ppsc-x{fill:none;stroke:var(--sc-ink);stroke-width:1.3;stroke-linecap:round;opacity:.45}

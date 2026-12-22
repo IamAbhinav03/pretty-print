@@ -48,7 +48,7 @@ export function QueueList({ lane, lines, meId, flash }: { lane: Lane; lines: Lin
               data-again={flashing ? flash.n % 2 : undefined}
               tabIndex={line.mine ? -1 : undefined}
               aria-label={line.mine ? `${line.title}, ${line.code}, yours` : undefined}
-              className={`relative flex min-h-[3.25rem] items-center gap-3 px-4 py-2.5 outline-none ${line.mine ? "bg-[#fff4ef]" : "bg-card"} ${flashing ? "ppq-flash" : ""}`}
+              className={`relative flex min-h-[3.25rem] items-center gap-3 px-4 py-2.5 outline-none ${line.mine ? "bg-[color-mix(in_srgb,var(--color-run-wash)_55%,var(--color-card))]" : "bg-card"} ${flashing ? "ppq-flash" : ""}`}
             >
               {line.mine && <span aria-hidden className="absolute inset-y-0 left-0 w-[3px] bg-flame" />}
               <Lead lane={lane} place={line.place} mine={line.mine} />
@@ -76,7 +76,7 @@ export function QueueList({ lane, lines, meId, flash }: { lane: Lane; lines: Lin
 function Lead({ lane, place, mine }: { lane: Lane; place: number | null; mine: boolean }) {
   if (lane === "waiting" && place != null) {
     return (
-      <span className={`tnum w-9 flex-none font-mono text-[1.1rem] font-semibold leading-none ${mine ? "text-[#a3300f]" : "text-quiet"}`}>
+      <span className={`tnum w-9 flex-none font-mono text-[1.1rem] font-semibold leading-none ${mine ? "text-run-deep" : "text-quiet"}`}>
         <span className="sr-only">Place </span>
         {String(place).padStart(2, "0")}
       </span>

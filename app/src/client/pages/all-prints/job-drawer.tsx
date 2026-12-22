@@ -141,7 +141,7 @@ function PartPanel({ job, part }: { job: JobView; part: PartView }) {
   const [editing, setEditing] = useState(false);
   return (
     <div className="flex flex-col gap-4">
-      <div className="px squared relative h-[15rem] overflow-hidden bg-well [--px-c:var(--color-rule)]">
+      <div className="px squared relative h-[15rem] overflow-hidden bg-(--ui-picture) [--px-c:var(--color-rule)]">
         <Suspense
           fallback={
             <div className="grid size-full place-items-center">

@@ -59,10 +59,10 @@ export function PlateBadge({ status, size }: { status: PlateStatus; size?: "s" |
 /** A neutral label: material, a count, "You". A plain sticker. */
 export function Tag({ children, tone = "plain", className = "" }: { children: ReactNode; tone?: "plain" | "flame" | "link" | "dark"; className?: string }) {
   const look = {
-    plain: "bg-[#efecfb] text-quiet [--px-c:#b9b3d6] [--px-dc:transparent]",
-    flame: "bg-flame text-ink",
+    plain: "bg-(--ui-tag) text-quiet [--px-c:var(--ui-tag-edge)] [--px-dc:transparent]",
+    flame: "bg-flame text-on-marker",
     link: "bg-link-wash text-link [--px-c:var(--color-link)] [--px-dc:var(--color-link)]",
-    dark: "bg-ink text-white",
+    dark: "bg-ink text-card",
   }[tone];
   return (
     <span

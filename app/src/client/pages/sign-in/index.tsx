@@ -73,11 +73,13 @@ export default function SignIn() {
     );
 
   return (
-    <div className="relative isolate min-h-dvh overflow-hidden bg-night">
-      <Backdrop scene="signin" tone="night" />
+    // The theme's own page: light paper on a light theme, and on a dark one the
+    // scene draws as the workshop at night (Backdrop's soft tone follows the theme).
+    <div className="ground relative isolate min-h-dvh overflow-hidden">
+      <Backdrop scene="signin" />
       <div className="relative mx-auto flex min-h-dvh max-w-[60rem] flex-col px-5 pb-[clamp(10rem,24vw,19rem)] pt-10 sm:px-8">
-        <Logo tone="dark" withName size={32} />
-        <div className="px px-card mt-8 p-6 [--px-c:var(--color-night)] [--px-d:5px] [--px-dc:var(--color-flame)] sm:p-8">
+        <Logo withName size={32} />
+        <div className="px px-card mt-8 p-6 [--px-d:5px] [--px-dc:var(--color-flame)] sm:p-8">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h1 className="font-hand text-[clamp(1.8rem,3.4vw,2.4rem)] leading-tight">Who's printing today?</h1>

@@ -119,7 +119,7 @@ export function SendDialog({ plate, printer, open, onClose }: { plate: PlateDeta
 
 /** A boxed line that needs reading: amber for a heads-up, red for what went wrong. */
 export function Notice({ tone, title, children }: { tone: "run" | "back"; title?: string; children: ReactNode }) {
-  const look = tone === "back" ? "bg-back-wash text-back-deep [--px-c:var(--color-back)]" : "bg-run-wash text-run-deep [--px-c:#efd28d]";
+  const look = tone === "back" ? "bg-back-wash text-back-deep [--px-c:var(--color-back)]" : "bg-run-wash text-run-deep [--px-c:color-mix(in_srgb,var(--color-part)_50%,var(--color-run-wash))]";
   return (
     <div role={tone === "back" ? "alert" : undefined} className={`px flex gap-2.5 p-3 text-[0.9rem] leading-snug ${look}`}>
       <PixelIcon name="warning" size={18} className="mt-px flex-none" />

@@ -3,7 +3,7 @@
  * wobble in every line. Decoration only; nothing here is read aloud.
  */
 
-const INK = "#17142e";
+const INK = "var(--color-ink)";
 const line = { stroke: INK, strokeWidth: 2.4, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 
 /** A file and a cube dropping into a yellow box, with sparkles round it. Drop them lower with `hungry`. */
@@ -80,7 +80,7 @@ export function StepNumber({ n }: { n: number }) {
       <svg viewBox="0 0 28 28" width={28} height={28} className="absolute inset-0 overflow-visible">
         <path d="M14 2.500Q24.500 2.800 25.300 13.500Q25 24.800 14.200 25.400Q3 25.200 2.700 14.300Q3.200 3.600 14 2.500Z" fill={STEP_FILLS[(n - 1) % STEP_FILLS.length]} {...line} strokeWidth={2} />
       </svg>
-      <span className="font-hand relative text-[0.92rem] font-bold leading-none text-text">{n}</span>
+      <span className="font-hand relative text-[0.92rem] font-bold leading-none text-on-marker">{n}</span>
     </span>
   );
 }

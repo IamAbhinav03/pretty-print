@@ -55,7 +55,7 @@ export function Toaster({ children }: { children: ReactNode }) {
               style={{ rotate: `${t.id % 2 ? -0.8 : 0.6}deg` }}
             >
               <span
-                className={`px mt-[-1px] grid size-6 flex-none place-items-center text-ink [--px-b:1.5px] [--px-c:var(--color-ink)] [--px-r:10px] ${t.kind === "bad" ? "bg-back" : t.kind === "good" ? "bg-done" : "bg-wait"}`}
+                className={`px mt-[-1px] grid size-6 flex-none place-items-center text-on-marker [--px-b:1.5px] [--px-c:var(--color-ink)] [--px-r:10px] ${t.kind === "bad" ? "bg-back" : t.kind === "good" ? "bg-done" : "bg-wait"}`}
               >
                 <PixelIcon name={t.kind === "bad" ? "x" : t.kind === "good" ? "check" : "info"} size={14} weight={3} />
               </span>

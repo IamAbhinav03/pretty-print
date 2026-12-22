@@ -9,8 +9,10 @@ import { At, Glint, Hatch, Ink, MARKERS, MK, Shape, T, Tube, Words, arc, blob, d
  * live drawing.
  */
 
-/** The sky through a window at night: a step lighter than the night page. */
-const NIGHT_SKY = "#3d3790";
+/** The sky through a window at night: a step lighter than the page, tinted violet. */
+const NIGHT_SKY = "color-mix(in srgb, var(--color-marker-violet) 30%, var(--sc-paper))";
+/** The window bars at night: just off the page. */
+const NIGHT_BARS = "color-mix(in srgb, var(--color-marker-violet) 12%, var(--sc-paper))";
 const rad = (deg: number) => (deg * Math.PI) / 180;
 const origin = (o: string, style: CSSProperties = {}): CSSProperties => ({ ...style, transformOrigin: o });
 
@@ -53,10 +55,25 @@ export function FarFloor({ w, y }: { w: number; y: number }) {
 /** A shadow scribbled under something standing on the floor. */
 export const Shadow = ({ x0, x1, y }: { x0: number; x1: number; y: number }) => <Hatch d={dashes(x0, x1, y + 3, 2, 3.5)} />;
 
-/** A window on the wall. x, y: top-left. By day a cloud drifts past; by night the moon is out. */
-export function Window({ x, y, w = 160, h = 130, night }: { x: number; y: number; w?: number; h?: number; night?: boolean }) {
+/**
+ * A window on the wall. x, y: top-left. By day a cloud drifts past; by night
+ * the moon is out. night "dark": night only when the drawing is dark (a night
+ * tone, or a soft one on a dark theme), day otherwise.
+ */
+export function Window({ x, y, w = 160, h = 130, night }: { x: number; y: number; w?: number; h?: number; night?: boolean | "dark" }) {
+  if (night === "dark")
+    return (
+      <>
+        <g className="ppsc-light">
+          <Window x={x} y={y} w={w} h={h} />
+        </g>
+        <g className="ppsc-dark">
+          <Window x={x} y={y} w={w} h={h} night />
+        </g>
+      </>
+    );
   const { id } = useInk();
-  const clip = `${id}-win-${x}`;
+  const clip = `${id}-win-${x}${night ? "n" : ""}`;
   const g = { x: 11, y: 11, w: w - 22, h: h - 22 };
   return (
     <At x={x} y={y}>
@@ -87,7 +104,7 @@ export function Window({ x, y, w = 160, h = 130, night }: { x: number; y: number
           </g>
         )}
       </g>
-      <Tube d={line(w / 2, g.y, w / 2, g.y + g.h, 0.3) + line(g.x, g.y + g.h / 2, g.x + g.w, g.y + g.h / 2, 0.3)} c={night ? "#2a2563" : "#ffffff"} w={3} />
+      <Tube d={line(w / 2, g.y, w / 2, g.y + g.h, 0.3) + line(g.x, g.y + g.h / 2, g.x + g.w, g.y + g.h / 2, 0.3)} c={night ? NIGHT_BARS : "var(--sc-paper)"} w={3} />
       <Glint d={line(g.x + 10, g.y + 34, g.x + 30, g.y + 12) + line(g.x + 12, g.y + 50, g.x + 22, g.y + 40)} />
       <Shape d={rbox(-10, h - 3, w + 20, 11, 3)} fill={MK.yellow} />
     </At>
@@ -177,7 +194,7 @@ export function Clock({ cx, cy, r = 34 }: { cx: number; cy: number; r?: number }
         <circle cx={cx} cy={cy} r={r * 0.66} fill="none" />
         <Ink d={line(cx, cy, cx - r * 0.08, cy - r * 0.62, 0)} w={2.2} />
       </g>
-      <Shape d={blob(cx, cy, 3, 3)} fill={MK.ink} slip={false} />
+      <Shape d={blob(cx, cy, 3, 3)} fill="var(--sc-ink)" slip={false} />
     </>
   );
 }

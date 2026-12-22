@@ -37,7 +37,7 @@ function Item({ value, label, hint, lead, disabled }: Option) {
       value={value}
       disabled={disabled}
       textValue={label}
-      className="swipe flex min-h-9 cursor-pointer select-none items-center gap-2.5 px-2.5 py-1.5 text-[0.92rem] outline-none [--swipe:rgb(255_210_63/0.6)] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45 data-[state=checked]:font-semibold"
+      className="swipe flex min-h-9 cursor-pointer select-none items-center gap-2.5 px-2.5 py-1.5 text-[0.92rem] outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45 data-[state=checked]:font-semibold"
     >
       {lead}
       <span className="min-w-0 flex-1">
@@ -120,7 +120,7 @@ export function Swatch({ hex, size = 14, className = "" }: { hex: string | null 
     <span
       aria-hidden
       className={`inline-block flex-none rounded-[52%_46%_50%_48%/48%_52%_46%_52%] shadow-[0_0_0_1.5px_var(--color-ink)] ${className}`}
-      style={{ width: size, height: size, background: hex ?? "repeating-linear-gradient(45deg,#cfc9e6 0 2px,#fff 2px 4px)" }}
+      style={{ width: size, height: size, background: hex ?? "repeating-linear-gradient(45deg,var(--color-rule) 0 2px,var(--color-card) 2px 4px)" }}
     />
   );
 }

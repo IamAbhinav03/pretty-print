@@ -94,7 +94,7 @@ export function DropZone({ over, disabled, error, onBrowse }: { over: boolean; d
         onPointerLeave={() => setNear(false)}
         aria-describedby={error ? "drop-error" : "drop-what"}
         className={`squared group relative flex min-h-[21rem] w-full flex-col items-center justify-center gap-1 overflow-hidden rounded-[22px_14px_26px_16px/16px_24px_14px_22px] border-[2.5px] border-dashed px-5 pb-8 pt-7 text-center transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[24rem] ${
-          over ? "border-text bg-[#d8f8ef]" : "border-[#8c86ad] bg-[#f1f3ff] hover:border-[#2f4bff] hover:bg-[#e9edff]"
+          over ? "border-text bg-done-wash" : "border-[color-mix(in_srgb,var(--color-faint)_70%,var(--color-rule))] bg-link-wash/50 hover:border-link hover:bg-link-wash"
         }`}
       >
         <span className="relative mb-3 block w-[300px] max-w-full sm:w-[340px]">
@@ -124,7 +124,7 @@ export function AddTile({ over, disabled, size, onBrowse }: { over: boolean; dis
       onClick={onBrowse}
       style={{ width: size, height: size }}
       className={`flex flex-none flex-col items-center justify-center gap-0.5 rounded-[12px_8px_14px_9px/9px_13px_8px_12px] border-2 border-dashed text-[0.74rem] font-semibold leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-        over ? "border-text bg-[#d8f8ef] text-text" : "border-[#8c86ad] bg-[#f1f3ff] text-quiet hover:border-[#2f4bff] hover:bg-[#e9edff] hover:text-text"
+        over ? "border-text bg-done-wash text-text" : "border-[color-mix(in_srgb,var(--color-faint)_70%,var(--color-rule))] bg-link-wash/50 text-quiet hover:border-link hover:bg-link-wash hover:text-text"
       }`}
     >
       <PlusDoodle size={20} />
@@ -136,7 +136,7 @@ export function AddTile({ over, disabled, size, onBrowse }: { over: boolean; dis
 /** Over the whole composer while files hover anywhere on the page. */
 export function DropOverlay() {
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-2 z-20 flex justify-center rounded-[22px_14px_26px_16px/16px_24px_14px_22px] border-[2.5px] border-dashed border-text bg-[#d8f8ef]/90">
+    <div aria-hidden className="pointer-events-none absolute inset-2 z-20 flex justify-center rounded-[22px_14px_26px_16px/16px_24px_14px_22px] border-[2.5px] border-dashed border-text bg-done-wash/90">
       {/* A tall composer may run past the screen: keep the words where the eye is. */}
       <div className="pp-pop sticky top-[30vh] mt-[min(12rem,20vh)] flex h-fit flex-col items-center gap-2 pb-10">
         <MyCreature pose="cheer" size={72} />

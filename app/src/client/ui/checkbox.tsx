@@ -50,11 +50,11 @@ export function Checkbox({
       <span
         aria-hidden
         className={`px relative grid size-[18px] flex-none place-items-center [--px-b:2px] [--px-r:4px] peer-focus-visible:outline-3 peer-focus-visible:outline-offset-3 peer-focus-visible:outline-link ${
-          on ? "bg-flame [--px-c:var(--color-ink)] [--px-d:2px] [--px-dc:var(--color-ink)]" : `bg-card ${disabled ? "[--px-c:#b9b4d2]" : "[--px-c:var(--color-ink)] group-hover:bg-flame-wash"}`
+          on ? "bg-flame [--px-c:var(--color-ink)] [--px-d:2px] [--px-dc:var(--color-ink)]" : `bg-card ${disabled ? "[--px-c:var(--ui-off-edge)]" : "[--px-c:var(--color-ink)] group-hover:bg-flame-wash"}`
         }`}
       >
         {on && (
-          <svg viewBox="0 0 24 24" width={22} height={22} className="absolute -right-[3px] -top-[5px] overflow-visible text-ink" fill="none" stroke="currentColor" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" key={String(checked)}>
+          <svg viewBox="0 0 24 24" width={22} height={22} className="absolute -right-[3px] -top-[5px] overflow-visible text-on-marker" fill="none" stroke="currentColor" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" key={String(checked)}>
             <path d={checked === "some" ? SOME : TICK} pathLength={1} className="draw-in [--draw-time:260ms]" />
           </svg>
         )}
@@ -72,16 +72,16 @@ export function Switch({ on, onChange, label, dark }: { on: boolean; onChange: (
       role="switch"
       aria-checked={on}
       onClick={() => onChange(!on)}
-      className={`group inline-flex items-center gap-2.5 text-[0.88rem] font-medium ${dark ? "text-white/80 hover:text-white" : "text-text"}`}
+      className={`group inline-flex items-center gap-2.5 text-[0.88rem] font-medium ${dark ? "text-on-night/80 hover:text-on-night" : "text-text"}`}
     >
       <span
         aria-hidden
         className={`px relative h-[18px] w-[34px] flex-none rounded-[10px_9px_10px_8px/9px_10px_8px_10px] [--px-b:2px] ${
-          on ? `bg-done ${dark ? "[--px-c:#f4f2ff]" : "[--px-c:var(--color-ink)]"}` : dark ? "bg-night-3 [--px-c:#8f89c4]" : "bg-[#e9e6f5] [--px-c:var(--color-ink)]"
+          on ? `bg-done ${dark ? "[--px-c:var(--color-on-night)]" : "[--px-c:var(--color-ink)]"}` : dark ? "bg-night-3 [--px-c:var(--color-on-night-quiet)]" : "bg-rule-2 [--px-c:var(--color-ink)]"
         }`}
       >
         <span
-          className={`absolute top-[2px] size-[14px] rounded-[50%_45%_52%_48%/48%_52%_45%_50%] bg-white shadow-[0_0_0_2px_var(--color-ink)] transition-[left] duration-200 [transition-timing-function:cubic-bezier(0.3,0.7,0.4,1.5)] ${on ? "left-[18px]" : "left-[2px]"}`}
+          className={`absolute top-[2px] size-[14px] rounded-[50%_45%_52%_48%/48%_52%_45%_50%] bg-card shadow-[0_0_0_2px_var(--color-ink)] transition-[left] duration-200 [transition-timing-function:cubic-bezier(0.3,0.7,0.4,1.5)] ${on ? "left-[18px]" : "left-[2px]"}`}
         />
       </span>
       {label}

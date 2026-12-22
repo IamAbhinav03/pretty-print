@@ -32,7 +32,7 @@ function scribble(colour: string, shape: (typeof SHAPES)[number], size: number) 
   path.setAttribute("stroke-linejoin", "round");
   if (shape.fill) {
     path.setAttribute("fill", colour);
-    path.setAttribute("stroke", "#17142e");
+    path.setAttribute("stroke", "var(--color-ink)");
     path.setAttribute("stroke-width", "2");
   } else {
     path.setAttribute("fill", "none");

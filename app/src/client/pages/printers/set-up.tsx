@@ -101,7 +101,7 @@ function Form({ id, printer, save, onDone }: { id: string; printer: PrinterView;
             </>,
           ].map((step, i) => (
             <li key={i} className="flex gap-2.5">
-              <span className="grid size-[1.3rem] flex-none place-items-center rounded-[52%_48%_55%_45%/48%_55%_45%_52%] border-2 border-text bg-flame font-hand text-[0.74rem] leading-none text-text">
+              <span className="grid size-[1.3rem] flex-none place-items-center rounded-[52%_48%_55%_45%/48%_55%_45%_52%] border-2 border-text bg-flame font-hand text-[0.74rem] leading-none text-on-marker">
                 {i + 1}
               </span>
               <span>{step}</span>
@@ -175,7 +175,7 @@ function Forget({ printer, onClose }: { printer: PrinterView; onClose: () => voi
   const toast = useToast();
   const forget = useForgetAccessCode();
   return (
-    <div role="alertdialog" aria-labelledby="forget-title" className="px bg-back-wash p-3.5 [--px-c:#f2b9b9]">
+    <div role="alertdialog" aria-labelledby="forget-title" className="px bg-back-wash p-3.5 [--px-c:color-mix(in_srgb,var(--color-back)_25%,var(--color-back-wash))]">
       <div id="forget-title" className="flex items-center gap-2 text-[0.92rem] font-bold text-back-deep">
         <PixelIcon name="warning" size={12} />
         Forget the access code?

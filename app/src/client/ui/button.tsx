@@ -32,14 +32,14 @@ const SIZE: Record<Size, string> = {
 };
 
 const KIND: Record<ButtonKind, string> = {
-  main: "px px-ink px-press marker-fill bg-flame text-ink hover:bg-flame-2",
+  main: "px px-ink px-press marker-fill bg-flame text-on-marker hover:bg-flame-2",
   plain: "px px-ink px-press bg-card text-text hover:bg-well [--px-d:3px] hover:[--px-d:4px] active:[--px-d:0px]",
   ghost: "rounded-[9px_4px_8px_5px/5px_8px_4px_9px] transition-colors text-text hover:bg-text/[0.06] active:bg-text/[0.1]",
   danger: "px px-press bg-card text-back-deep [--px-b:2px] [--px-c:var(--color-back)] [--px-dc:var(--color-back)] [--px-d:3px] hover:bg-back-wash hover:[--px-d:4px] active:[--px-d:0px]",
-  dark: "rounded-[9px_4px_8px_5px/5px_8px_4px_9px] transition-colors text-white/85 hover:bg-white/[0.08] hover:text-white active:bg-white/[0.12]",
+  dark: "rounded-[9px_4px_8px_5px/5px_8px_4px_9px] transition-colors text-on-night/85 hover:bg-on-night/[0.08] hover:text-on-night active:bg-on-night/[0.12]",
 };
 
-const OFF = "px [--px-b:2px] [--px-c:#c3bedb] [--px-r:8px] bg-[#f1eff8] text-faint cursor-not-allowed";
+const OFF = "px [--px-b:2px] [--px-c:var(--ui-off-edge)] [--px-r:8px] bg-(--ui-off) text-faint cursor-not-allowed";
 
 export function buttonClass({ kind = "plain", size = "m", wide }: Look, off = false) {
   return `wiggle-on-hover relative inline-flex select-none items-center justify-center whitespace-nowrap font-semibold leading-none no-underline ${SIZE[size]} ${off ? OFF : KIND[kind]} ${wide ? "w-full" : ""}`;

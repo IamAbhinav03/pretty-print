@@ -42,6 +42,9 @@ export function PlatePicture({ plate }: { plate: PlateView }) {
 const MOST = 12;
 
 /** Until the real drawing is there: an empty bed with one block per copy, in its part's colour (or the part's own picture). */
+/** The build plate's squares: a faint wash of link blue, in every theme. */
+const PLATE_GRID = "color-mix(in srgb, var(--color-link) 9%, transparent)";
+
 function SketchedPlate({ plate, label }: { plate: PlateView; label: string }) {
   const pieces = plate.items.flatMap((item) => Array.from({ length: item.copies }, (_, i) => ({ key: `${item.partId}-${i}`, item })));
   const shown = pieces.slice(0, MOST);
@@ -51,7 +54,7 @@ function SketchedPlate({ plate, label }: { plate: PlateView; label: string }) {
       <div
         className="px relative flex aspect-[4/3] max-h-full w-full flex-wrap content-center items-center justify-center gap-[4%] bg-card p-[9%] [--px-c:var(--color-text)] [--px-d:3px] [--px-dc:var(--color-text)]"
         style={{
-          backgroundImage: "linear-gradient(rgb(59 91 219 / 0.09) 1px, transparent 1px), linear-gradient(90deg, rgb(59 91 219 / 0.09) 1px, transparent 1px)",
+          backgroundImage: `linear-gradient(${PLATE_GRID} 1px, transparent 1px), linear-gradient(90deg, ${PLATE_GRID} 1px, transparent 1px)`,
           backgroundSize: "10% 13.333%",
         }}
       >
@@ -59,7 +62,7 @@ function SketchedPlate({ plate, label }: { plate: PlateView; label: string }) {
           item.pictureUrl ? (
             <img key={key} src={item.pictureUrl} alt="" draggable={false} className="aspect-[4/3] w-[22%] object-contain" />
           ) : (
-            <span key={key} style={{ color: item.colourHex }} className="drop-shadow-[1px_1px_0_rgb(23_23_43/0.35)]">
+            <span key={key} style={{ color: item.colourHex }} className="drop-shadow-[1px_1px_0_color-mix(in_srgb,var(--color-ink)_35%,transparent)]">
               <PixelIcon name="cube" size={24} />
             </span>
           ),

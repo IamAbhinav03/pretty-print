@@ -567,5 +567,5 @@ function BackLink({ to, children }: { to: string; children: ReactNode }) {
 }
 
 function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="whitespace-nowrap bg-[#efeef4] px-1 font-mono text-[0.74rem] text-text">{children}</kbd>;
+  return <kbd className="whitespace-nowrap bg-(--ui-key) px-1 font-mono text-[0.74rem] text-text">{children}</kbd>;
 }

@@ -63,14 +63,14 @@ export const PLATE_TONE: Record<PlateStatus, Tone> = {
  * fill with text that reads on it.
  */
 export const TONE_CLASS: Record<Tone, { wash: string; text: string; dot: string; fill: string; sticker: string }> = {
-  wait: { wash: "bg-wait-wash", text: "text-wait-deep", dot: "bg-wait", fill: "var(--color-wait)", sticker: "bg-wait text-ink" },
-  plan: { wash: "bg-plan-wash", text: "text-plan-deep", dot: "bg-plan", fill: "var(--color-plan)", sticker: "bg-plan text-ink" },
-  run: { wash: "bg-run-wash", text: "text-run-deep", dot: "bg-run", fill: "var(--color-run)", sticker: "bg-run text-ink" },
-  part: { wash: "bg-part-wash", text: "text-part-deep", dot: "bg-part", fill: "var(--color-part)", sticker: "bg-part text-ink" },
-  done: { wash: "bg-done-wash", text: "text-done-deep", dot: "bg-done", fill: "var(--color-done)", sticker: "bg-done text-ink" },
-  back: { wash: "bg-back-wash", text: "text-back-deep", dot: "bg-back", fill: "var(--color-back)", sticker: "bg-back text-ink" },
-  fail: { wash: "bg-fail-wash", text: "text-fail-deep", dot: "bg-fail", fill: "var(--color-fail)", sticker: "bg-fail text-white" },
-  off: { wash: "bg-[#eeebf8]", text: "text-quiet", dot: "bg-faint", fill: "var(--color-faint)", sticker: "bg-[#e9e6f5] text-quiet" },
+  wait: { wash: "bg-wait-wash", text: "text-wait-deep", dot: "bg-wait", fill: "var(--color-wait)", sticker: "bg-wait text-on-marker" },
+  plan: { wash: "bg-plan-wash", text: "text-plan-deep", dot: "bg-plan", fill: "var(--color-plan)", sticker: "bg-plan text-on-marker" },
+  run: { wash: "bg-run-wash", text: "text-run-deep", dot: "bg-run", fill: "var(--color-run)", sticker: "bg-run text-on-marker" },
+  part: { wash: "bg-part-wash", text: "text-part-deep", dot: "bg-part", fill: "var(--color-part)", sticker: "bg-part text-on-marker" },
+  done: { wash: "bg-done-wash", text: "text-done-deep", dot: "bg-done", fill: "var(--color-done)", sticker: "bg-done text-on-marker" },
+  back: { wash: "bg-back-wash", text: "text-back-deep", dot: "bg-back", fill: "var(--color-back)", sticker: "bg-back text-on-marker" },
+  fail: { wash: "bg-fail-wash", text: "text-fail-deep", dot: "bg-fail", fill: "var(--color-fail)", sticker: "bg-fail text-on-marker" },
+  off: { wash: "bg-(--ui-tag)", text: "text-quiet", dot: "bg-faint", fill: "var(--color-faint)", sticker: "bg-rule-2 text-quiet" },
 };
 
 /** The doodle each tone carries on its sticker. */

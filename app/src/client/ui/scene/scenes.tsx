@@ -303,19 +303,19 @@ function printers(): Scene {
 function signin(): Scene {
   return {
     under: (
-      <>
+      <g className="ppsc-dark">
         <Glow x={922} y={TOP - 30} rx={190} ry={120} pulse={2.6} />
         <Glow x={530} y={TOP - 70} rx={130} ry={110} />
         <Glow x={700} y={TOP - 50} rx={90} ry={70} tone="cool" />
         <Glow x={280} y={130} rx={120} ry={100} tone="cool" />
-      </>
+      </g>
     ),
     art: (
       <>
         <Floor w={SCENE_W} y={FLOOR} />
         <StringLights ax={-20} ay={20} bx={730} by={30} sag={44} bulbs={11} glow />
         <StringLights ax={730} ay={30} bx={1460} by={18} sag={50} bulbs={11} glow />
-        <Window x={200} y={74} night />
+        <Window x={200} y={74} night="dark" />
         <SpoolRack x={20} y={FLOOR} />
         <Bench x={420} y={FLOOR} w={700} />
         <BoxPrinter x={460} y={TOP} w={140} h={150} trim={MK.pink} print={MK.mint} lit head={3.8} />
@@ -340,13 +340,11 @@ export function sceneOf(name: SceneName): Scene {
 
 /*
  * Tones. The drawing is faded as a whole so it reads as an illustration
- * behind the work and never competes with it.
+ * behind the work and never competes with it. The colours and fades live in
+ * INK_CSS (ink.tsx), drawn from the theme's tokens:
+ *   soft:  on the dotted page. On a dark theme it draws like night, over that theme's page.
+ *   night: on the chrome (night) surface, whatever colour the theme makes it.
  */
 export type Tone = "soft" | "night";
 
-export const TONES: Record<Tone, { vars: Record<string, string>; art: number; critters: number; under: number }> = {
-  // On the dotted paper.
-  soft: { vars: { "--sc-ink": MK.ink, "--sc-paper": "#ffffff", "--sc-glint": "#ffffff" }, art: 0.36, critters: 0.55, under: 0.6 },
-  // On the night ink of the sign-in page and the sidebar.
-  night: { vars: { "--sc-ink": "#e4dfff", "--sc-paper": "var(--color-night, #1a1744)", "--sc-glint": "#ffffff" }, art: 0.42, critters: 0.6, under: 0.5 },
-};
+export const TONE_CLASS: Record<Tone, string> = { soft: "ppsc-soft", night: "ppsc-night" };

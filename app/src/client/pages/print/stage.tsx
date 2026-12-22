@@ -21,7 +21,7 @@ export function PartStage({ draft, index, count }: { draft: Draft; index: number
   const colour = colourOf(draft.material, draft.colourName);
   return (
     <figure className="m-0">
-      <div className="px squared relative aspect-[4/3] overflow-hidden bg-well [--px-c:var(--color-rule)] sm:aspect-[16/10]">
+      <div className="px squared relative aspect-[4/3] overflow-hidden bg-(--ui-picture) [--px-c:var(--color-rule)] sm:aspect-[16/10]">
         <Suspense fallback={<Waiting />}>
           {/* A new viewer per part, so each starts turning on its own; a new colour paints the one showing. */}
           <ModelViewer key={draft.key} url={draft.url} format={draft.format} colour={colour?.hex ?? UNPICKED} label={draft.file.name} className="size-full" />

@@ -73,7 +73,7 @@ function Body({ job }: { job: JobView }) {
           )}
         </div>
         {job.status === "sent_back" && (
-          <div className="px flex gap-3 bg-back-wash p-4 [--px-c:rgb(214_69_69/0.35)]">
+          <div className="px flex gap-3 bg-back-wash p-4 [--px-c:color-mix(in_srgb,var(--color-back)_40%,var(--color-back-wash))]">
             <PixelIcon name="warning" size={18} className="mt-[1px] flex-none text-back-deep" />
             <div className="min-w-0">
               <div className="font-semibold text-back-deep">What needs fixing</div>

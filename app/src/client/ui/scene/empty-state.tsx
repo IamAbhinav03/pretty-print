@@ -1,10 +1,9 @@
-import { useId, useMemo, type CSSProperties, type ReactNode } from "react";
+import { useId, useMemo, type ReactNode } from "react";
 
-import { INK_CSS, InkScope, MK, useBoil } from "./ink";
+import { INK_CSS, InkScope, useBoil } from "./ink";
 import { SPOT_H, SPOT_W, spotOf, type SpotName } from "./spots";
 
 const SLIP = [1.6, 1.3] as const;
-const VARS = { "--sc-ink": MK.ink, "--sc-paper": "#ffffff", "--sc-glint": "#ffffff" } as CSSProperties;
 
 /**
  * One of the spot drawings: marker doodles with a little life in them (the
@@ -16,7 +15,7 @@ export function SpotArt({ art, scale = 2, className = "" }: { art: SpotName; sca
   const spot = useMemo(() => spotOf(art), [art]);
   const boil = useBoil(`${id}-boil`, true);
   return (
-    <svg viewBox={`0 0 ${SPOT_W} ${SPOT_H}`} width={(SPOT_W / 2) * scale} height={(SPOT_H / 2) * scale} className={`ppsc ppsc-live flex-none overflow-visible ${className}`} style={VARS} aria-hidden>
+    <svg viewBox={`0 0 ${SPOT_W} ${SPOT_H}`} width={(SPOT_W / 2) * scale} height={(SPOT_H / 2) * scale} className={`ppsc ppsc-spot ppsc-live flex-none overflow-visible ${className}`} aria-hidden>
       <style>{INK_CSS + (spot.css ?? "")}</style>
       {boil.defs && <defs>{boil.defs}</defs>}
       <InkScope id={id} slip={SLIP}>

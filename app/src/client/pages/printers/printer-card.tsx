@@ -207,9 +207,9 @@ function Free({ printer, ready }: { printer: PrinterView; ready: number }) {
 /** A box that says what is wrong, or what to do, in plain words. */
 function Note({ tone, icon, title, children }: { tone: "info" | "warn" | "bad"; icon: IconName; title: string; children: ReactNode }) {
   const look = {
-    info: "bg-link-wash/60 [--px-c:#c9d3fb] text-link",
-    warn: "bg-run-wash [--px-c:#f3d58f] text-run-deep",
-    bad: "bg-back-wash [--px-c:#f2b9b9] text-back-deep",
+    info: "bg-link-wash/60 [--px-c:color-mix(in_srgb,var(--color-link)_18%,var(--color-link-wash))] text-link",
+    warn: "bg-run-wash [--px-c:color-mix(in_srgb,var(--color-part)_50%,var(--color-run-wash))] text-run-deep",
+    bad: "bg-back-wash [--px-c:color-mix(in_srgb,var(--color-back)_25%,var(--color-back-wash))] text-back-deep",
   }[tone];
   return (
     <div className={`px flex gap-3 p-3.5 ${look}`}>

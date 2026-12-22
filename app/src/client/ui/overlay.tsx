@@ -48,7 +48,7 @@ export function Drawer({
         {open && (
           <Base.Portal forceMount>
             <Base.Overlay asChild forceMount>
-              <motion.div className="fixed inset-0 z-40 bg-night/40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }} />
+              <motion.div className="fixed inset-0 z-40 bg-on-marker/40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }} />
             </Base.Overlay>
             <Base.Content asChild forceMount aria-describedby={undefined} {...focus}>
               <motion.aside
@@ -103,7 +103,7 @@ export function Dialog({
         {open && (
           <Base.Portal forceMount>
             <Base.Overlay asChild forceMount>
-              <motion.div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-night/45 p-5" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }}>
+              <motion.div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-on-marker/45 p-5" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }}>
                 <Base.Content asChild forceMount aria-describedby={undefined} {...focus}>
                   <motion.div
                     className={`px px-card w-full ${wide ? "max-w-[52rem]" : "max-w-[28rem]"} overflow-hidden outline-none [--px-c:var(--color-ink)] [--px-b:2px] [--px-d:6px] [--px-dc:var(--color-ink)] [--px-r:14px]`}

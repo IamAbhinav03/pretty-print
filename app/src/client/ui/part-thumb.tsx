@@ -8,13 +8,13 @@ import { Swatch } from "./select";
  * in that colour stands in, and `draw` (if given) is asked to make one.
  */
 
-/** A cube doodled in marker: the part's colour on the faces, shade on the sides, an ink outline. */
+/** A cube doodled in marker: the part's colour on the faces, shade on the sides (the dark of text on a marker, so it stays dark in every theme), an ink outline. */
 function MarkerCube({ colour, size }: { colour: string; size: number }) {
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden fill="none" stroke="var(--color-ink)" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="overflow-visible">
       <path d="M12 3Q16 4.8 20 7.2Q20.3 12 19.8 16.5Q16 19 12 21Q8 19.2 4 16.7Q3.8 12 4.1 7.3Q8 4.8 12 3Z" fill={colour} />
-      <path d="M12 11.7Q16 9.6 19.9 7.4Q20.2 12 19.8 16.5Q16 19 12 20.8Z" fill="rgb(23 20 46 / 0.28)" stroke="none" />
-      <path d="M4.2 7.4Q8 9.8 12 11.7Q11.8 16 12 20.8Q8 19.1 4.1 16.6Q3.9 12 4.2 7.4Z" fill="rgb(23 20 46 / 0.1)" stroke="none" />
+      <path d="M12 11.7Q16 9.6 19.9 7.4Q20.2 12 19.8 16.5Q16 19 12 20.8Z" stroke="none" style={{ fill: "color-mix(in srgb, var(--color-on-marker) 28%, transparent)" }} />
+      <path d="M4.2 7.4Q8 9.8 12 11.7Q11.8 16 12 20.8Q8 19.1 4.1 16.6Q3.9 12 4.2 7.4Z" stroke="none" style={{ fill: "color-mix(in srgb, var(--color-on-marker) 10%, transparent)" }} />
       <path d="M4.3 7.5Q8 9.8 12 11.6Q16 9.5 19.8 7.4M12 11.8Q11.8 16 12 20.5M14.6 15.4Q16.4 14.4 17.6 13.6M15 17.6Q16.6 16.7 17.6 16" />
     </svg>
   );
@@ -35,7 +35,7 @@ export function PartThumb({ part, size = 48, draw, className = "" }: { part: Thu
   const show = part.pictureUrl && !broken;
   return (
     <span
-      className={`px squared relative grid flex-none place-items-center overflow-hidden bg-well [--px-c:var(--color-ink)] ${size < 44 ? "[--px-b:1.5px] [--px-r:5px]" : "[--px-r:8px]"} ${className}`}
+      className={`px squared relative grid flex-none place-items-center overflow-hidden bg-(--ui-picture) [--px-c:var(--color-ink)] ${size < 44 ? "[--px-b:1.5px] [--px-r:5px]" : "[--px-r:8px]"} ${className}`}
       style={{ width: size, height: size }}
       title={part.title}
     >
@@ -60,10 +60,10 @@ export function ThumbStack({ parts, size = 40, draw }: { parts: Thumbable[]; siz
         <span key={i} aria-hidden className={`px absolute bg-card [--px-c:var(--color-ink)] ${size < 44 ? "[--px-b:1.5px] [--px-r:5px]" : "[--px-r:8px]"}`} style={{ width: size, height: size, left: (behind - i) * 3.5, top: (behind - i) * 3.5, rotate: `${(i + 1) * 2.5}deg` }} />
       ))}
       <span className="absolute left-0 top-0">
-        <PartThumb part={first} size={size} draw={draw} className="bg-card" />
+        <PartThumb part={first} size={size} draw={draw} />
       </span>
       {more > 0 && (
-        <span className="px sticker tnum absolute -right-2 -top-2 z-[1] grid h-[18px] min-w-[18px] place-items-center bg-flame px-1 text-[0.7rem] font-bold leading-none text-ink [--tilt:6deg] [--px-r:9px]" title={`${parts.length} parts`}>
+        <span className="px sticker tnum absolute -right-2 -top-2 z-[1] grid h-[18px] min-w-[18px] place-items-center bg-flame px-1 text-[0.7rem] font-bold leading-none text-on-marker [--tilt:6deg] [--px-r:9px]" title={`${parts.length} parts`}>
           {parts.length}
         </span>
       )}

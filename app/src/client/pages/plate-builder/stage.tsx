@@ -155,9 +155,9 @@ export function Stage({ bed, placed, trouble, advice, colour, nameOf, selected, 
                   value={brushSize}
                   onChange={setBrushSize}
                   options={[
-                    { value: "small", label: "Small", lead: <Dab colour="#17172b" size={6} /> },
-                    { value: "medium", label: "Medium", lead: <Dab colour="#17172b" size={10} /> },
-                    { value: "big", label: "Big", lead: <Dab colour="#17172b" size={14} /> },
+                    { value: "small", label: "Small", lead: <Dab colour="var(--color-ink)" size={6} /> },
+                    { value: "medium", label: "Medium", lead: <Dab colour="var(--color-ink)" size={10} /> },
+                    { value: "big", label: "Big", lead: <Dab colour="var(--color-ink)" size={14} /> },
                   ]}
                 />
               </>

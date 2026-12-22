@@ -793,7 +793,7 @@
   /* A highlighter, of course. */
   ::selection {
     background: var(--color-flame);
-    color: var(--color-ink);
+    color: var(--color-on-marker);
   }
 }
 

@@ -245,9 +245,9 @@ export function SelectionBar({ count, summary, children, onClear }: { count: num
           exit={{ y: 90, opacity: 0 }}
           transition={{ type: "spring", stiffness: 520, damping: 32 }}
         >
-          <div className="px pointer-events-auto flex max-w-full flex-wrap items-center gap-x-4 gap-y-2 bg-night py-2.5 pl-4 pr-2.5 text-white [--px-b:2px] [--px-c:var(--color-ink)] [--px-d:5px] [--px-dc:var(--color-flame)] [--px-r:12px]">
+          <div className="px pointer-events-auto flex max-w-full flex-wrap items-center gap-x-4 gap-y-2 bg-night py-2.5 pl-4 pr-2.5 text-on-night [--px-b:2px] [--px-c:var(--color-ink)] [--px-d:5px] [--px-dc:var(--color-flame)] [--px-r:12px]">
             <span className="flex items-center gap-2.5 text-[0.92rem]">
-              <motion.span key={count} initial={{ scale: 1.6, rotate: -14 }} animate={{ scale: 1, rotate: -4 }} transition={{ type: "spring", stiffness: 520, damping: 16 }} className="px tnum grid h-7 min-w-7 place-items-center bg-flame px-1.5 font-hand text-[1.05rem] text-ink [--px-b:1.5px] [--px-c:var(--color-ink)] [--px-r:8px]">
+              <motion.span key={count} initial={{ scale: 1.6, rotate: -14 }} animate={{ scale: 1, rotate: -4 }} transition={{ type: "spring", stiffness: 520, damping: 16 }} className="px tnum grid h-7 min-w-7 place-items-center bg-flame px-1.5 font-hand text-[1.05rem] text-on-marker [--px-b:1.5px] [--px-c:var(--color-ink)] [--px-r:8px]">
                 {count}
               </motion.span>
               {summary}

@@ -11,10 +11,10 @@ import { PixelIcon } from "./pixel/icons";
 export const boxClass = (error?: boolean, off?: boolean) =>
   `px w-full bg-card text-[0.95rem] text-text outline-none [--px-r:7px] placeholder:text-faint ${
     off
-      ? "bg-[#f3f1fa] text-faint cursor-not-allowed [--px-c:#c9c4e0]"
+      ? "bg-(--ui-off) text-faint cursor-not-allowed [--px-c:var(--ui-off-edge)]"
       : error
         ? "[--px-c:var(--color-back-deep)] [--px-d:3px] [--px-dc:var(--color-back)]"
-        : "[--px-c:var(--color-ink)] [--px-d:3px] [--px-dc:var(--color-drop)] hover:[--px-dc:#c4bde6] focus:[--px-dc:var(--color-link)] focus:[--px-d:4px] focus-within:[--px-dc:var(--color-link)] focus-within:[--px-d:4px]"
+        : "[--px-c:var(--color-ink)] [--px-d:3px] [--px-dc:var(--color-drop)] hover:[--px-dc:var(--ui-drop-hover)] focus:[--px-dc:var(--color-link)] focus:[--px-d:4px] focus-within:[--px-dc:var(--color-link)] focus-within:[--px-d:4px]"
   }`;
 
 export function Field({
