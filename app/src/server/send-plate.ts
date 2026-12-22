@@ -11,6 +11,7 @@ import { announce } from "@server/events";
 import { HttpError } from "@server/http";
 import { linkKindOf } from "@server/links/config";
 import { extractGcode } from "@server/links/gcode-file";
+import { addPlateThumbnails } from "@server/links/gcode-thumbnails";
 import type { OtherLink } from "@server/links/monitor";
 import { getPlateById, runSlice, type PlateRow } from "@server/plates";
 import { appWorkDir, dataPath, removeStored } from "@server/storage";
@@ -66,7 +67,7 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<"s
   announce("plates", "queue");
   try {
     if (link.kind !== "bambu") {
-      await sendGcode(link, plate.outputPath, plate.code);
+      await sendGcode(link, plate.outputPath, plate.code, plate.printPicturePath ?? (plate.thumbPath?.toLowerCase().endsWith(".png") ? plate.thumbPath : null));
       return "sent";
     }
     await uploadAndPrint(link, {
@@ -140,13 +141,15 @@ async function resliceForSend(plate: PlateRow, options: SendInput) {
  * tracker finds the plate again. The Bambu-only choices (AMS tray, levelling
  * and so on) do not apply here.
  */
-async function sendGcode(link: OtherLink, outputPath: string, taskName: string) {
+async function sendGcode(link: OtherLink, outputPath: string, taskName: string, picturePath: string | null) {
   const work = appWorkDir();
   // Its own folder, so two sends never share a file name.
   const dir = fs.mkdtempSync(path.join(work, "send-"));
   const file = path.join(dir, `${taskName}.gcode`);
   try {
     extractGcode(dataPath(outputPath), file, 1);
+    // The slicer's command line leaves the picture out; Moonraker wants a small and a large one when the profile says nothing.
+    await addPlateThumbnails(file, picturePath ? dataPath(picturePath) : null, link.kind === "moonraker" ? [{ width: 32, height: 32, format: "PNG" }, { width: 300, height: 300, format: "PNG" }] : []);
     await link.printFile(file, `${taskName}.gcode`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
