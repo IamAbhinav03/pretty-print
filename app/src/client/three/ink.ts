@@ -1,4 +1,4 @@
-import { Color, DoubleSide, BackSide, BufferAttribute, Group, Mesh, ShaderMaterial, Vector2, type BufferGeometry, type Object3D, type WebGLRenderer } from "three";
+import { Color, DoubleSide, BackSide, LessDepth, BufferAttribute, Group, Mesh, ShaderMaterial, Vector2, type BufferGeometry, type Object3D, type WebGLRenderer } from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
@@ -8,7 +8,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
  * ink line round the outside and a thinner one along sharp edges.
  */
 
-const INK = "#0a0a0a";
+const INK = "#17142e";
 /** Edges sharper than this get a line; anything flatter shades as one curve. */
 const CREASE = Math.cos((34 * Math.PI) / 180);
 
@@ -214,6 +214,33 @@ function outline(width: number) {
         #include <colorspace_fragment>
       }`,
   });
+}
+
+/** A flat cartoon shadow, thrown across the bed. It slides away as the model lifts. */
+export function makeShadow(geometry: BufferGeometry): Mesh<BufferGeometry, ShaderMaterial> {
+  const shadow = new Mesh(
+    geometry,
+    new ShaderMaterial({
+      transparent: true,
+      side: DoubleSide,
+      // Every bit of the shadow is at one height, so it never darkens twice.
+      depthFunc: LessDepth,
+      vertexShader: /* glsl */ `
+        void main() {
+          vec4 at = modelMatrix * vec4(position, 1.0);
+          at.xy += max(at.z, 0.0) * vec2(0.34, 0.2);
+          at.z = 0.3;
+          gl_Position = projectionMatrix * viewMatrix * at;
+        }`,
+      fragmentShader: /* glsl */ `
+        void main() {
+          gl_FragColor = vec4(0.09, 0.08, 0.18, 0.2);
+        }`,
+    }),
+  );
+  shadow.raycast = () => {};
+  shadow.frustumCulled = false;
+  return shadow;
 }
 
 export type InkModel = {

@@ -8,7 +8,7 @@ import { NoteBox, NumberBox, TextBox } from "@client/components/fields";
 import { Loopy } from "@client/components/loopy";
 import { Page } from "@client/components/page";
 import { PaperCard } from "@client/components/paper-card";
-import { useLoopy } from "@client/components/toast";
+import { useNotes } from "@client/components/toast";
 import { RequestError, saveJobPicture, useSendJob, weigh } from "@client/lib/data";
 import { FILAMENTS, colourOf, filamentById } from "@shared/filaments";
 import { formatGrams, placeInLine } from "@shared/format";
@@ -43,7 +43,7 @@ type Wrong = Partial<Record<"title" | "quantity" | "note" | "filament" | "colour
 
 export default function NewPrint() {
   const go = useNavigate();
-  const { say, oops } = useLoopy();
+  const { say, oops } = useNotes();
   const send = useSendJob();
   const { chosen, upload, fraction, error, choose, setError } = useModelFile();
   const picker = useRef<HTMLInputElement>(null);
@@ -135,7 +135,7 @@ export default function NewPrint() {
   }
 
   return (
-    <Page area="sky" title="New print">
+    <Page area="member" title="New print">
       <input
         ref={picker}
         type="file"
@@ -178,7 +178,7 @@ export default function NewPrint() {
             </div>
             <AnimatePresence>
               {over && (
-                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-[6px] grid place-content-center justify-items-center gap-3 rounded-[18px] bg-highlighter text-center text-[1.4rem] font-extrabold">
+                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-[6px] grid place-content-center justify-items-center gap-3 rounded-[18px] bg-yellow text-center text-[1.4rem] font-extrabold">
                   <Loopy mood="hungry" size={170} thread={colour?.hex} />
                   Drop it to swap
                 </motion.div>

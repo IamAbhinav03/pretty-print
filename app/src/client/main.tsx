@@ -7,16 +7,16 @@ import { RouterProvider } from "react-router/dom";
 import { queryClient } from "@client/lib/data";
 import { router } from "@client/router";
 
-import { LoopySays } from "./components/toast";
+import { Notes } from "./components/toast";
 import "./styles.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <MotionConfig reducedMotion="user">
-        <LoopySays>
+        <Notes>
           <RouterProvider router={router} />
-        </LoopySays>
+        </Notes>
       </MotionConfig>
     </QueryClientProvider>
   </StrictMode>,

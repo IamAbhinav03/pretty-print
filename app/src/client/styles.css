@@ -1,31 +1,38 @@
 @import "tailwindcss";
-@import "@fontsource-variable/shantell-sans/full.css";
+@import "@fontsource-variable/shantell-sans/wght.css";
+@import "@fontsource/permanent-marker/latin.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
 
 /*
- * Pretty Print looks like it was drawn with markers: black lines that wobble,
- * flat bright colour that slips a little past them, one loud colour per area.
+ * Pretty Print is a maker's notebook: dotted paper, navy ink, boxes drawn with
+ * one marker line and a hard shadow, big heavy hand lettering. Bold colour is
+ * kept for pictures, stickers and the highlighter.
  */
 @theme {
+  /* Everything you read. */
   --font-sans: "Shantell Sans Variable", "Comic Sans MS", ui-rounded, sans-serif;
+  /* A few shouted bits: how many, place in line. */
+  --font-marker: "Permanent Marker", "Shantell Sans Variable", sans-serif;
+  /* Codes and measurements: PP-102, 84 g. */
+  --font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
 
-  --color-ink: #0a0a0a;
-  /* Quiet text. 7:1 on paper, and still over 4.5:1 on every area colour. */
-  --color-pencil: #45424f;
+  --color-ink: #17142e;
+  /* Quiet text. Over 8:1 on paper. */
+  --color-pencil: #4a4566;
+  --color-page: #fbfaff;
+  --color-shade: #f1eeff;
   --color-paper: #ffffff;
 
-  /* One per area. */
-  --color-sky: #5ccbff;
-  --color-sun: #ffd426;
-  --color-gum: #ff94c8;
-  --color-mint: #62e0a4;
-
-  /* Markers. */
-  --color-tomato: #ff5a47;
-  --color-tangerine: #ff9f3f;
-  --color-lilac: #c4a4ff;
-  --color-highlighter: #fff16b;
+  /* Markers. Ink reads on all of them but blue. */
+  --color-blue: #2f4bff;
+  --color-sky: #8fa0ff;
+  --color-yellow: #ffd23f;
+  --color-pink: #ff3d7f;
+  --color-mint: #00c2a0;
+  --color-orange: #ff7a1a;
+  --color-violet: #a88bff;
   /* Red text on paper. */
-  --color-oops: #c4200f;
+  --color-oops: #c4122f;
 
   --breakpoint-xs: 26rem;
 }
@@ -38,12 +45,11 @@
   body {
     margin: 0;
     min-height: 100dvh;
-    background: var(--color-sky);
+    background: radial-gradient(rgb(23 20 46 / 0.1) 1.1px, transparent 1.2px) 0 0 / 26px 26px var(--color-page);
     color: var(--color-ink);
     font-family: var(--font-sans);
     font-weight: 500;
-    line-height: 1.45;
-    font-variation-settings: "INFM" 40, "BNCE" 0, "SPAC" 0;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     overflow-x: hidden;
   }
@@ -52,9 +58,9 @@
   h3 {
     margin: 0;
     font-weight: 800;
-    line-height: 1.05;
+    line-height: 1.08;
+    letter-spacing: -0.02em;
     text-wrap: balance;
-    font-variation-settings: "INFM" 100, "BNCE" 26, "SPAC" 0;
   }
   p {
     margin: 0;
@@ -64,7 +70,6 @@
   input,
   textarea {
     font: inherit;
-    font-variation-settings: inherit;
     color: inherit;
   }
   button {
@@ -74,12 +79,12 @@
     cursor: not-allowed;
   }
   :focus-visible {
-    outline: 3px dashed var(--color-ink);
-    outline-offset: 5px;
-    border-radius: 12px;
+    outline: 3px solid var(--color-blue);
+    outline-offset: 4px;
+    border-radius: 6px;
   }
   ::selection {
-    background: var(--color-highlighter);
+    background: var(--color-yellow);
     color: var(--color-ink);
   }
 }
@@ -97,32 +102,122 @@
     overflow: visible;
     pointer-events: none;
   }
-  .frame-1,
-  .frame-2 {
-    visibility: hidden;
+  .sketch-shadow {
+    transform: translate(var(--drop), var(--drop));
+    transition: transform 150ms ease;
   }
 
-  /* ----- buttons ----- */
-  .press {
-    transition: transform 140ms cubic-bezier(0.3, 1.8, 0.5, 1);
+  /* Things you can press: they lift off the page, and press flat onto it. */
+  .lift {
+    transition: transform 150ms ease;
   }
-  .press:hover:not(:disabled) {
-    transform: rotate(-1.2deg) scale(1.03);
+  .lift:hover:not(:disabled) {
+    transform: translate(-2px, -2px);
   }
-  .press:active:not(:disabled) {
-    transform: scale(0.97, 0.92) translateY(2px);
-    transition-duration: 50ms;
+  .lift:hover:not(:disabled) > .sketch-lines .sketch-shadow {
+    transform: translate(calc(var(--drop) + 2px), calc(var(--drop) + 2px));
+  }
+  .lift:active:not(:disabled) {
+    transform: translate(2px, 2px);
+    transition-duration: 40ms;
+  }
+  .lift:active:not(:disabled) > .sketch-lines .sketch-shadow {
+    transform: translate(1px, 1px);
+    transition-duration: 40ms;
+  }
+  /* A card's shadow grows as the card rises to meet the pointer. */
+  .card-lift:hover > .sketch-lines .sketch-shadow {
+    transform: translate(calc(var(--drop) + 4px), calc(var(--drop) + 5px));
   }
 
-  /* ----- a highlighter swipe behind the option under the pointer ----- */
+  /* The box you are typing in stands on blue. */
+  .type-here:focus-within > .sketch-lines .sketch-shadow {
+    fill: var(--color-blue);
+    stroke: var(--color-blue);
+    transform: translate(calc(var(--drop) + 1px), calc(var(--drop) + 1px));
+  }
+
+  /* ----- marks made with a highlighter ----- */
+  .mark {
+    padding: 0 0.08em;
+    background: linear-gradient(104deg, transparent 2%, var(--mark, var(--color-yellow)) 3% 96%, transparent 97%) 0 88% / 100% 46% no-repeat;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+  /* A swipe behind the option under the pointer. */
   .swipe {
-    background: linear-gradient(var(--color-highlighter), var(--color-highlighter)) no-repeat 0 60% / 0% 78%;
-    transition: background-size 160ms ease-out;
-    border-radius: 10px;
+    background: linear-gradient(var(--color-yellow), var(--color-yellow)) no-repeat 0 50% / 0% 100%;
+    transition: background-size 140ms ease-out;
+    border-radius: 60px 6px 50px 6px / 6px 50px 6px 60px;
   }
   .swipe[data-highlighted],
-  .swipe:hover {
-    background-size: 100% 78%;
+  .swipe:hover,
+  .swipe[aria-current="page"] {
+    background-size: 100% 100%;
+  }
+
+  /* ----- type ----- */
+  .code {
+    font-family: var(--font-mono);
+    font-size: 0.82em;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+  .shout {
+    font-family: var(--font-marker);
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    line-height: 1;
+  }
+  /* A giant outlined word behind a heading. */
+  .ghost {
+    font-family: var(--font-marker);
+    font-weight: 400;
+    font-size: clamp(110px, 17vw, 230px);
+    line-height: 1;
+    white-space: nowrap;
+    color: transparent;
+    -webkit-text-stroke: 2px rgb(23 20 46 / 0.07);
+    user-select: none;
+  }
+
+  /*
+   * A grid of cards that always fills its rows: three across, and whatever is
+   * left over at the end shares the last row.
+   */
+  .card-grid {
+    display: grid;
+    gap: clamp(26px, 3vw, 38px);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  @media (width >= 44rem) {
+    .card-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .card-grid > :last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
+  }
+  @media (width >= 64rem) {
+    .card-grid:not(.two) {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+    .card-grid:not(.two) > * {
+      grid-column: span 2;
+    }
+    .card-grid:not(.two) > :last-child:nth-child(3n + 1) {
+      grid-column: 1 / -1;
+    }
+    .card-grid:not(.two) > :last-child:nth-child(3n + 2),
+    .card-grid:not(.two) > :nth-last-child(2):nth-child(3n + 1) {
+      grid-column: span 3;
+    }
+    .card-grid:not(.two) > :last-child:nth-child(3n) {
+      grid-column: span 2;
+    }
   }
 
   /* A number box is just a box: no tiny arrows. */
@@ -137,17 +232,6 @@
   }
 }
 
-/* The flipbook: three drawings of the same line, one after another. */
-@keyframes boil {
-  0%,
-  33.32% {
-    visibility: visible;
-  }
-  33.33%,
-  100% {
-    visibility: hidden;
-  }
-}
 @keyframes blink {
   0%,
   94%,
@@ -170,15 +254,6 @@
   }
   50% {
     transform: scale(1.12, 0.45);
-  }
-}
-@keyframes bob {
-  0%,
-  100% {
-    transform: translateY(0) rotate(-1.5deg);
-  }
-  50% {
-    transform: translateY(-5px) rotate(1.5deg);
   }
 }
 @keyframes snooze {
@@ -210,14 +285,6 @@
     opacity: 0;
   }
 }
-@keyframes drift {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(34px);
-  }
-}
 @keyframes nozzle {
   0%,
   100% {
@@ -230,28 +297,13 @@
 @keyframes pop-in {
   from {
     opacity: 0;
-    transform: translateY(-8px) scale(0.94) rotate(-1deg);
+    transform: translateY(-8px) scale(0.97);
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .sketch-boiling > .sketch-lines .frame,
-  .sketch-hover:hover > .sketch-lines .frame,
-  .sketch-focus:focus-within > .sketch-lines .frame {
-    animation: boil 420ms steps(1) infinite;
-  }
-  .sketch-boiling > .sketch-lines .frame-1,
-  .sketch-hover:hover > .sketch-lines .frame-1,
-  .sketch-focus:focus-within > .sketch-lines .frame-1 {
-    animation-delay: -280ms;
-  }
-  .sketch-boiling > .sketch-lines .frame-2,
-  .sketch-hover:hover > .sketch-lines .frame-2,
-  .sketch-focus:focus-within > .sketch-lines .frame-2 {
-    animation-delay: -140ms;
-  }
   .pop-in {
-    animation: pop-in 220ms cubic-bezier(0.3, 1.6, 0.5, 1);
+    animation: pop-in 200ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
   }
 }
 
@@ -262,5 +314,12 @@
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+  }
+}
+
+/* The strip of filaments that runs along the bottom of the first page. */
+@keyframes slide {
+  to {
+    transform: translateX(-50%);
   }
 }

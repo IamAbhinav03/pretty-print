@@ -16,7 +16,7 @@ export default function MyPrints() {
   const { data: jobs, error } = useJobs();
   const none = jobs?.length === 0;
   return (
-    <Page area="sky" title="My prints" heading={none || error ? undefined : "My prints"}>
+    <Page area="member" title="My prints" heading={none || error ? undefined : "My prints"}>
       {error && !jobs ? (
         <Empty picture={<Loopy mood="sad" size={160} />} title="Could not get your prints">
           <p>{error.message}</p>
@@ -64,7 +64,7 @@ function PrintCard({ job, index }: { job: JobView; index: number }) {
         {job.status === "printing" && <Loopy mood="spinning" size={64} thread={job.colourHex ?? undefined} className="hidden flex-none sm:block" />}
       </div>
       {job.status === "rejected" && (
-        <Sketch seed={job.id} radius={16} fill="#ffd3e8" slip={0} streaky={false} lineWidth={2.4} boil="never" className="flex flex-col items-start gap-3 px-4 py-3">
+        <Sketch seed={job.id} radius={16} fill="#ffd3e8" lineWidth={2.4} className="flex flex-col items-start gap-3 px-4 py-3">
           <p className="whitespace-pre-wrap break-words">
             <strong className="block">Note from the admin</strong>
             {job.remarks}

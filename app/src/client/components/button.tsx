@@ -16,21 +16,21 @@ type Look = {
 
 const inside = ({ icon, busy, children, size }: Look) => (
   <>
-    {icon && !busy && <Doodle name={icon} size={size === "l" ? 26 : 21} />}
+    {icon && !busy && <Doodle name={icon} size={size === "l" ? 25 : 20} />}
     <span>{busy || children}</span>
   </>
 );
 
 const look = ({ kind = "plain", size = "m" }: Look, off?: boolean) => ({
-  shape: "box" as const,
-  radius: 20,
-  fill: off ? undefined : kind === "main" ? "var(--color-tomato)" : undefined,
-  paper: off ? "#efedf2" : "#fff",
+  radius: 10,
+  fill: off ? "var(--color-shade)" : kind === "main" ? "var(--color-ink)" : "var(--color-paper)",
   dashed: off,
-  lineWidth: size === "l" ? 3.6 : 3,
-  className: `press inline-flex items-center justify-center gap-2 font-bold leading-tight text-center no-underline text-ink ${
-    size === "l" ? "min-h-[60px] px-7 py-3 text-[1.35rem]" : "min-h-[46px] px-5 py-2 text-[1.05rem]"
-  } ${off ? "text-pencil" : ""}`,
+  line: off ? "#8b86a5" : undefined,
+  shadow: off ? 0 : 4,
+  shadowColour: kind === "main" ? "var(--color-pink)" : undefined,
+  className: `lift inline-flex items-center justify-center gap-2.5 border-0 bg-transparent text-center font-bold leading-tight no-underline ${
+    size === "l" ? "min-h-[58px] px-7 py-3 text-[1.25rem]" : "min-h-[46px] px-5 py-2 text-[1.02rem]"
+  } ${off ? "text-pencil" : kind === "main" ? "text-page" : "text-ink"}`,
 });
 
 export function Button({ kind, size, icon, busy, children, disabled, className = "", ...rest }: Look & Omit<ComponentProps<"button">, "children">) {
@@ -54,19 +54,20 @@ export function ButtonLink({ to, href, kind, size, icon, children, className = "
   );
 }
 
-/** A small round button with only a drawing. `label` is read aloud and shown on hover. */
+/** A small button with only a drawing. `label` is read aloud and shown on hover. */
 export function IconButton({ icon, label, on, className = "", ...rest }: { icon: DoodleName; label: string; on?: boolean } & Omit<ComponentProps<"button">, "children">) {
   return (
     <Sketch
       as="button"
       type="button"
-      shape="circle"
-      fill={on ? "var(--color-highlighter)" : undefined}
+      radius={9}
+      shadow={3}
+      fill={on ? "var(--color-yellow)" : "var(--color-paper)"}
       aria-label={label}
       aria-pressed={on}
       title={label}
       {...rest}
-      className={`press inline-grid size-[44px] flex-none place-items-center ${className}`}
+      className={`lift inline-grid size-[44px] flex-none place-items-center border-0 bg-transparent p-0 text-ink ${className}`}
     >
       <Doodle name={icon} />
     </Sketch>

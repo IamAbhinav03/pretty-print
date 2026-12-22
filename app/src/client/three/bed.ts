@@ -1,6 +1,6 @@
 import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from "three";
 
-import { boxPoints, markerLoop, random, smooth, strokeLine, wobble } from "@client/lib/sketch";
+import { boxPoints, random, smooth, strokeLine, wobble } from "@client/lib/sketch";
 import type { PrinterBed } from "@shared/geometry/printers";
 
 /** Paper showing round the printable area, mm. */
@@ -20,9 +20,16 @@ function draw(canvas: HTMLCanvasElement, bed: PrinterBed) {
   ctx.lineJoin = "round";
   const rand = random(42);
 
-  const inset = 4;
-  const sheet = boxPoints(W - inset * 2, D - inset * 2, 13, rand).map(([x, y]): [number, number] => [x + inset, y + inset]);
-  const area = new Path2D(smooth(wobble(sheet, 0.8, rand), true));
+  // A sheet of paper with a hard shadow, like every other box on the site.
+  const inset = 2;
+  const drop = 4.5;
+  const sheet = boxPoints(W - inset * 2 - drop, D - inset * 2 - drop, 7, rand).map(([x, y]): [number, number] => [x + inset, y + inset]);
+  const area = new Path2D(smooth(wobble(sheet, 0.5, rand), true));
+  ctx.save();
+  ctx.translate(drop, drop);
+  ctx.fillStyle = "#17142e";
+  ctx.fill(area);
+  ctx.restore();
   ctx.fillStyle = "#ffffff";
   ctx.fill(area);
 
@@ -31,7 +38,7 @@ function draw(canvas: HTMLCanvasElement, bed: PrinterBed) {
     ctx.save();
     ctx.translate(x, y);
     if (upright) ctx.rotate(Math.PI / 2);
-    ctx.strokeStyle = strong ? "#7cc9f2" : "#d5ecf9";
+    ctx.strokeStyle = strong ? "#a9b5ff" : "#e4e6fb";
     ctx.lineWidth = strong ? 1.1 : 0.7;
     ctx.stroke(new Path2D(strokeLine(length, 0.45, rand)));
     ctx.restore();
@@ -42,18 +49,17 @@ function draw(canvas: HTMLCanvasElement, bed: PrinterBed) {
     for (let y = 0; y <= bed.depth; y += 10) if ((y % 50 === 0) === strong) line(m, m + bed.depth - y, bed.width, false, strong);
   }
 
-  ctx.strokeStyle = "#0a0a0a";
-  ctx.lineWidth = 2.6;
-  ctx.stroke(new Path2D(markerLoop(sheet, 0.9, rand)));
-  ctx.lineWidth = 1.4;
-  ctx.stroke(new Path2D(markerLoop(sheet, 1.2, rand)));
+  ctx.strokeStyle = "#17142e";
+  ctx.lineWidth = 2;
+  ctx.stroke(area);
 
-  ctx.fillStyle = "#0a0a0a";
+  ctx.fillStyle = "#17142e";
   ctx.font = '800 9px "Shantell Sans Variable"';
   ctx.textAlign = "left";
   ctx.fillText(bed.name.replace("Bambu Lab ", ""), m + 3, D - 5.5);
   ctx.textAlign = "right";
-  ctx.font = '600 6.5px "Shantell Sans Variable"';
+  ctx.font = '600 6px "Shantell Sans Variable"';
+  ctx.fillStyle = "#4a4566";
   ctx.fillText("front", W - m - 3, D - 6);
 }
 

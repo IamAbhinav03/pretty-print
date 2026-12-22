@@ -22,7 +22,7 @@ function For({ role, children }: { role: Role; children: ReactNode }) {
   const { data: me, isError } = useMe();
   if (isError) {
     return (
-      <Page area="sky" title="Not answering">
+      <Page area="member" title="Not answering">
         <Empty picture={<Loopy mood="sad" size={150} />} title="Pretty Print is not answering">
           <p>Give it a moment, then reload the page.</p>
         </Empty>
@@ -36,7 +36,7 @@ function For({ role, children }: { role: Role; children: ReactNode }) {
 function Lost() {
   const { data: me } = useMe();
   return (
-    <Page area="sky" title="Not here">
+    <Page area="member" title="Not here">
       <Empty picture={<Loopy mood="sad" size={170} watching />} title="There is nothing here">
         <ButtonLink to={HOME[me?.role ?? "user"]} kind="main">
           Go to the start

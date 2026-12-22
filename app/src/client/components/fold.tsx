@@ -8,7 +8,7 @@ export function Fold({ label, children }: { label: string; children: ReactNode }
   const [open, setOpen] = useState(false);
   return (
     <Collapsible.Root open={open} onOpenChange={setOpen}>
-      <Collapsible.Trigger className="group flex min-h-[44px] items-center gap-2 border-0 bg-transparent p-0 font-bold underline decoration-dashed decoration-2 underline-offset-[6px]">
+      <Collapsible.Trigger className="group flex min-h-[44px] items-center gap-2 border-0 bg-transparent p-0 font-bold underline decoration-pink decoration-[3px] underline-offset-[6px]">
         <Doodle name="down" size={18} weight={3.4} className="-rotate-90 transition-transform duration-200 group-data-[state=open]:rotate-0" />
         {label}
       </Collapsible.Trigger>

@@ -9,12 +9,12 @@ export function Dialog({ open, onClose, title, wide, children }: { open: boolean
   return (
     <Base.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Base.Portal>
-        <Base.Overlay className="fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-ink/35 p-4">
+        <Base.Overlay className="fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-ink/55 p-5">
           <Base.Content aria-describedby={undefined} className={`pop-in w-full ${wide ? "max-w-[54rem]" : "max-w-[30rem]"} outline-none`}>
-            <Sketch radius={26} lineWidth={4} boil="never" className="p-6 sm:p-8">
+            <Sketch radius={16} shadow={8} shadowColour="var(--color-pink)" className="p-6 sm:p-9">
               <div className="mb-5 flex items-start justify-between gap-4">
-                <Base.Title className="min-w-0 break-words text-[1.8rem]">{title}</Base.Title>
-                <Base.Close aria-label="Close" className="press -mr-2 -mt-1 grid size-[44px] flex-none place-items-center border-0 bg-transparent">
+                <Base.Title className="min-w-0 break-words text-[2rem]">{title}</Base.Title>
+                <Base.Close aria-label="Close" className="swipe -mr-2 -mt-1 grid size-[44px] flex-none place-items-center border-0 bg-transparent">
                   <Doodle name="cross" size={26} weight={3.2} />
                 </Base.Close>
               </div>

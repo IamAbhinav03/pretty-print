@@ -4,16 +4,17 @@ import hook from "../../../test/models/hook.stl?url";
 
 import { Button, IconButton } from "@client/components/button";
 import { Dialog } from "@client/components/dialog";
-import { Doodle, type DoodleName } from "@client/components/doodles";
+import { Doodle, Scrap, Scribble, type DoodleName } from "@client/components/doodles";
 import { ColourDropdown, Dropdown } from "@client/components/dropdown";
 import { NoteBox, NumberBox, TextBox, TickBox } from "@client/components/fields";
 import { Fold } from "@client/components/fold";
 import { Loopy, type Mood } from "@client/components/loopy";
 import ModelDrawing from "@client/components/model-drawing";
-import { Page } from "@client/components/page";
+import { Mark, Page } from "@client/components/page";
 import { PaperCard } from "@client/components/paper-card";
 import { JobSticker, PlateSticker } from "@client/components/status-sticker";
-import { useLoopy } from "@client/components/toast";
+import { useNotes } from "@client/components/toast";
+import { panelFor } from "@client/lib/panel";
 import { FILAMENTS, filamentById } from "@shared/filaments";
 import { JOB_STATUSES, type JobStatus } from "@shared/status";
 
@@ -22,7 +23,7 @@ const ICONS: DoodleName[] = ["down", "check", "cross", "plus", "back", "file", "
 
 /** Every drawn part on one page. Only in development. */
 export default function Kit() {
-  const { say, oops } = useLoopy();
+  const { say, oops } = useNotes();
   const [filament, setFilament] = useState<string | null>(null);
   const [colour, setColour] = useState<string | null>(null);
   const [name, setName] = useState("Phone stand");
@@ -32,7 +33,7 @@ export default function Kit() {
   const [open, setOpen] = useState(false);
   const hex = filamentById(filament)?.colours.find((c) => c.name === colour)?.hex;
   return (
-    <Page area="sky" title="Kit" heading="All the drawn parts">
+    <Page area="member" title="Kit" heading={<>All the drawn <Mark>parts</Mark></>} lead="Every component on one page, to check them against each other.">
       <div className="flex flex-wrap items-end gap-4">
         {MOODS.map((m) => (
           <figure key={m} className="m-0 text-center font-bold">
@@ -80,8 +81,40 @@ export default function Kit() {
               <Doodle key={i} name={i} size={28} />
             ))}
           </div>
-          <ModelDrawing url={hook} format="stl" colour={hex ?? "#ff9f3f"} label="a hook" className="h-72" />
+          <ModelDrawing url={hook} format="stl" colour={hex ?? "#3b7dd8"} label="a hook" className="h-72" />
         </PaperCard>
+      </div>
+      <ul className="card-grid mt-12">
+        {FILAMENTS[0]!.colours.slice(0, 5).map((c, i) => (
+          <li key={c.id}>
+            <PaperCard
+              seed={i + 3}
+              index={i}
+              panel={panelFor(c.hex)}
+              picked={i === 1}
+              picture={<ModelDrawing url={hook} format="stl" colour={c.hex} label="a hook" className="size-full" />}
+              sticker={<JobSticker status={JOB_STATUSES[i]!} onChange={() => {}} seed={i} />}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="text-[1.6rem]">Coat hook</h2>
+                <span className="shout text-[1.7rem]">×3</span>
+              </div>
+              <p className="mt-1 text-pencil">{c.name} PLA for Demo Member</p>
+              <p className="code mt-3">PP-10{i}</p>
+            </PaperCard>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-10 text-[2rem] font-extrabold">
+        What shall we <Scribble>print</Scribble>?
+      </p>
+      <div className="mt-6 flex items-center gap-10">
+        <Scrap name="gear" colour="var(--color-blue)" />
+        <Scrap name="spring" colour="var(--color-pink)" />
+        <Scrap name="spark" colour="var(--color-orange)" />
+        <Scrap name="nozzle" colour="var(--color-mint)" />
+        <Scrap name="layers" colour="var(--color-violet)" />
+        <Scrap name="calipers" colour="var(--color-ink)" />
       </div>
       <Dialog open={open} onClose={() => setOpen(false)} title="Send it back?">
         <NoteBox label="What needs fixing?" value="" onChange={() => {}} />

@@ -34,18 +34,19 @@ export function Field({ label, optional, error, hint, className = "", id, childr
   );
 }
 
-const INSIDE = "w-full min-w-0 border-0 bg-transparent px-4 py-2.5 text-[1.08rem] outline-none placeholder:text-pencil/80";
+const INSIDE = "w-full min-w-0 border-0 bg-transparent px-4 py-2.5 text-[1.06rem] outline-none placeholder:text-pencil/80";
 
-/** The drawn box round an input. Turns thick and lively while you type. */
+/** The drawn box round an input. Its shadow turns blue while you type. */
 function Box({ error, disabled, children }: { error?: string | null; disabled?: boolean; children: ReactNode }) {
   return (
     <Sketch
-      radius={14}
-      paper={disabled ? "#efedf2" : "#fff"}
+      radius={9}
+      fill={disabled ? "var(--color-shade)" : undefined}
       dashed={disabled}
-      line={error ? "var(--color-oops)" : undefined}
-      boil="hover"
-      className="sketch-focus rounded-[14px] focus-within:outline focus-within:outline-[3px] focus-within:outline-offset-[3px] focus-within:outline-highlighter"
+      line={error ? "var(--color-oops)" : disabled ? "#8b86a5" : undefined}
+      shadow={disabled ? 0 : 3}
+      shadowColour={error ? "var(--color-oops)" : undefined}
+      className="type-here"
     >
       {children}
     </Sketch>
@@ -167,7 +168,7 @@ export function TickBox({ label, checked, onChange, disabled }: { label: ReactNo
 /** The drawn tick itself. */
 export function Tick({ checked, size = 28 }: { checked: boolean; size?: number }) {
   return (
-    <Sketch as="span" radius={7} fill={checked ? "var(--color-mint)" : undefined} streaky={false} className="inline-grid flex-none place-items-center" style={{ width: size, height: size }}>
+    <Sketch as="span" radius={5} fill={checked ? "var(--color-mint)" : undefined} className="inline-grid flex-none place-items-center" style={{ width: size, height: size }}>
       <svg aria-hidden viewBox="0 0 24 24" width={size + 6} height={size + 6} className="absolute -top-[7px] left-0 overflow-visible">
         <path
           d="M4 13Q7.500 16 9.500 19Q13 11 21 4"

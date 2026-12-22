@@ -12,7 +12,7 @@ import { Page } from "@client/components/page";
 import { Empty, PaperCard } from "@client/components/paper-card";
 import { Sketch } from "@client/components/sketch";
 import { JobSticker } from "@client/components/status-sticker";
-import { useLoopy } from "@client/components/toast";
+import { useNotes } from "@client/components/toast";
 import { useJobStatus, useJobs } from "@client/lib/data";
 import type { JobView } from "@shared/api";
 import { copies } from "@shared/format";
@@ -47,7 +47,7 @@ const EMPTY: Record<View, { title: string; line: string }> = {
 export default function Queue() {
   const { data: jobs, error } = useJobs();
   const change = useJobStatus();
-  const { say, oops } = useLoopy();
+  const { say, oops } = useNotes();
   const [view, setView] = useState<View>("open");
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [openId, setOpenId] = useState<number | null>(null);
@@ -71,14 +71,14 @@ export default function Queue() {
       {
         onError: oops,
         // It is about to leave the page: say where it went.
-        onSuccess: () => !SHOWS[view](status) && say(`${job.title} moved to ${STATUS_LABEL[status].toLowerCase()}.`, "happy"),
+        onSuccess: () => !SHOWS[view](status) && say(`${job.title} moved to ${STATUS_LABEL[status].toLowerCase()}.`),
       },
     );
   };
 
   return (
     <Page
-      area="sun"
+      area="queue"
       title="Queue"
       heading="Queue"
       actions={<Dropdown label="Which prints to show" hideLabel options={VIEWS} value={view} onChange={setView} className="!w-[13rem]" />}
@@ -114,8 +114,8 @@ export default function Queue() {
 function JobCard({ job, index, ticked, onTick, onOpen, onStatus }: { job: JobView; index: number; ticked: boolean; onTick: () => void; onOpen: () => void; onStatus: (status: SettableJobStatus) => void }) {
   const waiting = job.status === "in_review";
   return (
-    <PaperCard seed={`job ${job.id}`} index={index} fill={ticked && waiting ? "#c8f7dd" : undefined} className="relative flex h-full flex-col gap-3 p-5">
-      <button type="button" onClick={onOpen} className="press block w-full border-0 bg-transparent p-0 text-left" aria-label={`Open ${job.title}`}>
+    <PaperCard seed={`job ${job.id}`} index={index} picked={ticked && waiting} className="relative flex h-full flex-col gap-3 p-5">
+      <button type="button" onClick={onOpen} className="lift block w-full border-0 bg-transparent p-0 text-left" aria-label={`Open ${job.title}`}>
         <JobPicture job={job} className="mx-auto h-[150px] w-full" />
         <span className="mt-2 block break-words px-1 text-[1.35rem] font-extrabold leading-tight">
           {job.title}
@@ -179,7 +179,7 @@ function PlateBar({ jobs }: { jobs: JobView[] }) {
   const mixed = filaments.length > 1 ? `They want ${list(filaments)}. A plate prints in one filament.` : colours.length > 1 ? `They want ${list(colours)}. A plate prints in one colour.` : null;
   return (
     <motion.div initial={{ y: 140 }} animate={{ y: 0 }} exit={{ y: 160 }} transition={{ type: "spring", stiffness: 340, damping: 26 }} className="fixed inset-x-0 bottom-5 z-30 flex justify-center px-4">
-      <Sketch seed="plate bar" radius={26} lineWidth={3.6} boil="never" className="flex max-w-full flex-wrap items-center justify-center gap-x-5 gap-y-2 px-5 py-3.5">
+      <Sketch seed="plate bar" radius={26} lineWidth={3.6} className="flex max-w-full flex-wrap items-center justify-center gap-x-5 gap-y-2 px-5 py-3.5">
         {mixed && <p className="max-w-[19rem] text-center font-bold leading-snug">{mixed}</p>}
         <ButtonLink to={`/plates/new?jobs=${jobs.map((j) => j.id).join(",")}`} kind="main" size="l" icon="tray">
           {`Put ${jobs.length} on a plate`}

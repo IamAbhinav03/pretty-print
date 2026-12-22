@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Button } from "@client/components/button";
 import { Dialog } from "@client/components/dialog";
 import { NoteBox } from "@client/components/fields";
-import { useLoopy } from "@client/components/toast";
+import { useNotes } from "@client/components/toast";
 import { RequestError, useJobStatus } from "@client/lib/data";
 import type { JobView } from "@shared/api";
 
@@ -17,7 +17,7 @@ export function SendBackDialog({ job, onClose }: { job: JobView | null; onClose:
 }
 
 function Form({ job, onClose }: { job: JobView; onClose: () => void }) {
-  const { say, oops } = useLoopy();
+  const { say, oops } = useNotes();
   const change = useJobStatus();
   const [remarks, setRemarks] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +30,7 @@ function Form({ job, onClose }: { job: JobView; onClose: () => void }) {
           { id: job.id, status: "rejected", remarks },
           {
             onSuccess: () => {
-              say(`${job.title} went back to ${job.owner.name}.`, "happy");
+              say(`${job.title} went back to ${job.owner.name}.`);
               onClose();
             },
             onError: (e) => (e instanceof RequestError && e.fields.remarks ? setError(e.fields.remarks) : oops(e)),

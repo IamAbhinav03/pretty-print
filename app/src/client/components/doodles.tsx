@@ -32,7 +32,7 @@ const DRAWINGS = {
 
 export type DoodleName = keyof typeof DRAWINGS;
 
-export function Doodle({ name, size = 22, weight = 2.6, className = "" }: { name: DoodleName; size?: number; weight?: number; className?: string }) {
+export function Doodle({ name, size = 22, weight = 2.4, className = "" }: { name: DoodleName; size?: number; weight?: number; className?: string }) {
   return (
     <svg aria-hidden width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={weight} strokeLinecap="round" strokeLinejoin="round" className={`inline-block flex-none ${className}`}>
       {DRAWINGS[name]}
@@ -48,7 +48,7 @@ export function Splat({ colour, size = 24, className = "" }: { colour: string | 
         d="M13 4C16 1 21 3 21 7C22 9 25 6 28 9C31 13 27 16 26 18C26 20 29 22 27 25C24 29 20 26 18 26C16 26 16 31 12 30C8 29 10 25 8 23C6 22 2 23 2 18C2 14 6 15 7 13C8 10 9 7 13 4Z"
         fill={colour ?? "#fff"}
         stroke="var(--color-ink)"
-        strokeWidth={2.6}
+        strokeWidth={2.4}
         strokeDasharray={colour ? undefined : "4 4"}
         style={{ transition: "fill 200ms" }}
       />
@@ -58,11 +58,35 @@ export function Splat({ colour, size = 24, className = "" }: { colour: string | 
   );
 }
 
-/** A wobbly underline, for the page you are on. */
-export function Squiggle({ className = "", colour = "currentColor" }: { className?: string; colour?: string }) {
+/** The pencil line under a word that matters. */
+export function Scribble({ children, colour = "var(--color-pink)" }: { children: ReactNode; colour?: string }) {
   return (
-    <svg aria-hidden viewBox="0 0 100 10" preserveAspectRatio="none" className={`block h-[9px] w-full overflow-visible ${className}`}>
-      <path d="M2 6Q14 1 26 5.500T50 5T74 5.500T98 4" fill="none" stroke={colour} strokeWidth={4} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+    <span className="relative whitespace-nowrap">
+      {children}
+      <svg aria-hidden viewBox="0 0 200 20" preserveAspectRatio="none" className="pointer-events-none absolute -bottom-[0.26em] left-[-4%] h-[0.46em] w-[108%] overflow-visible">
+        <path d="M3 14C40 4 80 18 120 9S180 6 197 12" fill="none" stroke={colour} strokeWidth={5} strokeLinecap="round" />
+      </svg>
+    </span>
+  );
+}
+
+/** Things lying about on a workbench, drawn in the margins of a page. */
+const SCRAPS = {
+  gear: { box: "0 0 60 60", w: 62, d: <path d="M30 10A20 20 0 1 1 29.900 10M30 23A7 7 0 1 1 29.900 23M52 30H58M45.600 45.600L49.800 49.800M30 52V58M14.400 45.600L10.200 49.800M8 30H2M14.400 14.400L10.200 10.200M30 8V2M45.600 14.400L49.800 10.200" /> },
+  spring: { box: "0 0 40 100", w: 38, d: <path d="M20 0V12L4 20L36 30L4 40L36 50L4 60L36 70L4 80L20 88V100" /> },
+  spark: { box: "0 0 40 40", w: 40, d: <path d="M20 2L23 17L38 20L23 23L20 38L17 23L2 20L17 17Z" /> },
+  nozzle: { box: "0 0 50 70", w: 46, d: <path d="M8 4H42V22H34L28 36H22L16 22H8ZM8 12H42M25 36V48M6 52Q15 46 25 52T44 52M6 60Q15 54 25 60T44 60" /> },
+  layers: { box: "0 0 80 50", w: 78, d: <path d="M12 46H68M10 38Q40 35 70 38M13 30Q40 27 67 30M18 22Q40 19 62 22M25 14Q40 11 55 14M33 6Q40 4 47 6" /> },
+  calipers: { box: "0 0 100 46", w: 104, d: <path d="M4 8H96V20H4ZM14 20V44L20 34V20M46 20V44L40 34V20M36 4H62V24H36ZM70 8V14M76 8V12M82 8V14M88 8V12" /> },
+} satisfies Record<string, { box: string; w: number; d: ReactNode }>;
+
+export type ScrapName = keyof typeof SCRAPS;
+
+export function Scrap({ name, colour, turn = 0, scale = 1, className = "" }: { name: ScrapName; colour: string; turn?: number; scale?: number; className?: string }) {
+  const { box, w, d } = SCRAPS[name];
+  return (
+    <svg aria-hidden viewBox={box} width={w * scale} fill="none" stroke={colour} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className={`pointer-events-none overflow-visible ${className}`} style={{ rotate: `${turn}deg` }}>
+      {d}
     </svg>
   );
 }

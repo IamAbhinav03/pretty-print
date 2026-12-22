@@ -65,7 +65,7 @@ export function DropZone({ over, error, onPick }: { over: boolean; error: string
       radius={34}
       dashed
       lineWidth={4}
-      paper={over ? "var(--color-highlighter)" : "#fff"}
+      fill={over ? "var(--color-yellow)" : "#fff"}
       className="mx-auto flex w-full max-w-[46rem] flex-col items-center border-0 bg-transparent px-6 pb-10 pt-12 text-center"
     >
       <span className="block" style={{ animation: over ? undefined : "bob 3.2s ease-in-out infinite" }}>
@@ -92,7 +92,7 @@ export function Munching({ name, fraction, thread }: { name: string; fraction: n
       <Sketch
         shape="pill"
         lineWidth={3}
-        boil="always"
+       
         role="progressbar"
         aria-label="Upload"
         aria-valuemin={0}
@@ -100,7 +100,7 @@ export function Munching({ name, fraction, thread }: { name: string; fraction: n
         aria-valuenow={percent}
         className="h-[26px] w-full max-w-[18rem] p-[6px]"
       >
-        <div className="h-full rounded-full transition-[width] duration-200" style={{ width: `${Math.max(6, percent)}%`, background: thread ?? "var(--color-tomato)" }} />
+        <div className="h-full rounded-full transition-[width] duration-200" style={{ width: `${Math.max(6, percent)}%`, background: thread ?? "var(--color-pink)" }} />
       </Sketch>
     </div>
   );
