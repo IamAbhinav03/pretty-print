@@ -1,0 +1,52 @@
+{
+  "name": "pretty-print",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "tsx watch src/server/main.ts",
+    "build": "vite build && tsup",
+    "start": "node dist/server/main.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "basic-ftp": "^6.2.6",
+    "drizzle-orm": "^0.45.4",
+    "fflate": "^0.8.4",
+    "hono": "^5.0.4",
+    "mqtt": "^5.18.0",
+    "postgres": "^4.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@fontsource-variable/shantell-sans": "^5.3.1",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/react-query": "^5.108.9",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "drizzle-kit": "^0.31.11",
+    "motion": "^15.0.3",
+    "radix-ui": "^1.9.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.5",
+    "roughjs": "^4.6.6",
+    "tailwindcss": "^4.3.5",
+    "three": "^0.188.0",
+    "three-mesh-bvh": "^0.8.3",
+    "tsup": "^8.5.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^4.1.12"
+  }
+}
