@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { FILAMENTS, colourOf, filamentById } from "@shared/filaments";
 import { copyMatrices } from "@shared/print-settings";
-import { AUTO_CARRIES, PLATE_CARRIES, SETTABLE_JOB_STATUSES } from "@shared/status";
+import { EDITABLE_PLATE_STATUSES, SETTABLE_PLATE_STATUSES } from "@shared/status";
 
 describe("filaments", () => {
   it("offers PLA, PETG, ABS and TPU, and no PLA+", () => {
@@ -20,16 +20,13 @@ describe("filaments", () => {
   });
 });
 
-describe("statuses", () => {
-  it("lets an admin set anything but slicing", () => {
-    expect(SETTABLE_JOB_STATUSES).not.toContain("slicing");
-    expect(SETTABLE_JOB_STATUSES).toHaveLength(6);
+describe("plate statuses", () => {
+  it("lets an admin set anything but slicing and sending", () => {
+    expect(SETTABLE_PLATE_STATUSES).not.toContain("slicing");
+    expect(SETTABLE_PLATE_STATUSES).not.toContain("sending");
   });
-  it("never moves a job out of the queue or a sent-back one behind an admin's back", () => {
-    for (const carry of [...Object.values(PLATE_CARRIES), ...Object.values(AUTO_CARRIES)]) {
-      expect(carry?.from).not.toContain("in_review");
-      expect(carry?.from).not.toContain("rejected");
-    }
+  it("only lets plates that have not started printing be edited", () => {
+    expect(EDITABLE_PLATE_STATUSES).toEqual(["slicing", "ready", "failed"]);
   });
 });
 

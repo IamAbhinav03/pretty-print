@@ -12,12 +12,14 @@ FROM node:22-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000
 RUN groupadd --system --gid 1001 app && useradd --system --uid 1001 --gid app app \
- && mkdir -p /data && chown app:app /data
+ && mkdir -p /data /models && chown app:app /data /models
 COPY --from=build --chown=app:app /app/package.json ./
 COPY --from=build --chown=app:app /app/node_modules ./node_modules
 COPY --from=build --chown=app:app /app/dist ./dist
 # SQL migrations, applied when the server starts.
 COPY --from=build --chown=app:app /app/drizzle ./drizzle
+# A few real models the demo seed mixes in with the ones it draws.
+COPY --from=build --chown=app:app /app/test/models ./seed-models
 USER app
 EXPOSE 3000
 CMD ["node", "--enable-source-maps", "dist/server/main.js"]

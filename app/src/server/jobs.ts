@@ -1,107 +1,339 @@
-import { and, asc, desc, eq, inArray, notInArray } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 
 import { db } from "@server/db";
-import { jobs, plateJobs, plates, users, type Job, type User } from "@server/db/schema";
+import { jobParts, jobs, plateObjects, plates, users, type Job, type JobPart, type User } from "@server/db/schema";
 import { announce } from "@server/events";
+import { normaliseCode, objectCode, partCode, parsePartCode } from "@server/ids";
 import { estimate } from "@server/slicer";
-import type { JobView } from "@shared/api";
+import type { CopyView, JobPage, JobQuery, JobSort, JobView, PartView, Person, PlateRef, QueueRow, QueueView } from "@shared/api";
 import { filamentById } from "@shared/filaments";
+import {
+  HOLDING_PLATE_STATUSES,
+  JOB_FILTERS,
+  JOB_STATUSES,
+  PLATE_COUNTS_AS,
+  addCounts,
+  jobStatus,
+  matchesFilter,
+  partCounts,
+  queuePlaces,
+  type Counts,
+  type JobFilter,
+} from "@shared/progress";
+import type { PlateStatus } from "@shared/status";
 
-export const jobRef = (id: number) => `PP-${100 + id}`;
-export const plateRef = (id: number) => `PL-${id}`;
-
-/** Rows to what the screens show: owner, place in line, and which plates it is on. */
-async function toViews(rows: Job[]): Promise<JobView[]> {
-  if (rows.length === 0) return [];
-  const ids = rows.map((r) => r.id);
-  const [owners, waiting, onPlates] = await Promise.all([
-    db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, [...new Set(rows.map((r) => r.userId))])),
-    db.select({ id: jobs.id }).from(jobs).where(eq(jobs.status, "in_review")).orderBy(asc(jobs.createdAt), asc(jobs.id)),
-    db
-      .select({ jobId: plateJobs.jobId, copies: plateJobs.copies, id: plates.id, status: plates.status })
-      .from(plateJobs)
-      .innerJoin(plates, eq(plates.id, plateJobs.plateId))
-      .where(and(inArray(plateJobs.jobId, ids), notInArray(plates.status, ["cancelled"])))
-      .orderBy(asc(plates.id)),
-  ]);
-  const ownerOf = new Map(owners.map((o) => [o.id, o]));
-  const placeOf = new Map(waiting.map((w, i) => [w.id, i + 1]));
-  return rows.map((job) => {
-    const mine = onPlates.filter((p) => p.jobId === job.id);
-    return {
-      id: job.id,
-      ref: jobRef(job.id),
-      title: job.title,
-      quantity: job.quantity,
-      note: job.purpose,
-      filament: filamentById(job.materialPref)?.id ?? null,
-      colourName: job.colourName,
-      colourHex: job.colourHex,
-      status: job.status,
-      modelName: job.modelName,
-      modelFormat: job.modelFormat,
-      modelBytes: job.modelBytes,
-      size: job.size,
-      grams: job.estimateGrams,
-      weighing: job.estimateState === "pending",
-      remarks: job.remarks,
-      owner: ownerOf.get(job.userId) ?? { id: job.userId, name: "Unknown" },
-      pictureUrl: job.thumbPath ? `/api/jobs/${job.id}/picture?v=${versionOf(job.thumbPath)}` : null,
-      place: placeOf.get(job.id) ?? null,
-      plated: mine.filter((p) => p.status !== "failed").reduce((n, p) => n + p.copies, 0),
-      plates: mine.map((p) => ({ id: p.id, ref: plateRef(p.id), status: p.status })),
-      createdAt: job.createdAt.toISOString(),
-    };
-  });
-}
+export const PAGE_SIZE = 50;
 
 /** Changes whenever the picture does, so browsers can cache it for good. */
 export const versionOf = (picturePath: string) => picturePath.replace(/^.*-|\.png$/g, "");
 
-/** A member's own jobs, newest first; every job, oldest first, for the admin. */
-export async function listJobs(who: User): Promise<JobView[]> {
-  const rows =
-    who.role === "admin"
-      ? await db.select().from(jobs).orderBy(asc(jobs.createdAt), asc(jobs.id))
-      : await db.select().from(jobs).where(eq(jobs.userId, who.id)).orderBy(desc(jobs.createdAt), desc(jobs.id));
-  return toViews(rows);
-}
+export const partUrls = (part: Pick<JobPart, "id" | "thumbPath">) => ({
+  pictureUrl: part.thumbPath ? `/api/parts/${part.id}/picture?v=${versionOf(part.thumbPath)}` : null,
+  modelUrl: `/api/parts/${part.id}/model`,
+  meshUrl: `/api/parts/${part.id}/mesh`,
+});
 
-/** One job row, if this person may see it: their own, or any for the admin. */
-export async function findJob(id: number, who: User): Promise<Job | null> {
-  const where = who.role === "admin" ? eq(jobs.id, id) : and(eq(jobs.id, id), eq(jobs.userId, who.id));
-  const [row] = await db.select().from(jobs).where(where).limit(1);
-  return row ?? null;
-}
+export const personOf = (u: Pick<User, "id" | "code" | "name">): Person => ({ id: u.id, code: u.code, name: u.name });
 
-export async function viewJob(job: Job): Promise<JobView> {
-  return (await toViews([job]))[0]!;
+/* ---------- loading ---------- */
+
+type ObjectOnPlate = { partId: string; n: number; plateId: string; plateCode: string; plateStatus: PlateStatus; plateCreatedAt: Date; finishedAt: Date | null };
+export type LoadedJob = { job: Job; owner: Person; parts: Array<JobPart & { objects: ObjectOnPlate[] }> };
+
+/** Jobs with their owner, parts, and every object of theirs on any plate. */
+export async function loadJobs(where?: SQL): Promise<LoadedJob[]> {
+  const rows = await db
+    .select({ job: jobs, owner: { id: users.id, code: users.code, name: users.name } })
+    .from(jobs)
+    .innerJoin(users, eq(users.id, jobs.ownerId))
+    .where(where);
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => r.job.id);
+  // Everything at once when that is most of it; otherwise just these jobs'.
+  const partRows = await db
+    .select()
+    .from(jobParts)
+    .where(where ? inArray(jobParts.jobId, ids) : undefined)
+    .orderBy(asc(jobParts.n));
+  const partIds = partRows.map((p) => p.id);
+  const objectRows: ObjectOnPlate[] = partIds.length
+    ? await db
+        .select({
+          partId: plateObjects.partId,
+          n: plateObjects.n,
+          plateId: plates.id,
+          plateCode: plates.code,
+          plateStatus: plates.status,
+          plateCreatedAt: plates.createdAt,
+          finishedAt: plates.finishedAt,
+        })
+        .from(plateObjects)
+        .innerJoin(plates, eq(plates.id, plateObjects.plateId))
+        .where(where ? inArray(plateObjects.partId, partIds) : undefined)
+        .orderBy(asc(plates.createdAt), asc(plateObjects.n))
+    : [];
+  const objectsOf = new Map<string, ObjectOnPlate[]>();
+  for (const o of objectRows) {
+    let list = objectsOf.get(o.partId);
+    if (!list) objectsOf.set(o.partId, (list = []));
+    list.push(o);
+  }
+  const partsOf = new Map<string, LoadedJob["parts"]>();
+  for (const p of partRows) {
+    let list = partsOf.get(p.jobId);
+    if (!list) partsOf.set(p.jobId, (list = []));
+    list.push({ ...p, objects: objectsOf.get(p.id) ?? [] });
+  }
+  return rows.map((r) => ({ job: r.job, owner: r.owner, parts: partsOf.get(r.job.id) ?? [] }));
 }
 
 /**
- * Slice a job's model once with the default settings, for its weight. Runs
+ * Places in the queue for every waiting job: active jobs with copies nobody
+ * has put on a plate yet, oldest first. Worked out in one query.
+ */
+export async function queuePlaceMap(): Promise<Map<string, number>> {
+  const rows = await db
+    .select({
+      jobId: jobs.id,
+      code: jobs.code,
+      createdAt: jobs.createdAt,
+      quantity: jobParts.quantity,
+      held: sql<number>`count(${plateObjects.id}) filter (where ${plates.status} in (${sql.join(
+        HOLDING_PLATE_STATUSES.map((s) => sql`${s}`),
+        sql`, `,
+      )}))`.mapWith(Number),
+    })
+    .from(jobParts)
+    .innerJoin(jobs, and(eq(jobs.id, jobParts.jobId), eq(jobs.state, "active")))
+    .leftJoin(plateObjects, eq(plateObjects.partId, jobParts.id))
+    .leftJoin(plates, eq(plates.id, plateObjects.plateId))
+    .groupBy(jobParts.id, jobs.id);
+  const byJob = new Map<string, { id: string; code: string; state: "active"; createdAt: Date; counts: Counts }>();
+  for (const r of rows) {
+    const waiting = Math.max(0, r.quantity - r.held);
+    const entry = byJob.get(r.jobId) ?? { id: r.jobId, code: r.code, state: "active" as const, createdAt: r.createdAt, counts: { printed: 0, printing: 0, planned: 0, waiting: 0, total: 0 } };
+    entry.counts.waiting += waiting;
+    entry.counts.total += r.quantity;
+    byJob.set(r.jobId, entry);
+  }
+  return queuePlaces([...byJob.values()]);
+}
+
+/* ---------- views ---------- */
+
+const COPY_ORDER = { printed: 0, printing: 1, planned: 2, waiting: 3 } as const;
+
+function toPartView(jobCode: string, part: LoadedJob["parts"][number]): PartView {
+  const holding = part.objects.filter((o) => PLATE_COUNTS_AS[o.plateStatus]);
+  const counts = partCounts(
+    part.quantity,
+    part.objects.map((o) => o.plateStatus),
+  );
+  const copies: CopyView[] = holding
+    .map((o) => ({ state: PLATE_COUNTS_AS[o.plateStatus]!, plate: { code: o.plateCode, status: o.plateStatus }, objectCode: objectCode(o.plateCode, o.n) }))
+    .sort((a, b) => COPY_ORDER[a.state] - COPY_ORDER[b.state]);
+  for (let i = 0; i < counts.waiting; i += 1) copies.push({ state: "waiting", plate: null, objectCode: null });
+
+  const plateMap = new Map<string, PlateRef & { copies: number }>();
+  for (const o of part.objects) {
+    if (o.plateStatus === "cancelled") continue;
+    const entry = plateMap.get(o.plateCode) ?? { code: o.plateCode, status: o.plateStatus, copies: 0 };
+    entry.copies += 1;
+    plateMap.set(o.plateCode, entry);
+  }
+  return {
+    id: part.id,
+    code: partCode(jobCode, part.n),
+    n: part.n,
+    jobCode,
+    modelName: part.modelName,
+    modelFormat: part.modelFormat,
+    modelBytes: part.modelBytes,
+    size: part.size,
+    grams: part.grams,
+    weighing: part.weighState === "pending",
+    quantity: part.quantity,
+    material: part.material,
+    colourName: part.colourName,
+    colourHex: part.colourHex,
+    ...partUrls(part),
+    counts,
+    copies,
+    plates: [...plateMap.values()],
+  };
+}
+
+export function toJobView(loaded: LoadedJob, places: Map<string, number>): JobView {
+  const { job, owner } = loaded;
+  const parts = loaded.parts.map((p) => toPartView(job.code, p));
+  const counts = addCounts(parts.map((p) => p.counts));
+  const status = jobStatus(job.state, counts);
+
+  const plateList = new Map<string, PlateRef & { at: number }>();
+  let lastPrinted: Date | null = null;
+  for (const part of loaded.parts) {
+    for (const o of part.objects) {
+      if (o.plateStatus === "cancelled") continue;
+      if (!plateList.has(o.plateCode)) plateList.set(o.plateCode, { code: o.plateCode, status: o.plateStatus, at: o.plateCreatedAt.getTime() });
+      if (o.plateStatus === "printed" && o.finishedAt && (!lastPrinted || o.finishedAt > lastPrinted)) lastPrinted = o.finishedAt;
+    }
+  }
+  const doneAt = status !== "done" ? null : job.state === "done" ? (job.stateChangedAt ?? job.updatedAt) : lastPrinted;
+  const known = loaded.parts.filter((p) => p.grams != null);
+  return {
+    id: job.id,
+    code: job.code,
+    title: job.title,
+    note: job.note,
+    state: job.state,
+    status,
+    remarks: job.remarks,
+    owner,
+    parts,
+    counts,
+    place: places.get(job.id) ?? null,
+    plates: [...plateList.values()].sort((a, b) => a.at - b.at).map(({ code, status }) => ({ code, status })),
+    grams: known.length ? known.reduce((g, p) => g + p.grams! * p.quantity, 0) : null,
+    demo: job.demo,
+    createdAt: job.createdAt.toISOString(),
+    updatedAt: job.updatedAt.toISOString(),
+    doneAt: doneAt?.toISOString() ?? null,
+  };
+}
+
+/* ---------- lists ---------- */
+
+function matchesSearch(view: JobView, q: string): boolean {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return true;
+  const code = normaliseCode(q);
+  const part = parsePartCode(q);
+  if (part) return view.code === part.jobCode && view.parts.some((p) => p.n === part.n);
+  if (view.code.startsWith(code) || view.parts.some((p) => p.code.startsWith(code))) return true;
+  return (
+    view.title.toLowerCase().includes(needle) ||
+    view.owner.name.toLowerCase().includes(needle) ||
+    view.owner.code === code ||
+    view.parts.some((p) => p.modelName.toLowerCase().includes(needle))
+  );
+}
+
+const SORTS: Record<JobSort, (a: JobView, b: JobView) => number> = {
+  newest: (a, b) => b.createdAt.localeCompare(a.createdAt) || b.code.localeCompare(a.code),
+  oldest: (a, b) => a.createdAt.localeCompare(b.createdAt) || a.code.localeCompare(b.code),
+  title: (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }),
+  owner: (a, b) => a.owner.name.localeCompare(b.owner.name) || a.createdAt.localeCompare(b.createdAt),
+  status: (a, b) => JOB_STATUSES.indexOf(a.status) - JOB_STATUSES.indexOf(b.status) || a.createdAt.localeCompare(b.createdAt),
+};
+
+/** One page of jobs, with how many each filter holds. Members only ever see their own. */
+export async function listJobs(query: JobQuery, who: User): Promise<JobPage> {
+  const scope = who.role === "admin" && query.scope === "all" ? "all" : "mine";
+  const [loaded, places] = await Promise.all([loadJobs(scope === "mine" ? eq(jobs.ownerId, who.id) : undefined), queuePlaceMap()]);
+  let views = loaded.map((l) => toJobView(l, places));
+
+  if (query.q) views = views.filter((v) => matchesSearch(v, query.q!));
+  if (query.owner) views = views.filter((v) => v.owner.code === normaliseCode(query.owner!));
+  if (query.material) views = views.filter((v) => v.parts.some((p) => p.material === query.material));
+  if (query.colour) views = views.filter((v) => v.parts.some((p) => p.colourName.toLowerCase() === query.colour!.toLowerCase()));
+
+  const counts = Object.fromEntries(JOB_FILTERS.map((f) => [f, views.filter((v) => matchesFilter(v.status, f)).length])) as Record<JobFilter, number>;
+  const filter = query.status ?? "all";
+  views = views.filter((v) => matchesFilter(v.status, filter));
+  views.sort(SORTS[query.sort ?? (scope === "all" ? "oldest" : "newest")]);
+
+  const page = Math.max(1, Math.floor(query.page ?? 1));
+  return { items: views.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), total: views.length, page, pageSize: PAGE_SIZE, counts };
+}
+
+/** One job, if this person may see it: their own, or any for an admin. */
+export async function findJob(code: string, who: User): Promise<LoadedJob | null> {
+  const normal = normaliseCode(code);
+  const where = who.role === "admin" ? eq(jobs.code, normal) : and(eq(jobs.code, normal), eq(jobs.ownerId, who.id));
+  const [loaded] = await loadJobs(where);
+  return loaded ?? null;
+}
+
+export async function viewJobByCode(code: string, who: User): Promise<JobView | null> {
+  const loaded = await findJob(code, who);
+  return loaded ? toJobView(loaded, await queuePlaceMap()) : null;
+}
+
+/* ---------- the queue ---------- */
+
+/** What everyone sees: no names, no times; your own marked. */
+export async function queueView(who: User): Promise<QueueView> {
+  const weekAgo = new Date(Date.now() - 7 * 86_400_000);
+  const [active, printingPlates, doneByHand] = await Promise.all([
+    loadJobs(eq(jobs.state, "active")),
+    db
+      .select({ n: count() })
+      .from(plates)
+      .where(inArray(plates.status, ["sending", "printing"])),
+    db
+      .select({ n: count() })
+      .from(jobs)
+      .where(and(eq(jobs.state, "done"), gte(jobs.stateChangedAt, weekAgo))),
+  ]);
+  const views = active.map((l) => ({ loaded: l, counts: addCounts(l.parts.map((p) => partCounts(p.quantity, p.objects.map((o) => o.plateStatus)))) }));
+  const places = queuePlaces(views.map((v) => ({ id: v.loaded.job.id, code: v.loaded.job.code, state: v.loaded.job.state, createdAt: v.loaded.job.createdAt, counts: v.counts })));
+  const row = (v: (typeof views)[number], copies: number): QueueRow => ({ code: v.loaded.job.code, title: v.loaded.job.title, mine: v.loaded.job.ownerId === who.id, copies });
+  const byAge = (a: (typeof views)[number], b: (typeof views)[number]) => a.loaded.job.createdAt.getTime() - b.loaded.job.createdAt.getTime() || a.loaded.job.code.localeCompare(b.loaded.job.code);
+
+  const printing = views.filter((v) => v.counts.printing > 0).sort(byAge);
+  const onPlate = views.filter((v) => v.counts.planned > 0).sort(byAge);
+  const waiting = views.filter((v) => places.has(v.loaded.job.id)).sort((a, b) => places.get(a.loaded.job.id)! - places.get(b.loaded.job.id)!);
+
+  // Active jobs whose last copy was printed in the last week count as done this week.
+  const printedThisWeek = views.filter((v) => {
+    if (v.counts.total === 0 || v.counts.printed < v.counts.total) return false;
+    const last = Math.max(...v.loaded.parts.flatMap((p) => p.objects.filter((o) => o.plateStatus === "printed" && o.finishedAt).map((o) => o.finishedAt!.getTime())), 0);
+    return last >= weekAgo.getTime();
+  }).length;
+
+  return {
+    stats: {
+      inQueue: waiting.length,
+      partsWaiting: waiting.reduce((n, v) => n + v.counts.waiting, 0),
+      printingNow: printingPlates[0]?.n ?? 0,
+      doneThisWeek: printedThisWeek + (doneByHand[0]?.n ?? 0),
+    },
+    printing: printing.map((v) => row(v, v.counts.printing)),
+    onPlate: onPlate.map((v) => row(v, v.counts.planned)),
+    waiting: waiting.map((v) => ({ ...row(v, v.counts.waiting), place: places.get(v.loaded.job.id)! })),
+  };
+}
+
+/* ---------- weighing ---------- */
+
+/**
+ * Slice a part's model once with the default settings, for its weight. Runs
  * behind the scenes: sending a print in never waits for it.
  */
-export async function weighJob(jobId: number) {
-  const [job] = await db.select().from(jobs).where(eq(jobs.id, jobId)).limit(1);
-  if (!job) return;
+export async function weighPart(partId: string) {
+  const [part] = await db.select().from(jobParts).where(eq(jobParts.id, partId)).limit(1);
+  if (!part) return;
   try {
-    const result = await estimate(job.modelPath, { filament: filamentById(job.materialPref)?.weighWith });
+    const result = await estimate(part.modelPath, { filament: filamentById(part.material)?.weighWith });
     await db
-      .update(jobs)
-      .set({
-        estimateState: "done",
-        estimateGrams: result.grams,
-        estimateSeconds: result.seconds != null ? Math.round(result.seconds) : null,
-        estimateError: null,
-        size: result.objects[0]?.size ?? job.size,
-      })
-      .where(eq(jobs.id, jobId));
+      .update(jobParts)
+      .set({ weighState: "done", grams: result.grams, weighError: null, size: result.objects[0]?.size ?? part.size })
+      .where(eq(jobParts.id, partId));
   } catch (error) {
     await db
-      .update(jobs)
-      .set({ estimateState: "failed", estimateError: (error as Error).message })
-      .where(eq(jobs.id, jobId));
+      .update(jobParts)
+      .set({ weighState: "failed", weighError: (error as Error).message })
+      .where(eq(jobParts.id, partId));
   }
   announce("jobs");
+}
+
+/** Weigh whatever was still waiting when the server last stopped. */
+export async function resumeWeighing() {
+  const rows = await db
+    .select({ id: jobParts.id })
+    .from(jobParts)
+    .innerJoin(jobs, eq(jobs.id, jobParts.jobId))
+    .where(and(eq(jobParts.weighState, "pending"), eq(jobs.state, "active")));
+  for (const { id } of rows) await weighPart(id);
 }

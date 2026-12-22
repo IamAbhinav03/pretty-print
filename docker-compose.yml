@@ -29,12 +29,14 @@ services:
     restart: unless-stopped
     environment:
       DATA_DIR: /data
+      MODELS_DIR: /models
       USER_PRESETS: /presets
       ESTIMATE_MACHINE: ${ESTIMATE_MACHINE:-Bambu Lab P2S 0.4 nozzle}
       ESTIMATE_PROCESS: ${ESTIMATE_PROCESS:-0.20mm Standard @BBL P2S}
       ESTIMATE_FILAMENT: ${ESTIMATE_FILAMENT:-Bambu PLA Basic @BBL P2S}
     volumes:
       - appdata:/data
+      - models:/models
       - ./presets:/presets:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then(r=>r.json()).then(j=>process.exit(j.ok?0:1)).catch(()=>process.exit(1))"]
@@ -56,13 +58,17 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-pretty}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-pretty_print}
       SLICER_URL: http://slicer:4000
       DATA_DIR: /data
+      MODELS_DIR: /models
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
+      # Fill an empty database with demo people, jobs and plates. 0 to start blank.
+      SEED_DEMO: ${SEED_DEMO:-1}
     volumes:
       - appdata:/data
+      - models:/models
     ports:
       - "${PORT:-3000}:3000"
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/me').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -70,4 +76,7 @@ services:
 
 volumes:
   pgdata:
+  # Plates, pictures and slicer work files.
   appdata:
+  # Uploaded STL and 3MF files, kept apart from everything else.
+  models:

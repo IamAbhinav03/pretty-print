@@ -1,46 +1,66 @@
-import { TransactionRollbackError, and, eq, inArray } from "drizzle-orm";
-import { Hono } from "hono";
+import { and, eq } from "drizzle-orm";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 
 import { getLink } from "@server/bambu/monitor";
 import { sendCommand, uploadAndPrint } from "@server/bambu/send";
 import { db } from "@server/db";
-import { jobs, plateJobs, plates, printers } from "@server/db/schema";
+import { plateObjects, plateParts, plates } from "@server/db/schema";
 import { announce } from "@server/events";
-import { HttpError, adminOnly, body, idParam, notFound, sendFile, viewer } from "@server/http";
-import { plateRef } from "@server/jobs";
-import { carryJobs, getPlate, listPlates, runSlice, toPlateDetail, type PlateRow } from "@server/plates";
+import { HttpError, adminOnly, body, notFound, sendFile, viewer } from "@server/http";
+import { normaliseCode } from "@server/ids";
+import {
+  claimCopies,
+  getPlate,
+  getPlateById,
+  heldBy,
+  inTransaction,
+  insertPlate,
+  listPlates,
+  resolvePlateInput,
+  runSlice,
+  toPlateDetail,
+  wanted,
+  writeContents,
+  type PlateRow,
+} from "@server/plates";
 import { dataPath, removeStored, savePicture } from "@server/storage";
-import type { NewPlateInput, SendInput } from "@shared/api";
-import { FILAMENT_IDS, colourOf } from "@shared/filaments";
+import type { ControlInput, NewPlateInput, NewPlatesInput, PlateStatusInput, SendInput } from "@shared/api";
+import { FILAMENT_IDS } from "@shared/filaments";
 import { BED_TYPES, PrintSettingsSchema } from "@shared/print-settings";
-import { AUTO_CARRIES, PLATE_CARRIES, SETTABLE_PLATE_STATUSES } from "@shared/status";
+import { PLATE_COUNTS_AS } from "@shared/progress";
+import { EDITABLE_PLATE_STATUSES, PLATE_STATUSES, SETTABLE_PLATE_STATUSES, type PlateStatus } from "@shared/status";
 
 const Triangles = z.array(z.number().int().nonnegative()).max(2_000_000);
+const MAX_OBJECTS = 200;
 
-const NewPlate = z.object({
-  printerId: z.number().int().positive(),
-  processPreset: z.string().min(1).max(200),
-  filamentPreset: z.string().min(1).max(200),
-  filament: z.enum(FILAMENT_IDS),
-  colourName: z.string().min(1, "Pick a colour."),
-  bedType: z.enum(BED_TYPES),
-  settings: PrintSettingsSchema,
-  notes: z.string().trim().max(1000).default(""),
-  items: z
-    .array(
-      z.object({
-        jobId: z.number().int().positive(),
-        matrices: z.array(z.array(z.number().finite()).length(16)).min(1).max(50),
-        paint: z.object({ enforce: Triangles, block: Triangles }),
-      }),
-    )
-    .min(1, "Put at least one print on the plate.")
-    .max(60, "That is more than one plate can hold."),
-}) satisfies z.ZodType<NewPlateInput, unknown>;
+const PlateInput = z
+  .object({
+    printerCode: z.string().min(1, "Pick a printer."),
+    processPreset: z.string().min(1).max(200),
+    filamentPreset: z.string().min(1).max(200),
+    filament: z.enum(FILAMENT_IDS, "Pick a material."),
+    colourName: z.string().min(1, "Pick a colour."),
+    bedType: z.enum(BED_TYPES),
+    settings: PrintSettingsSchema,
+    notes: z.string().trim().max(1000).default(""),
+    parts: z
+      .array(
+        z.object({
+          partId: z.uuid(),
+          paint: z.object({ enforce: Triangles, block: Triangles }),
+          matrices: z.array(z.array(z.number().finite()).length(16)).min(1, "Every part needs at least one copy.").max(MAX_OBJECTS),
+        }),
+      )
+      .min(1, "Put at least one print on the plate.")
+      .max(60, "That is more than one plate can hold."),
+  })
+  .refine((p) => p.parts.reduce((n, part) => n + part.matrices.length, 0) <= MAX_OBJECTS, {
+    message: `${MAX_OBJECTS} objects at most on one plate.`,
+  }) satisfies z.ZodType<NewPlateInput, unknown>;
 
-const NewStatus = z.object({ status: z.enum(SETTABLE_PLATE_STATUSES) });
-
+const NewPlates = z.object({ plates: z.array(PlateInput).min(1, "Make at least one plate.").max(12, "12 plates at most at once.") }) satisfies z.ZodType<NewPlatesInput, unknown>;
+const NewStatus = z.object({ status: z.enum(SETTABLE_PLATE_STATUSES) }) satisfies z.ZodType<PlateStatusInput, unknown>;
 const Send = z.object({
   /** ams_mapping index (unit × 4 + slot, 254 external), or null for no AMS. */
   amsTray: z.number().int().min(0).max(255).nullable(),
@@ -48,141 +68,205 @@ const Send = z.object({
   flowCali: z.boolean(),
   timelapse: z.boolean(),
 }) satisfies z.ZodType<SendInput, unknown>;
+const Control = z.object({ action: z.enum(["pause", "resume", "stop"]) }) satisfies z.ZodType<ControlInput, unknown>;
 
 const IDLE = new Set(["IDLE", "FINISH", "FAILED"]);
+const editable = (status: PlateStatus) => (EDITABLE_PLATE_STATUSES as readonly PlateStatus[]).includes(status);
+const holds = (status: PlateStatus) => PLATE_COUNTS_AS[status] != null;
 
-async function need(id: number): Promise<PlateRow> {
-  const plate = await getPlate(id);
+async function need(c: Context): Promise<PlateRow> {
+  const plate = await getPlate(normaliseCode(c.req.param("code") ?? ""));
   if (!plate) throw notFound();
   return plate;
 }
 
-/**
- * Take jobs out of the queue for a plate. Only jobs still waiting can go, so
- * two admins cannot plate the same job at once. Rolls back and answers 409
- * when some are gone.
- */
-async function claiming<T>(jobIds: number[], then: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<T>): Promise<T> {
-  try {
-    return await db.transaction(async (tx) => {
-      const claimed = await tx
-        .update(jobs)
-        .set({ status: "slicing", remarks: null, rejectedAt: null })
-        .where(and(inArray(jobs.id, jobIds), eq(jobs.status, "in_review")))
-        .returning({ id: jobs.id });
-      if (claimed.length !== jobIds.length) tx.rollback();
-      return then(tx);
-    });
-  } catch (error) {
-    if (error instanceof TransactionRollbackError) {
-      throw new HttpError(409, "Some of these prints have left the queue. Go back and pick again.");
-    }
-    throw error;
-  }
+const detail = async (id: string) => toPlateDetail((await getPlateById(id))!);
+
+/** Lock a plate's row for the rest of the transaction, and read its status as it is now. */
+async function lock(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], id: string) {
+  const [row] = await tx.select({ status: plates.status, revision: plates.revision }).from(plates).where(eq(plates.id, id)).for("update");
+  if (!row) throw notFound();
+  return row;
+}
+
+/** Take a plate apart: its copies go back to waiting. Not while it prints, and not once printed. */
+async function takeApart(plate: PlateRow) {
+  if (["sending", "printing"].includes(plate.status)) throw new HttpError(409, "It is on the printer. Stop the print first.");
+  if (plate.status === "printed") throw new HttpError(409, "It has been printed, so it stays as a record.");
+  await db.update(plates).set({ status: "cancelled", progress: null }).where(eq(plates.id, plate.id));
 }
 
 export const plateRoutes = new Hono()
   .use(adminOnly)
 
-  .get("/", async (c) => c.json(await listPlates()))
-
-  .post("/", async (c) => {
-    const data = await body(c, NewPlate);
-    const [printer] = await db.select().from(printers).where(eq(printers.id, data.printerId)).limit(1);
-    if (!printer) throw new HttpError(400, "That printer no longer exists.");
-    const colour = colourOf(data.filament, data.colourName);
-    if (!colour) throw new HttpError(400, "Pick a colour.", { colourName: "Pick a colour." });
-    const admin = await viewer(c);
-
-    const id = await claiming(
-      data.items.map((i) => i.jobId),
-      async (tx) => {
-        const [plate] = await tx
-          .insert(plates)
-          .values({
-            printerId: printer.id,
-            createdBy: admin.id,
-            processPreset: data.processPreset,
-            filamentPreset: data.filamentPreset,
-            material: data.filament,
-            colourName: colour.name,
-            colourHex: colour.hex,
-            bedType: data.bedType,
-            settings: data.settings,
-            arrange: false,
-            notes: data.notes,
-          })
-          .returning({ id: plates.id });
-        await tx.insert(plateJobs).values(
-          data.items.map((item, position) => ({
-            plateId: plate!.id,
-            jobId: item.jobId,
-            copies: item.matrices.length,
-            placement: { matrices: item.matrices, paint: item.paint },
-            position,
-          })),
-        );
-        return plate!.id;
-      },
-    );
-    void runSlice(id);
-    announce("plates", "jobs");
-    return c.json(toPlateDetail(await need(id)), 201);
+  .get("/", async (c) => {
+    const status = c.req.query("status");
+    if (status && !(PLATE_STATUSES as readonly string[]).includes(status)) throw new HttpError(400, "No such plate status.");
+    return c.json(await listPlates({ status: status as PlateStatus | undefined, includeCancelled: c.req.query("include") === "cancelled" }));
   })
 
-  .get("/:id", async (c) => c.json(toPlateDetail(await need(idParam(c)))))
+  /** One or more plates at once (one per material and colour), each sliced in the background. */
+  .post("/", async (c) => {
+    const data = await body(c, NewPlates);
+    const admin = await viewer(c);
+    const resolved = await Promise.all(data.plates.map(resolvePlateInput));
+    const ids = await inTransaction(async (tx) => {
+      await claimCopies(tx, wanted(data.plates));
+      const made: string[] = [];
+      for (const [i, input] of data.plates.entries()) {
+        const { printer, colour } = resolved[i]!;
+        const row = await insertPlate(tx, {
+          printerId: printer.id,
+          createdBy: admin.id,
+          processPreset: input.processPreset,
+          filamentPreset: input.filamentPreset,
+          material: input.filament,
+          colourName: colour.name,
+          colourHex: colour.hex,
+          bedType: input.bedType,
+          settings: input.settings,
+          notes: input.notes,
+        });
+        await writeContents(tx, row.id, input.parts);
+        made.push(row.id);
+      }
+      return made;
+    });
+    for (const id of ids) void runSlice(id);
+    announce("plates", "jobs", "queue");
+    return c.json(await Promise.all(ids.map(detail)), 201);
+  })
 
-  /** An admin sets a plate's status directly, and its jobs follow. No printer starts or stops. */
-  .patch("/:id/status", async (c) => {
-    const id = idParam(c);
-    const { status } = await body(c, NewStatus);
-    const plate = await need(id);
-    if (status === "ready" && !plate.outputPath) throw new HttpError(409, "It has not been sliced yet, so it cannot be ready.");
-    await db.transaction(async (tx) => {
+  .get("/:code", async (c) => c.json(toPlateDetail(await need(c))))
+
+  /** Change a plate that has not started printing: everything on it, and its settings. It is sliced again. */
+  .put("/:code", async (c) => {
+    const plate = await need(c);
+    if (!editable(plate.status)) throw new HttpError(409, "It is printing or printed, so it cannot be changed.");
+    const input = await body(c, PlateInput);
+    const { printer, colour } = await resolvePlateInput(input);
+    await inTransaction(async (tx) => {
+      const locked = await lock(tx, plate.id);
+      if (!editable(locked.status)) throw new HttpError(409, "It started printing a moment ago, so it cannot be changed.");
+      await claimCopies(tx, wanted([input]), plate.id);
+      await tx.delete(plateObjects).where(eq(plateObjects.plateId, plate.id));
+      await tx.delete(plateParts).where(eq(plateParts.plateId, plate.id));
+      await writeContents(tx, plate.id, input.parts);
       await tx
         .update(plates)
         .set({
-          status,
-          ...(status === "ready" ? { printError: null, taskName: null, sentAt: null, finishedAt: null } : {}),
-          ...(status === "printed" || status === "failed" ? { finishedAt: new Date() } : {}),
-          ...(status === "failed" && plate.outputPath && !plate.printError ? { printError: "Marked as failed by an admin." } : {}),
+          printerId: printer.id,
+          processPreset: input.processPreset,
+          filamentPreset: input.filamentPreset,
+          material: input.filament,
+          colourName: colour.name,
+          colourHex: colour.hex,
+          bedType: input.bedType,
+          settings: input.settings,
+          notes: input.notes,
+          status: "slicing",
+          revision: locked.revision + 1,
+          thumbPath: null,
+          outputPath: null,
+          outputBytes: null,
+          grams: null,
+          seconds: null,
+          plateCount: null,
+          supportUsed: null,
+          warnings: null,
+          error: null,
+          errorDetail: null,
+          printError: null,
+          taskName: null,
+          progress: null,
+          slicedAt: null,
+          sentAt: null,
+          finishedAt: null,
         })
-        .where(eq(plates.id, id));
-      await carryJobs(tx, id, PLATE_CARRIES[status]!);
+        .where(eq(plates.id, plate.id));
     });
-    announce("plates", "jobs");
-    return c.json(toPlateDetail(await need(id)));
+    // The old picture and file show the plate as it was.
+    if (plate.thumbPath) removeStored(plate.thumbPath);
+    if (plate.outputPath) removeStored(plate.outputPath);
+    void runSlice(plate.id);
+    announce("plates", "jobs", "queue");
+    return c.json(await detail(plate.id));
+  })
+
+  /** An admin sets a plate's status directly; its copies follow. No printer starts or stops. */
+  .patch("/:code/status", async (c) => {
+    const plate = await need(c);
+    const { status } = await body(c, NewStatus);
+    if (plate.status === "cancelled") throw new HttpError(409, "This plate was taken apart. Make a new one.");
+    if (status === plate.status) return c.json(toPlateDetail(plate));
+    if (status === "cancelled") {
+      await takeApart(plate);
+    } else {
+      if (status === "ready" && !plate.outputPath && !plate.demo) throw new HttpError(409, "It has not been sliced yet, so it cannot be ready.");
+      await inTransaction(async (tx) => {
+        const locked = await lock(tx, plate.id);
+        // Copies a failed plate let go of may have gone on another plate since.
+        if (!holds(locked.status) && holds(status)) await claimCopies(tx, heldBy(plate), plate.id);
+        await tx
+          .update(plates)
+          .set({
+            status,
+            ...(status === "ready" ? { printError: null, taskName: null, sentAt: null, finishedAt: null, progress: null } : {}),
+            // Printed by hand, perhaps: an old slicing error no longer says anything.
+            ...(status === "printing" ? { sentAt: plate.sentAt ?? new Date(), finishedAt: null, error: null, errorDetail: null } : {}),
+            ...(status === "printed" ? { finishedAt: new Date(), progress: null, error: null, errorDetail: null } : {}),
+            ...(status === "failed" ? { finishedAt: new Date(), progress: null, ...(plate.outputPath && !plate.printError ? { printError: "Marked as failed by an admin." } : {}) } : {}),
+          })
+          .where(eq(plates.id, plate.id));
+      });
+    }
+    announce("plates", "jobs", "queue");
+    return c.json(await detail(plate.id));
+  })
+
+  /** Take it apart: its copies are waiting again. */
+  .delete("/:code", async (c) => {
+    const plate = await need(c);
+    if (plate.status === "cancelled") return c.json(toPlateDetail(plate));
+    await takeApart(plate);
+    announce("plates", "jobs", "queue");
+    return c.json(await detail(plate.id));
   })
 
   /** A failed plate, again: slice it if slicing failed, or make it ready to print if the print did. */
-  .post("/:id/retry", async (c) => {
-    const id = idParam(c);
-    const plate = await need(id);
+  .post("/:code/retry", async (c) => {
+    const plate = await need(c);
     if (plate.status !== "failed") throw new HttpError(409, "Only a failed plate can be tried again.");
-    if (plate.outputPath) {
-      await db.transaction(async (tx) => {
-        await tx.update(plates).set({ status: "ready", printError: null, taskName: null, sentAt: null, finishedAt: null }).where(eq(plates.id, id));
-        await carryJobs(tx, id, PLATE_CARRIES.ready!);
-      });
-    } else {
-      await claiming(
-        plate.items.map((i) => i.jobId),
-        (tx) => tx.update(plates).set({ status: "slicing", error: null, errorDetail: null }).where(eq(plates.id, id)),
-      );
-      void runSlice(id);
-    }
-    announce("plates", "jobs");
-    return c.json(toPlateDetail(await need(id)));
+    const sliced = Boolean(plate.outputPath) || plate.demo;
+    await inTransaction(async (tx) => {
+      const locked = await lock(tx, plate.id);
+      if (locked.status !== "failed") throw new HttpError(409, "Someone else already tried it again.");
+      await claimCopies(tx, heldBy(plate), plate.id);
+      await tx
+        .update(plates)
+        .set(
+          sliced
+            ? { status: "ready", printError: null, taskName: null, sentAt: null, finishedAt: null, progress: null }
+            : { status: "slicing", error: null, errorDetail: null, finishedAt: null },
+        )
+        .where(eq(plates.id, plate.id));
+    });
+    if (!sliced) void runSlice(plate.id);
+    announce("plates", "jobs", "queue");
+    return c.json(await detail(plate.id));
   })
 
   /**
    * Upload a ready plate's file to its printer and start it. The plate is
    * "sending" until the printer reports it running; the tracker takes over.
    */
-  .post("/:id/send", async (c) => {
-    const plate = await need(idParam(c));
+  .post("/:code/send", async (c) => {
+    const plate = await need(c);
     const options = await body(c, Send);
-    if (plate.status !== "ready" || !plate.outputPath) throw new HttpError(409, "Only a ready plate can be sent.");
+    if (plate.status !== "ready") throw new HttpError(409, "Only a ready plate can be sent.");
+    if (!plate.outputPath) {
+      throw new HttpError(409, plate.demo ? "This is a demo plate: it was never really sliced, so there is nothing to send." : "It has no sliced file yet.");
+    }
     const { printer } = plate;
     if (!printer.host || !printer.accessCode || !printer.serial) throw new HttpError(409, `The ${printer.name} is not set up yet. Add its details on the Printers page.`);
     const link = getLink(printer.id);
@@ -190,20 +274,19 @@ export const plateRoutes = new Hono()
     if (!IDLE.has(link.state.gcodeState ?? "IDLE")) throw new HttpError(409, `The ${printer.name} is busy with another print.`);
 
     // Claim the plate first, so a double click cannot send it twice.
-    const taskName = plateRef(plate.id);
     const claimed = await db
       .update(plates)
-      .set({ status: "sending", taskName, amsTray: options.amsTray, printError: null, sentAt: new Date() })
+      .set({ status: "sending", taskName: plate.code, amsTray: options.amsTray, printError: null, sentAt: new Date(), progress: null })
       .where(and(eq(plates.id, plate.id), eq(plates.status, "ready")))
       .returning({ id: plates.id });
     if (claimed.length === 0) throw new HttpError(409, "Someone else is already sending this plate.");
-    announce("plates");
+    announce("plates", "queue");
     try {
       await uploadAndPrint(link, {
         host: printer.host,
         accessCode: printer.accessCode,
         localFile: dataPath(plate.outputPath),
-        taskName,
+        taskName: plate.code,
         bedType: plate.bedType,
         ...options,
       });
@@ -212,16 +295,16 @@ export const plateRoutes = new Hono()
         .update(plates)
         .set({ status: "ready", taskName: null, sentAt: null })
         .where(and(eq(plates.id, plate.id), eq(plates.status, "sending")));
-      announce("plates");
+      announce("plates", "queue");
       throw new HttpError(502, (error as Error).message || "Sending failed.");
     }
-    return c.json(toPlateDetail(await need(plate.id)));
+    return c.json(await detail(plate.id));
   })
 
   /** Pause, resume or stop the plate that is on the printer now. */
-  .post("/:id/control", async (c) => {
-    const plate = await need(idParam(c));
-    const { action } = await body(c, z.object({ action: z.enum(["pause", "resume", "stop"]) }));
+  .post("/:code/control", async (c) => {
+    const plate = await need(c);
+    const { action } = await body(c, Control);
     if (!["sending", "printing"].includes(plate.status)) throw new HttpError(409, "This plate is not printing.");
     const link = getLink(plate.printerId);
     if (!link || link.state.connection !== "online") throw new HttpError(409, "The printer is not answering right now.");
@@ -233,43 +316,34 @@ export const plateRoutes = new Hono()
     }
     if (action === "stop") {
       // The printer reports FAILED after a stop; say so now, so the page agrees at once.
-      await db.transaction(async (tx) => {
-        await tx.update(plates).set({ status: "failed", printError: "Stopped from here.", finishedAt: new Date() }).where(eq(plates.id, plate.id));
-        await carryJobs(tx, plate.id, AUTO_CARRIES.stopped);
-      });
-      announce("plates", "jobs");
+      await db.update(plates).set({ status: "failed", printError: "Stopped from here.", finishedAt: new Date(), progress: null }).where(eq(plates.id, plate.id));
+      announce("plates", "jobs", "queue");
     }
-    return c.json(toPlateDetail(await need(plate.id)));
+    return c.json(await detail(plate.id));
   })
 
   /** The sliced plate, to download. */
-  .get("/:id/file", async (c) => {
-    const plate = await need(idParam(c));
+  .get("/:code/file", async (c) => {
+    const plate = await need(c);
     if (!plate.outputPath) throw notFound();
     return sendFile(dataPath(plate.outputPath), {
       "content-type": "application/vnd.ms-package.3dmanufacturing-3dmodel+xml",
-      "content-disposition": `attachment; filename="${plateRef(plate.id)}-${plate.printer.name}.gcode.3mf"`,
+      "content-disposition": `attachment; filename="${plate.code}-${plate.printer.name}.gcode.3mf"`,
       "cache-control": "private, no-store",
     });
   })
 
-  .get("/:id/picture", async (c) => {
-    const plate = await need(idParam(c));
+  .get("/:code/picture", async (c) => {
+    const plate = await need(c);
     if (!plate.thumbPath) throw notFound();
     return sendFile(dataPath(plate.thumbPath), { "content-type": "image/png", "cache-control": "private, max-age=31536000, immutable" });
   })
 
-  .put("/:id/picture", async (c) => {
-    const plate = await need(idParam(c));
-    const path = savePicture(`plate-${plate.id}`, new Uint8Array(await c.req.arrayBuffer()));
+  .put("/:code/picture", async (c) => {
+    const plate = await need(c);
+    const path = savePicture(`plate-${plate.code}`, new Uint8Array(await c.req.arrayBuffer()));
     await db.update(plates).set({ thumbPath: path }).where(eq(plates.id, plate.id));
     if (plate.thumbPath) removeStored(plate.thumbPath);
     announce("plates");
     return c.json({ ok: true });
   });
-
-/** Slice whatever was mid-slice when the server last stopped. */
-export async function resumeSlicing() {
-  const rows = await db.select({ id: plates.id }).from(plates).where(eq(plates.status, "slicing"));
-  for (const { id } of rows) await runSlice(id);
-}

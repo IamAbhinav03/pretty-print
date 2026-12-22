@@ -5,18 +5,20 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { z } from "zod";
 
 import { db } from "@server/db";
 import { onAnnounce } from "@server/events";
-import { HttpError, body, roleOf, setRole, userFor } from "@server/http";
+import { HttpError } from "@server/http";
 import { jobRoutes } from "@server/routes/jobs";
+import { partRoutes } from "@server/routes/parts";
 import { plateRoutes } from "@server/routes/plates";
 import { printerRoutes } from "@server/routes/printers";
+import { queueRoutes } from "@server/routes/queue";
+import { accountRoutes, meRoutes, sessionRoutes } from "@server/routes/session";
 import { uploadRoutes } from "@server/routes/uploads";
 import { slicerHealth } from "@server/slicer";
 import { UploadError } from "@server/storage";
-import type { ApiError, Me, Topic } from "@shared/api";
+import type { ApiError, Topic } from "@shared/api";
 
 const SITE = path.resolve(process.env.SITE_DIR ?? "dist/client");
 
@@ -25,17 +27,6 @@ const api = new Hono()
     const [database, slicer] = await Promise.allSettled([db.execute(sql`select 1`), slicerHealth()]);
     const ok = database.status === "fulfilled";
     return c.json({ app: "ok", database: ok ? "ok" : "down", slicer: slicer.status === "fulfilled" ? slicer.value : { ok: false } }, ok ? 200 : 503);
-  })
-
-  .get("/me", async (c) => {
-    const user = await userFor(roleOf(c));
-    return c.json({ role: user.role, id: user.id, name: user.name } satisfies Me);
-  })
-  .put("/me/role", async (c) => {
-    const { role } = await body(c, z.object({ role: z.enum(["admin", "user"]) }));
-    setRole(c, role);
-    const user = await userFor(role);
-    return c.json({ role: user.role, id: user.id, name: user.name } satisfies Me);
   })
 
   /**
@@ -75,7 +66,12 @@ const api = new Hono()
     }),
   )
 
+  .route("/accounts", accountRoutes)
+  .route("/session", sessionRoutes)
+  .route("/me", meRoutes)
+  .route("/queue", queueRoutes)
   .route("/jobs", jobRoutes)
+  .route("/parts", partRoutes)
   .route("/uploads", uploadRoutes)
   .route("/plates", plateRoutes)
   .route("/printers", printerRoutes)
@@ -85,7 +81,7 @@ export const app = new Hono();
 
 app.onError((error, c) => {
   if (error instanceof HttpError) {
-    return c.json({ error: error.message, fields: error.fields, detail: error.detail } satisfies ApiError, error.status);
+    return c.json({ error: error.message, fields: error.fields, detail: error.detail, ...(error.status === 401 ? { signIn: true } : {}) } satisfies ApiError, error.status);
   }
   if (error instanceof UploadError) return c.json({ error: error.message } satisfies ApiError, error.status as 400);
   console.error(`[api] ${c.req.method} ${c.req.path}:`, error);

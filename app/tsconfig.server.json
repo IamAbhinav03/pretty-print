@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/server", "src/shared", "test", "src/client/lib/api.ts"]
+}

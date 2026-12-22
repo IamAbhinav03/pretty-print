@@ -8,12 +8,18 @@ import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import type { ModelFormat } from "@shared/geometry/types";
 
 /**
- * Model files live on a volume shared with the slicer, never in the web root.
- * Paths stored in the database are relative to DATA_DIR so both containers
- * can resolve them.
+ * Two volumes, both shared with the slicer and never in the web root:
+ *
+ *   MODELS_DIR  every uploaded model, on its own volume
+ *   DATA_DIR    pictures, sliced plates and the slicer's work
+ *
+ * The database stores paths relative to these: "models/<uuid>.stl" means
+ * MODELS_DIR/<uuid>.stl; anything else is under DATA_DIR. The slicer reads
+ * the same paths the same way.
  */
 export const DATA_DIR = path.resolve(process.env.DATA_DIR ?? path.join(process.cwd(), "..", "data"));
-export const UPLOAD_DIR = "uploads";
+export const MODELS_DIR = path.resolve(process.env.MODELS_DIR ?? path.join(process.cwd(), "..", "models"));
+export const MODELS_PREFIX = "models/";
 const PICTURE_DIR = "pictures";
 const MAX_PICTURE_BYTES = 2 * 1024 * 1024;
 
@@ -21,14 +27,20 @@ export const MAX_UPLOAD_BYTES = Number(process.env.MAX_UPLOAD_MB ?? 200) * 1024 
 
 export type { ModelFormat } from "@shared/geometry/types";
 
-/** Resolve a stored relative path, refusing anything outside DATA_DIR. */
-export function dataPath(relative: string): string {
-  const full = path.resolve(DATA_DIR, relative);
-  if (full !== DATA_DIR && !full.startsWith(DATA_DIR + path.sep)) {
-    throw new Error("Path escapes the data directory");
-  }
+function inside(root: string, relative: string): string {
+  const full = path.resolve(root, relative);
+  if (full !== root && !full.startsWith(root + path.sep)) throw new Error("Path escapes the data directory");
   return full;
 }
+
+/** Resolve a stored relative path, refusing anything outside its volume. */
+export function dataPath(relative: string): string {
+  if (relative.startsWith(MODELS_PREFIX)) return inside(MODELS_DIR, relative.slice(MODELS_PREFIX.length));
+  return inside(DATA_DIR, relative);
+}
+
+/** Stored paths of uploaded models: "models/<uuid>.stl". */
+export const MODEL_PATH_RE = /^models\/([0-9a-f-]{36})\.(stl|3mf)$/;
 
 export function formatFromName(name: string): ModelFormat | null {
   const ext = path.extname(name).toLowerCase();
@@ -76,13 +88,13 @@ export class UploadError extends Error {
 export async function saveUpload(
   body: WebReadableStream<Uint8Array>,
   originalName: string,
-): Promise<{ relPath: string; bytes: number; format: ModelFormat }> {
+): Promise<{ id: string; relPath: string; bytes: number; format: ModelFormat }> {
   const format = formatFromName(originalName);
   if (!format) throw new UploadError("Only .stl and .3mf files can be printed here.", 415);
 
-  const dir = dataPath(UPLOAD_DIR);
-  fs.mkdirSync(dir, { recursive: true });
-  const relPath = path.posix.join(UPLOAD_DIR, `${crypto.randomUUID()}.${format}`);
+  fs.mkdirSync(MODELS_DIR, { recursive: true });
+  const id = crypto.randomUUID();
+  const relPath = `${MODELS_PREFIX}${id}.${format}`;
   const full = dataPath(relPath);
 
   let bytes = 0;
@@ -112,7 +124,25 @@ export async function saveUpload(
     fs.rmSync(full, { force: true });
     throw new UploadError(`That file does not look like a real .${format}.`, 415);
   }
-  return { relPath, bytes, format };
+  return { id, relPath, bytes, format };
+}
+
+/** Copy a file onto the models volume (the demo seed's models). */
+export function storeModel(from: string, format: ModelFormat): { id: string; relPath: string; bytes: number } {
+  fs.mkdirSync(MODELS_DIR, { recursive: true });
+  const id = crypto.randomUUID();
+  const relPath = `${MODELS_PREFIX}${id}.${format}`;
+  fs.copyFileSync(from, dataPath(relPath));
+  return { id, relPath, bytes: fs.statSync(dataPath(relPath)).size };
+}
+
+/** Write bytes onto the models volume. */
+export function writeModel(bytes: Uint8Array, format: ModelFormat): { id: string; relPath: string; bytes: number } {
+  fs.mkdirSync(MODELS_DIR, { recursive: true });
+  const id = crypto.randomUUID();
+  const relPath = `${MODELS_PREFIX}${id}.${format}`;
+  fs.writeFileSync(dataPath(relPath), bytes);
+  return { id, relPath, bytes: bytes.byteLength };
 }
 
 export function removeStored(relPath: string) {
