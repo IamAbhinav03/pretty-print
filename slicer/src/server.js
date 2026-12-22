@@ -10,6 +10,9 @@ import { readCanonicalMesh, toBinaryStl, writePlate3mf } from "./mesh.js";
 
 const PORT = Number(process.env.PORT ?? 4000);
 const DATA_DIR = path.resolve(process.env.DATA_DIR ?? "/data");
+// Uploaded models live on their own volume; the app names them "models/<id>.<ext>".
+const MODELS_DIR = path.resolve(process.env.MODELS_DIR ?? "/models");
+const MODELS_PREFIX = "models/";
 const WORK_DIR = path.join(DATA_DIR, "work");
 
 /** Defaults for the quick estimate a member sees right after uploading. */
@@ -36,10 +39,15 @@ function enqueue(task) {
   return run;
 }
 
-/** A path inside DATA_DIR, or an error — never anywhere else on disk. */
+/**
+ * A path inside DATA_DIR, or inside MODELS_DIR for "models/…" paths, or an
+ * error — never anywhere else on disk.
+ */
 function dataPath(relative) {
-  const full = path.resolve(DATA_DIR, String(relative ?? ""));
-  if (full !== DATA_DIR && !full.startsWith(DATA_DIR + path.sep)) {
+  const rel = String(relative ?? "");
+  const [root, rest] = rel.startsWith(MODELS_PREFIX) ? [MODELS_DIR, rel.slice(MODELS_PREFIX.length)] : [DATA_DIR, rel];
+  const full = path.resolve(root, rest);
+  if (full !== root && !full.startsWith(root + path.sep)) {
     throw Object.assign(new Error("Path escapes the data directory"), { status: 400 });
   }
   return full;
@@ -301,7 +309,7 @@ const server = http.createServer(async (req, res) => {
  */
 function prepareDataDir() {
   const appUid = Number(process.env.APP_UID ?? 1001);
-  for (const dir of [DATA_DIR, path.join(DATA_DIR, "uploads"), path.join(DATA_DIR, "plates")]) {
+  for (const dir of [DATA_DIR, path.join(DATA_DIR, "plates"), MODELS_DIR]) {
     fs.mkdirSync(dir, { recursive: true });
     if (process.getuid?.() === 0) fs.chownSync(dir, appUid, appUid);
   }
@@ -310,5 +318,5 @@ function prepareDataDir() {
 
 server.listen(PORT, () => {
   prepareDataDir();
-  console.log(`[slicer] listening on :${PORT}, data in ${DATA_DIR}`);
+  console.log(`[slicer] listening on :${PORT}, data in ${DATA_DIR}, models in ${MODELS_DIR}`);
 });
