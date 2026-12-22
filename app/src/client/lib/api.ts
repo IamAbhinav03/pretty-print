@@ -35,7 +35,7 @@ import type {
   Upload,
   Weighed,
 } from "@shared/api";
-import type { PrinterAction, PrinterControlInput } from "@shared/printer-controls";
+import type { PrinterAction, PrinterControlInput, ToolheadInput } from "@shared/printer-controls";
 import type { PlateStatus, SettablePlateStatus } from "@shared/status";
 
 export const SIGN_IN_PATH = "/sign-in";
@@ -402,6 +402,13 @@ export function usePrinterControl() {
     mutationFn: ({ code, action }: { code: string; action: PrinterAction }) =>
       request<{ ok: true; plate: string | null }>(`/printers/${encodeURIComponent(code)}/control`, { method: "POST", json: { action } satisfies PrinterControlInput }),
     onSettled: () => Promise.all([client.invalidateQueries({ queryKey: keys.printers }), client.invalidateQueries({ queryKey: ["plates"] })]),
+  });
+}
+
+/** Jog, extrude or retract, or set the nozzle temperature, on a printer that is not printing. Its news comes back by itself. */
+export function useToolhead() {
+  return useMutation({
+    mutationFn: ({ code, input }: { code: string; input: ToolheadInput }) => request<{ ok: true }>(`/printers/${encodeURIComponent(code)}/toolhead`, { method: "POST", json: input }),
   });
 }
 

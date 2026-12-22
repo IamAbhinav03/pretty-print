@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { DEV_MODE_HELP, ackError, ackSucceeded } from "@server/bambu/ack";
 import type { Ack, PrinterLink } from "@server/bambu/link";
-import { goHome, sendCommand } from "@server/bambu/send";
+import { sendCommand } from "@server/bambu/send";
+import { goHome } from "@server/bambu/toolhead";
 
 describe("ackSucceeded", () => {
   it("takes newer firmware's upper-case answer as success", () => {

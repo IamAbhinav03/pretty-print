@@ -158,13 +158,3 @@ export async function sendCommand(link: PrinterLink, action: "pause" | "resume" 
   const ack = await link.command(action, { param: "" });
   if (ack && !ackSucceeded(ack)) throw ackError(ack, action);
 }
-
-/**
- * Send the print head home, as Bambu Studio's axis control does when the
- * printer is not printing: one G-code line, "G28 \n" (DevAxisCtrl.cpp).
- */
-export async function goHome(link: PrinterLink) {
-  if (link.state.commandsAllowed === false) throw new Error(DEV_MODE_HELP);
-  const ack = await link.command("gcode_line", { param: "G28 \n" }, 8_000);
-  if (ack && !ackSucceeded(ack)) throw ackError(ack, "go home");
-}

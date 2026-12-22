@@ -2,6 +2,8 @@ import mqtt, { type MqttClient } from "mqtt";
 
 import type { AmsTray, PrinterState } from "@shared/printer-state";
 
+import { homedOf, keepBothNozzles, readingsOf, supportOf, type ToolheadSupport } from "./readings";
+
 /**
  * One printer's MQTT session over the LAN (TLS on 8883, user "bblp", the
  * access code as password). The printer publishes partial "print" reports;
@@ -110,6 +112,13 @@ export class PrinterLink {
     printError: null,
     nozzleTemp: null,
     bedTemp: null,
+    nozzleTarget: null,
+    bedTarget: null,
+    chamberTemp: null,
+    chamberTarget: null,
+    nozzles: [],
+    activeNozzle: null,
+    homed: null,
     trays: [],
     trayNow: null,
     commandsAllowed: null,
@@ -168,6 +177,11 @@ export class PrinterLink {
   get liveviewUrl(): string | null {
     const ipcam = this.report.ipcam;
     return isObject(ipcam) && typeof ipcam.rtsp_url === "string" ? ipcam.rtsp_url : null;
+  }
+
+  /** Which form of each toolhead command it takes (see readings.ts). */
+  get support(): ToolheadSupport {
+    return supportOf(this.report);
   }
 
   onChange(listener: (state: PrinterState) => void) {
@@ -230,6 +244,7 @@ export class PrinterLink {
       });
     }
     if (typeof print.command === "string" && print.command !== "push_status") return;
+    keepBothNozzles(this.report, print);
     merge(this.report, print);
     const p = this.report;
     this.set({
@@ -243,8 +258,8 @@ export class PrinterLink {
       totalLayers: num(p.total_layer_num),
       subtask: typeof p.subtask_name === "string" ? p.subtask_name : null,
       printError: num(p.print_error),
-      nozzleTemp: num(p.nozzle_temper),
-      bedTemp: num(p.bed_temper),
+      ...readingsOf(p),
+      homed: homedOf(p),
       trays: traysOf(p),
       trayNow: isObject(p.ams) ? num((p.ams as Json).tray_now) : null,
       commandsAllowed: commandsAllowedOf(p) ?? this.state.commandsAllowed,

@@ -13,6 +13,7 @@ import { useToast } from "@client/ui/toast";
 import type { PlateDetail, PlateProgressView, PrinterView, SendInput } from "@shared/api";
 import { relativeTime } from "@shared/format";
 
+import { Temperatures } from "../printers/temps";
 import { SlicingCard } from "../sliced/slicing-card";
 import { Notice, SendDialog, SendOptionsDialog, sendFor, sliceAndSendWords } from "./send";
 import { cannotSend, minutesLeft, objects, plainSliceError, printerProblem } from "./words";
@@ -265,6 +266,7 @@ function Printing({ plate, printer }: { plate: PlateDetail; printer: PrinterView
           </p>
         </div>
       )}
+      {ours && printer && <Temperatures live={ours} model={printer.model} />}
       <Controls plate={plate} paused={paused} />
     </div>
   );

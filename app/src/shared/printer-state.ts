@@ -21,6 +21,14 @@ export type AmsTray = {
   name: string | null;
 };
 
+export type NozzleReading = {
+  /** 0 right (main), 1 left. */
+  id: number;
+  temp: number;
+  /** 0 when its heater is off. */
+  target: number;
+};
+
 export type PrinterState = {
   connection: "connecting" | "online" | "offline" | "error";
   error: string | null;
@@ -33,8 +41,27 @@ export type PrinterState = {
   totalLayers: number | null;
   subtask: string | null;
   printError: number | null;
+  /** The nozzle in use, in °C. On a two-nozzle printer, the active one. */
   nozzleTemp: number | null;
   bedTemp: number | null;
+  /*
+   * The readings below came later, so they are optional: anything that
+   * builds a state by hand (tests, older code) still type-checks. Missing
+   * means the printer has not said.
+   */
+  /** What the nozzle in use is heating to; 0 when its heater is off. */
+  nozzleTarget?: number | null;
+  /** What the bed is heating to; 0 when it is off. */
+  bedTarget?: number | null;
+  /** Inside the enclosure, on printers that measure it (the H2 and P2 series, the X1). */
+  chamberTemp?: number | null;
+  chamberTarget?: number | null;
+  /** Each nozzle, on printers that report them one by one (the H2 series): id 0 is the right nozzle, 1 the left. */
+  nozzles?: NozzleReading[];
+  /** The nozzle in use: 0 right, 1 left. Null while it is changing nozzles, or if it has not said. */
+  activeNozzle?: number | null;
+  /** Which axes know where they are since it was switched on (home_flag). Null if it has not said. */
+  homed?: { x: boolean; y: boolean; z: boolean } | null;
   trays: AmsTray[];
   /** Tray feeding now, as an ams_mapping index, or null. */
   trayNow: number | null;

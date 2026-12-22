@@ -6,7 +6,8 @@ import { CameraError, mjpegResponse, openCamera, type CameraTarget } from "@serv
 import { cameraKindOf, rtspUrlOf } from "@server/bambu/camera-frames";
 import { markStoppedPlate } from "@server/bambu/controls";
 import { getLink, syncPrinterLinks } from "@server/bambu/monitor";
-import { goHome, sendCommand } from "@server/bambu/send";
+import { sendCommand } from "@server/bambu/send";
+import { ToolheadBody, goHome, moveToolhead } from "@server/bambu/toolhead";
 import { db } from "@server/db";
 import { printers, type Printer } from "@server/db/schema";
 import { announce } from "@server/events";
@@ -17,7 +18,7 @@ import { SlicerError, listPresets } from "@server/slicer";
 import type { PrintOptions, PrinterInput, PrinterView } from "@shared/api";
 import { FILAMENT_IDS } from "@shared/filaments";
 import { BED_TYPES } from "@shared/print-settings";
-import { PRINTER_ACTIONS, controlProblem, type PrinterControlInput } from "@shared/printer-controls";
+import { PRINTER_ACTIONS, controlProblem, toolheadProblem, type PrinterControlInput } from "@shared/printer-controls";
 
 /** The access code is write-only: screens learn whether one is saved, never what it is. */
 function toView(p: Printer): PrinterView {
@@ -149,6 +150,25 @@ export const printerRoutes = new Hono()
     }
     const plate = action === "stop" ? await markStoppedPlate(printer.id, subtask) : null;
     return c.json({ ok: true, plate });
+  })
+
+  /**
+   * Jog the toolhead or the bed, extrude or retract, or set the nozzle
+   * temperature, while nothing is printing. Same rules as the page.
+   */
+  .post("/:code/toolhead", async (c) => {
+    const input = await body(c, ToolheadBody);
+    const [printer] = await db.select().from(printers).where(eq(printers.code, normaliseCode(c.req.param("code")))).limit(1);
+    if (!printer) throw notFound();
+    const link = getLink(printer.id);
+    const problem = toolheadProblem(input, { configured: Boolean(printer.host && printer.serial && printer.accessCode), live: link?.state ?? null });
+    if (problem || !link) throw new HttpError(409, problem ?? "The printer is not connected right now.");
+    try {
+      await moveToolhead(link, input, printer.model);
+    } catch (error) {
+      throw new HttpError(502, (error as Error).message);
+    }
+    return c.json({ ok: true });
   })
 
   /** Forget the saved access code, for instance after it was reset on the printer. */

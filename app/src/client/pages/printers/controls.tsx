@@ -8,6 +8,8 @@ import { useToast } from "@client/ui/toast";
 import type { PrinterView } from "@shared/api";
 import { controlProblem, controlsShown, type PrinterAction } from "@shared/printer-controls";
 
+import { ToolheadButton } from "./toolhead";
+
 const LOOK: Record<PrinterAction, { icon: IconName; label: string; busy: string }> = {
   home: { icon: "nozzle", label: "Home", busy: "Homing" },
   pause: { icon: "pause", label: "Pause", busy: "Pausing" },
@@ -18,7 +20,8 @@ const LOOK: Record<PrinterAction, { icon: IconName; label: string; busy: string 
 /**
  * The printer's own buttons, for whatever it is running (a print from
  * Bambu Studio too): Pause or Resume and Cancel while printing, Home when
- * idle. A button that can't be used says why when you point at it.
+ * idle, with Move for the toolhead pad. A button that can't be used says
+ * why when you point at it.
  */
 export function PrinterControls({ printer, plateCode }: { printer: PrinterView; /** Our plate on its bed, if it is one. */ plateCode?: string | null }) {
   const control = usePrinterControl();
@@ -65,6 +68,7 @@ export function PrinterControls({ printer, plateCode }: { printer: PrinterView; 
           </Button>
         );
       })}
+      {shown.includes("home") && <ToolheadButton printer={printer} />}
       <Dialog
         open={cancelling}
         onClose={() => setCancelling(false)}

@@ -16,6 +16,7 @@ import { LiveCamera } from "./camera";
 import { PrinterControls } from "./controls";
 import { ArtFloor, PrinterArt, slotsOf } from "./printer-art";
 import { SetUp } from "./set-up";
+import { Temperatures } from "./temps";
 import { DEVELOPER_MODE, minutesLeft, onlineOf, readingOf, slotName, type Doing } from "./words";
 
 /** One printer: who it is, what it is doing, what is loaded, and how it is reached. */
@@ -176,6 +177,7 @@ function OnTheBed({ printer, plate, doing }: { printer: PrinterView; plate: Plat
       {!fromPrinter && percent != null && !online && (
         <p className="mb-0 mt-2 text-[0.8rem] text-faint">Last progress saved with the plate. It updates live once the printer is connected.</p>
       )}
+      {fromPrinter && <Temperatures live={online} model={printer.model} className="mt-3 border-t border-dashed border-rule pt-3" />}
       {fromPrinter && (
         <div className="mt-3.5">
           {/* Our plate only when the printer says it is running that plate (its task name is the plate code). */}
