@@ -36,7 +36,7 @@ export function useModelFile() {
   const choose = useCallback(
     (file: File): boolean => {
       const format = formatOf(file.name);
-      const problem = !format ? `${file.name} is not a model I can print. Save it as STL or 3MF and try again.` : file.size === 0 ? `${file.name} is empty. Export it again.` : null;
+      const problem = !format ? `${file.name} is not an STL or 3MF file. Save it as one of those and try again.` : file.size === 0 ? `${file.name} is empty. Export it again.` : null;
       if (problem) {
         setError(problem);
         return false;

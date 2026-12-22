@@ -1,24 +1,22 @@
-import { AnimatePresence, motion } from "motion/react";
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { Button } from "@client/components/button";
 import { ColourDropdown, Dropdown } from "@client/components/dropdown";
 import { NoteBox, NumberBox, TextBox } from "@client/components/fields";
-import { Loopy } from "@client/components/loopy";
-import { Page } from "@client/components/page";
+import { Mark, Page } from "@client/components/page";
 import { PaperCard } from "@client/components/paper-card";
 import { useNotes } from "@client/components/toast";
 import { RequestError, saveJobPicture, useSendJob, weigh } from "@client/lib/data";
 import { FILAMENTS, colourOf, filamentById } from "@shared/filaments";
-import { formatGrams, placeInLine } from "@shared/format";
+import { placeInLine } from "@shared/format";
 import { loadModel } from "@shared/geometry/load";
 import type { LoadedModel } from "@shared/geometry/types";
 
-import { DropZone, Munching, useFileDrop } from "./drop-zone";
+import { ModelPanel } from "./model-panel";
+import { Start } from "./start";
+import { useFileDrop } from "./use-file-drop";
 import { sizeOf, useModelFile, type ModelFile } from "./use-model-file";
-
-const ModelDrawing = lazy(() => import("@client/components/model-drawing"));
 
 /** "monitor_arm-hook_v3.stl" becomes "Monitor arm hook v3". */
 function nameFrom(file: string) {
@@ -66,7 +64,7 @@ export default function NewPrint() {
   const take = (file: File) => {
     if (sending) return;
     if (!choose(file)) {
-      if (chosen) oops("I can only eat STL and 3MF files. Kept the one you had.");
+      if (chosen) oops("Only STL and 3MF files can be printed. Kept the one you had.");
       return;
     }
     setModel(null);
@@ -152,41 +150,28 @@ export default function NewPrint() {
       />
 
       {!chosen ? (
-        <div className="pt-4 sm:pt-6">
-          <h1 className="mb-7 text-center text-[clamp(2.4rem,7vw,3.8rem)]">What shall we print?</h1>
-          <DropZone over={over} error={error} onPick={() => (setError(null), picker.current?.click())} />
-        </div>
+        <Start over={over} error={error} onPick={() => (setError(null), picker.current?.click())} />
       ) : (
-        <div className="grid items-start gap-6 pt-3 lg:grid-cols-[1.15fr_1fr]">
-          <PaperCard key={chosen.url} seed="model" straight className="relative p-3">
-            <div className="h-[min(46vh,20rem)] lg:h-[31rem]">
-              {upload ? (
-                <Suspense fallback={<Waiting thread={colour?.hex} />}>
-                  <ModelDrawing url={chosen.url} format={chosen.format} colour={colour?.hex ?? "#ffffff"} label={title || chosen.file.name} onLoaded={setModel} className="size-full" />
-                </Suspense>
-              ) : (
-                <Munching name={chosen.file.name} fraction={fraction} thread={colour?.hex} />
-              )}
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 px-3 pb-2">
-              <p className="min-w-0 text-pencil" aria-live="polite">
-                {known?.grams != null ? `About ${formatGrams(known.grams)} each` : weighing && !known ? "Weighing it" : ""}
-              </p>
-              <Button icon="file" onClick={() => picker.current?.click()} disabled={sending}>
-                Swap file
-              </Button>
-            </div>
-            <AnimatePresence>
-              {over && (
-                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-[6px] grid place-content-center justify-items-center gap-3 rounded-[18px] bg-yellow text-center text-[1.4rem] font-extrabold">
-                  <Loopy mood="hungry" size={170} thread={colour?.hex} />
-                  Drop it to swap
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </PaperCard>
+        <div className="grid gap-9 pt-8 sm:pt-10 lg:grid-cols-[1.15fr_1fr]">
+          <ModelPanel
+            key={chosen.url}
+            chosen={chosen}
+            uploaded={upload !== null}
+            fraction={fraction}
+            title={title}
+            hex={colour?.hex}
+            grams={known?.grams ?? null}
+            weighing={weighing !== null && !known}
+            over={over}
+            onLoaded={setModel}
+            onSwap={() => picker.current?.click()}
+            locked={sending}
+          />
 
-          <PaperCard seed="about it" index={2} straight className="p-6 sm:p-8">
+          <PaperCard seed="about it" index={1} straight className="sm:px-8 sm:pb-8 sm:pt-7">
+            <h1 className="mb-6 text-[2.3rem]">
+              How do you <Mark>want</Mark> it?
+            </h1>
             <form
               ref={form}
               noValidate
@@ -196,8 +181,10 @@ export default function NewPrint() {
               }}
               className="flex flex-col gap-5"
             >
-              <TextBox label="Name" value={title} maxLength={120} error={wrong.title} onChange={(v) => (setTitle(v), setNamed(true), fix("title"))} />
-              <NumberBox label="How many" value={quantity} min={1} max={50} error={wrong.quantity} onChange={(v) => (setQuantity(v), fix("quantity"))} />
+              <div className="grid gap-5 sm:grid-cols-[1fr_7rem] sm:gap-4">
+                <TextBox label="Name" value={title} maxLength={120} error={wrong.title} onChange={(v) => (setTitle(v), setNamed(true), fix("title"))} />
+                <NumberBox label="How many" value={quantity} min={1} max={50} error={wrong.quantity} onChange={(v) => (setQuantity(v), fix("quantity"))} />
+              </div>
               <Dropdown
                 label="Filament"
                 value={filament}
@@ -225,9 +212,3 @@ export default function NewPrint() {
 }
 
 const EVERY_FIELD: Record<keyof Wrong, true> = { title: true, quantity: true, note: true, filament: true, colourName: true };
-
-const Waiting = ({ thread }: { thread?: string }) => (
-  <div className="grid size-full place-items-center">
-    <Loopy mood="chewing" size={130} thread={thread} />
-  </div>
-);
