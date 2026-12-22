@@ -14,10 +14,36 @@ Members drop in their models. Admins review them, pack plates, slice them with t
 ![Hono](https://img.shields.io/badge/API-Hono-E36002?logo=hono&logoColor=white)
 ![Postgres](https://img.shields.io/badge/DB-Postgres_17-4169E1?logo=postgresql&logoColor=white)
 ![Bambu Studio](https://img.shields.io/badge/slicer-Bambu_Studio_CLI-00AE42)
+![OrcaSlicer](https://img.shields.io/badge/slicer-OrcaSlicer_CLI-F0A030)
+
+<img src="docs/screenshots/printers.png" width="860" alt="The Printers page: each printer drawn in its own colour, with its status and progress" />
 
 </div>
 
 ---
+
+## 📸 A look around
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/print.png" alt="Print page: drop files, follow your prints" /><br/><sub><b>Print</b>: drop STL or 3MF files, then follow each print to the printer.</sub></td>
+    <td width="50%"><img src="docs/screenshots/queue.png" alt="The queue everyone can see" /><br/><sub><b>Queue</b>: everyone's prints in order, so you know when yours is up.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/all-prints.png" alt="All prints, for admins" /><br/><sub><b>All prints</b>: review, reject a file, tick parts and put them on a plate.</sub></td>
+    <td><img src="docs/screenshots/plate-builder.png" alt="The plate builder with a part on the bed" /><br/><sub><b>Plate builder</b>: one plate per filament, arrange on the real bed, pick a profile.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/plate.png" alt="A sliced plate with its layer preview" /><br/><sub><b>Sliced plate</b>: scrub through every layer and move before it goes out.</sub></td>
+    <td><img src="docs/screenshots/plates.png" alt="Plates page with cards" /><br/><sub><b>Plates</b>: what is ready, slicing, printing or failed, at a glance.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/printer-settings.png" alt="Printer settings: add printers by brand" /><br/><sub><b>Printer settings</b>: add any Bambu Lab, Prusa, Snapmaker, Voron or Ender printer.</sub></td>
+    <td><img src="docs/screenshots/sign-in.png" alt="Sign-in page with everyone's pixel buddies" /><br/><sub><b>Sign in</b>: everyone gets a pixel buddy.</sub></td>
+  </tr>
+</table>
+
+<sub>Screenshots show the demo data (<code>SEED_DEMO=1</code>): the people and prints are made up.</sub>
 
 ## ✏️ What it does
 
