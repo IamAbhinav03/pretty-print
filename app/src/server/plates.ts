@@ -1,56 +1,88 @@
-import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { TransactionRollbackError, and, asc, count, desc, eq, inArray, ne, notInArray, type SQL } from "drizzle-orm";
 
 import { getLink } from "@server/bambu/monitor";
 import { db, type Db } from "@server/db";
-import { jobs, plateJobs, plates, printers, users, type Job, type Plate, type PlateJob, type Printer } from "@server/db/schema";
+import { jobParts, jobs, plateObjects, plateParts, plates, printers, users, type Job, type JobPart, type Plate, type PlateObject, type PlatePart, type Printer } from "@server/db/schema";
 import { announce } from "@server/events";
-import { jobRef, plateRef, versionOf } from "@server/jobs";
+import { HttpError } from "@server/http";
+import { objectCode, partCode, withCode } from "@server/ids";
+import { partUrls, personOf, versionOf } from "@server/jobs";
 import { SlicerError, slicePlate } from "@server/slicer";
-import type { PlateDetail, PlateView } from "@shared/api";
-import { PRINTER_BEDS, DEFAULT_PRINTER, type PrinterId } from "@shared/geometry/printers";
+import type { NewPlateInput, Person, PlateDetail, PlateView } from "@shared/api";
+import { colourOf } from "@shared/filaments";
+import { DEFAULT_PRINTER, PRINTER_BEDS, type PrinterId } from "@shared/geometry/printers";
 import { toBambuOverrides } from "@shared/print-settings";
-import { AUTO_CARRIES, type JobStatus } from "@shared/status";
+import { HOLDING_PLATE_STATUSES } from "@shared/progress";
+import { EDITABLE_PLATE_STATUSES, type PlateStatus } from "@shared/status";
 
 export const bedOf = (printer: Pick<Printer, "model">): PrinterId =>
   (Object.keys(PRINTER_BEDS) as PrinterId[]).find((id) => PRINTER_BEDS[id].name === printer.model) ?? DEFAULT_PRINTER;
 
 export function listPrinters(): Promise<Printer[]> {
-  return db.select().from(printers).orderBy(asc(printers.id));
+  return db.select().from(printers).orderBy(asc(printers.name));
 }
 
-export type PlateRow = Plate & { printer: Printer; items: Array<PlateJob & { job: Job; owner: string }> };
+/* ---------- loading ---------- */
 
-async function withItems(rows: Plate[]): Promise<PlateRow[]> {
+type Item = PlatePart & { part: JobPart; job: Job; owner: Person };
+export type PlateRow = Plate & { printer: Printer; creator: Person; items: Item[]; objects: PlateObject[] };
+
+async function withEverything(rows: Plate[]): Promise<PlateRow[]> {
   if (rows.length === 0) return [];
-  const [allPrinters, items] = await Promise.all([
-    listPrinters(),
+  const ids = rows.map((r) => r.id);
+  const [allPrinters, creators, items, objects] = await Promise.all([
+    db.select().from(printers),
     db
-      .select({ item: plateJobs, job: jobs, owner: users.name })
-      .from(plateJobs)
-      .innerJoin(jobs, eq(jobs.id, plateJobs.jobId))
-      .innerJoin(users, eq(users.id, jobs.userId))
-      .where(inArray(plateJobs.plateId, rows.map((r) => r.id)))
-      .orderBy(asc(plateJobs.position)),
+      .select({ id: users.id, code: users.code, name: users.name })
+      .from(users)
+      .where(inArray(users.id, [...new Set(rows.map((r) => r.createdBy))])),
+    db
+      .select({ item: plateParts, part: jobParts, job: jobs, owner: { id: users.id, code: users.code, name: users.name } })
+      .from(plateParts)
+      .innerJoin(jobParts, eq(jobParts.id, plateParts.partId))
+      .innerJoin(jobs, eq(jobs.id, jobParts.jobId))
+      .innerJoin(users, eq(users.id, jobs.ownerId))
+      .where(inArray(plateParts.plateId, ids))
+      .orderBy(asc(plateParts.position)),
+    db.select().from(plateObjects).where(inArray(plateObjects.plateId, ids)).orderBy(asc(plateObjects.n)),
   ]);
   return rows.map((plate) => ({
     ...plate,
     printer: allPrinters.find((p) => p.id === plate.printerId)!,
-    items: items.filter((i) => i.item.plateId === plate.id).map((i) => ({ ...i.item, job: i.job, owner: i.owner })),
+    creator: creators.find((u) => u.id === plate.createdBy) ?? { id: plate.createdBy, code: "U-????", name: "Unknown" },
+    items: items.filter((i) => i.item.plateId === plate.id).map((i) => ({ ...i.item, part: i.part, job: i.job, owner: i.owner })),
+    objects: objects.filter((o) => o.plateId === plate.id),
   }));
 }
 
-export async function getPlate(id: number): Promise<PlateRow | null> {
-  const rows = await db.select().from(plates).where(eq(plates.id, id)).limit(1);
-  return (await withItems(rows))[0] ?? null;
+export async function getPlate(code: string): Promise<PlateRow | null> {
+  const rows = await db.select().from(plates).where(eq(plates.code, code)).limit(1);
+  return (await withEverything(rows))[0] ?? null;
 }
+
+export async function getPlateById(id: string): Promise<PlateRow | null> {
+  const rows = await db.select().from(plates).where(eq(plates.id, id)).limit(1);
+  return (await withEverything(rows))[0] ?? null;
+}
+
+/** Newest first. Taken-apart plates only when asked for. */
+export async function listPlates(opts: { status?: PlateStatus; includeCancelled?: boolean } = {}): Promise<PlateView[]> {
+  const where: SQL | undefined = opts.status ? eq(plates.status, opts.status) : opts.includeCancelled ? undefined : notInArray(plates.status, ["cancelled"]);
+  const rows = await db.select().from(plates).where(where).orderBy(desc(plates.createdAt)).limit(300);
+  return (await withEverything(rows)).map(toPlateView);
+}
+
+/* ---------- views ---------- */
 
 export function toPlateView(plate: PlateRow): PlateView {
   const { printer } = plate;
+  const copiesOf = (partId: string) => plate.objects.filter((o) => o.partId === partId).length;
   return {
     id: plate.id,
-    ref: plateRef(plate.id),
+    code: plate.code,
     status: plate.status,
-    printer: { id: printer.id, name: printer.name, bed: bedOf(printer), connected: getLink(printer.id)?.state.connection === "online" },
+    revision: plate.revision,
+    printer: { id: printer.id, code: printer.code, name: printer.name, bed: bedOf(printer), connected: getLink(printer.id)?.state.connection === "online" },
     filament: plate.material,
     colourName: plate.colourName,
     colourHex: plate.colourHex,
@@ -63,78 +95,170 @@ export function toPlateView(plate: PlateRow): PlateView {
     seconds: plate.seconds,
     supportUsed: plate.supportUsed,
     hasFile: Boolean(plate.outputPath),
+    editable: (EDITABLE_PLATE_STATUSES as readonly PlateStatus[]).includes(plate.status),
+    demo: plate.demo,
     taskName: plate.taskName,
     error: plate.error,
     errorDetail: plate.errorDetail,
     printError: plate.printError,
-    pictureUrl: plate.thumbPath ? `/api/plates/${plate.id}/picture?v=${versionOf(plate.thumbPath)}` : null,
-    items: plate.items.map(({ job, copies, owner }) => ({
-      jobId: job.id,
-      ref: jobRef(job.id),
-      title: job.title,
+    progress: plate.progress ?? null,
+    pictureUrl: plate.thumbPath ? `/api/plates/${plate.code}/picture?v=${versionOf(plate.thumbPath)}` : null,
+    items: plate.items.map(({ part, job, owner }) => ({
+      partId: part.id,
+      partCode: partCode(job.code, part.n),
+      jobCode: job.code,
+      jobTitle: job.title,
+      modelName: part.modelName,
       owner,
-      status: job.status,
-      copies,
-      quantity: job.quantity,
-      pictureUrl: job.thumbPath ? `/api/jobs/${job.id}/picture?v=${versionOf(job.thumbPath)}` : null,
+      copies: copiesOf(part.id),
+      quantity: part.quantity,
+      colourHex: part.colourHex,
+      pictureUrl: partUrls(part).pictureUrl,
     })),
+    objectCount: plate.objects.length,
+    createdBy: plate.creator,
     createdAt: plate.createdAt.toISOString(),
+    slicedAt: plate.slicedAt?.toISOString() ?? null,
+    sentAt: plate.sentAt?.toISOString() ?? null,
+    finishedAt: plate.finishedAt?.toISOString() ?? null,
   };
 }
 
 export function toPlateDetail(plate: PlateRow): PlateDetail {
   return {
     ...toPlateView(plate),
-    exact: plate.items.every((i) => (i.placement.matrices?.length ?? 0) === i.copies),
-    placements: plate.items.map((i) => ({ jobId: i.jobId, copies: i.copies, placement: i.placement })),
+    parts: plate.items.map(({ part, job, paint }) => ({
+      partId: part.id,
+      partCode: partCode(job.code, part.n),
+      jobCode: job.code,
+      title: job.title,
+      modelFormat: part.modelFormat,
+      meshUrl: partUrls(part).meshUrl,
+      colourHex: part.colourHex,
+      paint,
+      objects: plate.objects
+        .filter((o) => o.partId === part.id)
+        .map((o) => ({ id: o.id, code: objectCode(plate.code, o.n), n: o.n, partId: o.partId, matrix: o.matrix })),
+    })),
   };
 }
 
-/** Newest first. Plates that were taken apart are gone as far as anyone cares. */
-export async function listPlates(): Promise<PlateView[]> {
-  const rows = await db.select().from(plates).where(notInArray(plates.status, ["cancelled"])).orderBy(desc(plates.id)).limit(200);
-  return (await withItems(rows)).map(toPlateView);
-}
+/* ---------- putting copies on plates ---------- */
+
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
- * Move a plate's jobs along with it: only those in one of the `from` states.
- * A job counts as printed only once no other plate still has copies of it to do.
+ * Make sure every part has enough copies waiting, holding each part's row so
+ * two admins cannot plan the same copies at once. Copies on `exceptPlateId`
+ * count as free (that plate is being changed). Answers 409 with the reason.
  */
-export async function carryJobs(tx: Db, plateId: number, carry: { from: readonly JobStatus[]; to: JobStatus }) {
-  const items = await tx.select({ jobId: plateJobs.jobId }).from(plateJobs).where(eq(plateJobs.plateId, plateId));
-  let ids = items.map((i) => i.jobId);
-  if (carry.to === "printed" && ids.length) {
-    const elsewhere = await tx
-      .select({ jobId: plateJobs.jobId })
-      .from(plateJobs)
-      .innerJoin(plates, eq(plates.id, plateJobs.plateId))
-      .where(and(inArray(plateJobs.jobId, ids), sql`${plates.id} <> ${plateId}`, inArray(plates.status, ["slicing", "ready", "sending", "printing"])));
-    const busy = new Set(elsewhere.map((e) => e.jobId));
-    ids = ids.filter((id) => !busy.has(id));
-  }
+export async function claimCopies(tx: Tx, wants: Map<string, number>, exceptPlateId?: string) {
+  const ids = [...wants.keys()].sort();
   if (ids.length === 0) return;
-  await tx
-    .update(jobs)
-    .set({ status: carry.to })
-    .where(and(inArray(jobs.id, ids), inArray(jobs.status, [...carry.from])));
+  const rows = await tx
+    .select({ id: jobParts.id, n: jobParts.n, quantity: jobParts.quantity, jobCode: jobs.code, state: jobs.state })
+    .from(jobParts)
+    .innerJoin(jobs, eq(jobs.id, jobParts.jobId))
+    .where(inArray(jobParts.id, ids))
+    .orderBy(asc(jobParts.id))
+    .for("update", { of: jobParts });
+  if (rows.length !== ids.length) throw new HttpError(409, "One of these parts is no longer there. Go back and pick again.");
+  const held = await tx
+    .select({ partId: plateObjects.partId, n: count() })
+    .from(plateObjects)
+    .innerJoin(plates, eq(plates.id, plateObjects.plateId))
+    .where(and(inArray(plateObjects.partId, ids), inArray(plates.status, HOLDING_PLATE_STATUSES), exceptPlateId ? ne(plates.id, exceptPlateId) : undefined))
+    .groupBy(plateObjects.partId);
+  const heldOf = new Map(held.map((h) => [h.partId, h.n]));
+  for (const row of rows) {
+    const code = partCode(row.jobCode, row.n);
+    if (row.state !== "active") throw new HttpError(409, `${row.jobCode} is ${row.state === "sent_back" ? "sent back" : row.state}, so it cannot go on a plate.`);
+    const free = row.quantity - (heldOf.get(row.id) ?? 0);
+    const want = wants.get(row.id)!;
+    if (want > free) {
+      throw new HttpError(409, free <= 0 ? `Every copy of ${code} is already on a plate.` : `Only ${free} ${free === 1 ? "copy" : "copies"} of ${code} ${free === 1 ? "is" : "are"} waiting, not ${want}.`);
+    }
+  }
 }
+
+/** How many copies of each part a set of plates asks for. */
+export function wanted(list: ReadonlyArray<Pick<NewPlateInput, "parts">>): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const plate of list) for (const part of plate.parts) out.set(part.partId, (out.get(part.partId) ?? 0) + part.matrices.length);
+  return out;
+}
+
+/** The copies a plate already holds, per part. */
+export const heldBy = (plate: Pick<PlateRow, "objects">) => {
+  const out = new Map<string, number>();
+  for (const o of plate.objects) out.set(o.partId, (out.get(o.partId) ?? 0) + 1);
+  return out;
+};
+
+/** Check a plate's printer and filament before anything is written. */
+export async function resolvePlateInput(input: NewPlateInput) {
+  const [printer] = await db.select().from(printers).where(eq(printers.code, input.printerCode)).limit(1);
+  if (!printer) throw new HttpError(400, "That printer no longer exists.", { printerCode: "Pick a printer." });
+  const colour = colourOf(input.filament, input.colourName);
+  if (!colour) throw new HttpError(400, "Pick a colour.", { colourName: "Pick a colour." });
+  const seen = new Set<string>();
+  for (const part of input.parts) {
+    if (seen.has(part.partId)) throw new HttpError(400, "A part is on the plate twice. Put all its copies in one place.");
+    seen.add(part.partId);
+  }
+  return { printer, colour };
+}
+
+/** Write a plate's parts and objects (numbered 1, 2, 3… in order). */
+export async function writeContents(tx: Tx, plateId: string, parts: NewPlateInput["parts"]) {
+  await tx.insert(plateParts).values(parts.map((p, position) => ({ plateId, partId: p.partId, paint: p.paint, position })));
+  let n = 0;
+  const objects = parts.flatMap((p) => p.matrices.map((matrix) => ({ plateId, partId: p.partId, n: (n += 1), matrix })));
+  for (let i = 0; i < objects.length; i += 500) await tx.insert(plateObjects).values(objects.slice(i, i + 500));
+}
+
+/** Insert a plate row with a fresh code, inside a transaction (a savepoint per try). */
+export function insertPlate(tx: Tx, values: Omit<typeof plates.$inferInsert, "code">) {
+  return withCode("plate", (code) =>
+    tx.transaction(async (sp) => {
+      const [row] = await sp
+        .insert(plates)
+        .values({ ...values, code })
+        .returning();
+      return row!;
+    }),
+  );
+}
+
+/** Turn a rollback into the 409 that caused it. */
+export async function inTransaction<T>(run: (tx: Tx) => Promise<T>): Promise<T> {
+  try {
+    return await db.transaction(run);
+  } catch (error) {
+    if (error instanceof TransactionRollbackError) throw new HttpError(409, "Someone else changed this at the same moment. Try again.");
+    throw error;
+  }
+}
+
+/* ---------- slicing ---------- */
 
 /**
  * Slice a plate that is in the "slicing" state and record the outcome. Runs
- * in the background, so nothing here throws. If an admin moved the plate or
- * a job by hand meanwhile, their choice stands.
+ * in the background, so nothing here throws. If the plate was edited or
+ * moved by hand meanwhile, the newer version stands.
  */
-export async function runSlice(plateId: number) {
-  const plate = await getPlate(plateId);
+export async function runSlice(plateId: string) {
+  const plate = await getPlateById(plateId);
   if (!plate || plate.status !== "slicing") return;
+  const revision = plate.revision;
+  const current = and(eq(plates.id, plate.id), eq(plates.status, "slicing"), eq(plates.revision, revision));
   try {
     const result = await slicePlate({
-      objects: plate.items.map(({ job, copies, placement }) => ({
-        file: job.modelPath,
-        name: job.title,
-        ...(placement.matrices?.length ? { transforms: placement.matrices } : { transform: placement.matrix }),
-        paint: placement.paint,
-        copies,
+      objects: plate.items.map(({ part, job, paint }) => ({
+        file: part.modelPath,
+        name: `${partCode(job.code, part.n)} ${job.title}`,
+        transforms: plate.objects.filter((o) => o.partId === part.id).map((o) => o.matrix),
+        paint,
         filament: 1,
       })),
       machine: plate.printer.machinePreset,
@@ -142,42 +266,42 @@ export async function runSlice(plateId: number) {
       filaments: [plate.filamentPreset],
       bedType: plate.bedType,
       overrides: toBambuOverrides(plate.settings),
-      arrange: plate.arrange,
-      output: `plates/plate-${plate.id}.3mf`,
+      arrange: false,
+      output: `plates/${plate.code}-r${revision}.3mf`,
     });
-    await db.transaction(async (tx) => {
-      const moved = await tx
-        .update(plates)
-        .set({
-          status: "ready",
-          outputPath: result.output,
-          outputBytes: result.bytes,
-          grams: result.grams,
-          seconds: Math.round(result.seconds),
-          plateCount: result.plates,
-          supportUsed: result.supportUsed,
-          warnings: result.warnings,
-          error: null,
-          errorDetail: null,
-          slicedAt: new Date(),
-        })
-        .where(and(eq(plates.id, plate.id), eq(plates.status, "slicing")))
-        .returning({ id: plates.id });
-      if (moved.length) await carryJobs(tx, plate.id, AUTO_CARRIES.sliced);
-    });
+    await db
+      .update(plates)
+      .set({
+        status: "ready",
+        outputPath: result.output,
+        outputBytes: result.bytes,
+        grams: result.grams,
+        seconds: Math.round(result.seconds),
+        plateCount: result.plates,
+        supportUsed: result.supportUsed,
+        warnings: result.warnings,
+        error: null,
+        errorDetail: null,
+        slicedAt: new Date(),
+      })
+      .where(current);
   } catch (error) {
     const message = error instanceof SlicerError ? error.message : "Slicing stopped unexpectedly.";
     const detail = error instanceof SlicerError ? (error.detail ?? null) : String(error);
-    console.error(`[plates] slicing ${plateRef(plate.id)} failed:`, message, detail ?? "");
-    await db.transaction(async (tx) => {
-      const moved = await tx
-        .update(plates)
-        .set({ status: "failed", error: message, errorDetail: detail })
-        .where(and(eq(plates.id, plate.id), eq(plates.status, "slicing")))
-        .returning({ id: plates.id });
-      // The jobs did nothing wrong: back in the queue for another try.
-      if (moved.length) await carryJobs(tx, plate.id, AUTO_CARRIES.sliceFailed);
-    });
+    console.error(`[plates] slicing ${plate.code} failed:`, message, detail ?? "");
+    // Its copies go back to waiting by themselves: a failed plate holds none.
+    await db.update(plates).set({ status: "failed", error: message, errorDetail: detail }).where(current);
   }
-  announce("plates", "jobs");
+  announce("plates", "jobs", "queue");
 }
+
+/** Slice whatever was mid-slice when the server last stopped. Demo plates stay as they are. */
+export async function resumeSlicing() {
+  const rows = await db
+    .select({ id: plates.id })
+    .from(plates)
+    .where(and(eq(plates.status, "slicing"), eq(plates.demo, false)));
+  for (const { id } of rows) await runSlice(id);
+}
+
+export type { Db };

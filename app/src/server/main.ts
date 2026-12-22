@@ -5,12 +5,19 @@ import { onPrinterState, syncPrinterLinks } from "@server/bambu/monitor";
 import { startTracker } from "@server/bambu/tracker";
 import { migrateAndSeed } from "@server/db/migrate";
 import { announce } from "@server/events";
-import { resumeWeighing } from "@server/routes/jobs";
-import { resumeSlicing } from "@server/routes/plates";
+import { resumeWeighing } from "@server/jobs";
+import { resumeSlicing } from "@server/plates";
+
 
 const port = Number(process.env.PORT ?? 3000);
 
 await migrateAndSeed();
+// The demo data, the first time the app starts on an empty database.
+if (process.env.SEED_DEMO === "1") {
+  await import("@server/seed")
+    .then(({ seedIfEmpty }) => seedIfEmpty())
+    .catch((error) => console.error("[seed] could not add the demo data:", error));
+}
 
 startTracker();
 onPrinterState(() => announce("printers"));

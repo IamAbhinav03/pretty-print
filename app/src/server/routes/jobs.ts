@@ -1,152 +1,199 @@
 import fs from "node:fs";
 
-import { and, eq, notInArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
 import { db } from "@server/db";
-import { jobs } from "@server/db/schema";
+import { jobParts, jobs } from "@server/db/schema";
 import { announce } from "@server/events";
-import { HttpError, adminOnly, body, idParam, notFound, sendFile, viewer } from "@server/http";
-import { findJob, listJobs, viewJob, weighJob } from "@server/jobs";
-import { SlicerError, canonicalMesh } from "@server/slicer";
-import { dataPath, removeStored, savePicture } from "@server/storage";
-import type { NewJobInput } from "@shared/api";
+import { HttpError, body, notFound, signedIn, viewer } from "@server/http";
+import { withCode } from "@server/ids";
+import { findJob, listJobs, toJobView, viewJobByCode, weighPart } from "@server/jobs";
+import { MODEL_PATH_RE, dataPath, removeStored } from "@server/storage";
+import type { JobQuery, JobUpdate, NewJobInput, PartUpdate } from "@shared/api";
 import { FILAMENT_IDS, colourOf } from "@shared/filaments";
-import { SETTABLE_JOB_STATUSES } from "@shared/status";
+import { JOB_FILTERS } from "@shared/progress";
+import { JOB_STATES } from "@shared/status";
 
-const Size = z.object({ x: z.number(), y: z.number(), z: z.number() });
+const Size = z.object({ x: z.number().nonnegative(), y: z.number().nonnegative(), z: z.number().nonnegative() });
 
-const NewJob = z.object({
-  title: z.string().trim().min(1, "Give it a name.").max(120, "Keep the name under 120 letters."),
-  quantity: z.number("How many do you need?").int("Whole numbers only.").min(1, "At least one.").max(50, "50 at most. Need more? Ask an admin."),
-  note: z.string().trim().max(2000, "Keep the note under 2000 letters.").default(""),
-  filament: z.enum(FILAMENT_IDS, "Pick a filament."),
-  colourName: z.string().min(1, "Pick a colour."),
+const Quantity = z.number("How many do you need?").int("Whole numbers only.").min(1, "At least one.").max(50, "50 at most. Need more? Ask an admin.");
+
+const NewPart = z.object({
   upload: z.object({
-    path: z.string().regex(/^uploads\/[0-9a-f-]{36}\.(stl|3mf)$/),
+    id: z.uuid(),
+    path: z.string().regex(MODEL_PATH_RE, "That file is not one of ours. Add it again."),
     name: z.string().min(1).max(200),
     bytes: z.number().int().positive(),
     format: z.enum(["stl", "3mf"]),
   }),
-  size: Size.nullable(),
-  grams: z.number().nonnegative().nullable(),
+  quantity: Quantity,
+  material: z.enum(FILAMENT_IDS, "Pick a material."),
+  colourName: z.string().min(1, "Pick a colour."),
+  size: Size.nullable().optional(),
+  grams: z.number().nonnegative().nullable().optional(),
+});
+
+const NewJob = z.object({
+  title: z.string().trim().min(1, "Give it a name.").max(120, "Keep the name under 120 letters."),
+  note: z.string().trim().max(2000, "Keep the note under 2000 letters.").default(""),
+  parts: z.array(NewPart).min(1, "Add at least one file.").max(20, "20 files at most in one print."),
 }) satisfies z.ZodType<NewJobInput, unknown>;
 
-const NewStatus = z
+const Update = z
   .object({
-    status: z.enum(SETTABLE_JOB_STATUSES),
+    state: z.enum(JOB_STATES),
     remarks: z.string().trim().max(2000, "Keep the note under 2000 letters.").optional(),
   })
-  .refine((s) => s.status !== "rejected" || (s.remarks?.length ?? 0) >= 4, {
+  .refine((s) => s.state !== "sent_back" || (s.remarks?.length ?? 0) >= 4, {
     path: ["remarks"],
     message: "Say what needs fixing. It is all they will see.",
-  });
+  }) satisfies z.ZodType<JobUpdate, unknown>;
+
+const PartChange = z
+  .object({ quantity: Quantity.optional(), material: z.enum(FILAMENT_IDS).optional(), colourName: z.string().min(1).optional() })
+  .refine((p) => p.quantity !== undefined || p.material !== undefined || p.colourName !== undefined, "Nothing to change.") satisfies z.ZodType<PartUpdate, unknown>;
+
+const Query = z.object({
+  scope: z.enum(["mine", "all"]).optional(),
+  status: z.enum(JOB_FILTERS).optional(),
+  q: z.string().max(200).optional(),
+  owner: z.string().max(20).optional(),
+  material: z.string().max(20).optional(),
+  colour: z.string().max(40).optional(),
+  sort: z.enum(["newest", "oldest", "title", "owner", "status"]).optional(),
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
+}) satisfies z.ZodType<JobQuery, unknown>;
 
 export const jobRoutes = new Hono()
-  .get("/", async (c) => c.json(await listJobs(await viewer(c))))
+  .use(signedIn)
+
+  .get("/", async (c) => {
+    const parsed = Query.safeParse(c.req.query());
+    if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "That search did not look right.");
+    return c.json(await listJobs(parsed.data, await viewer(c)));
+  })
 
   .post("/", async (c) => {
     const data = await body(c, NewJob);
-    const colour = colourOf(data.filament, data.colourName);
-    if (!colour) throw new HttpError(400, "Pick a colour.", { colourName: "Pick a colour." });
-    if (!fs.existsSync(dataPath(data.upload.path))) throw new HttpError(400, "The file has gone missing. Add it again.");
-    const user = await viewer(c);
-    const [job] = await db
-      .insert(jobs)
-      .values({
-        userId: user.id,
-        title: data.title,
-        quantity: data.quantity,
-        purpose: data.note,
-        materialPref: data.filament,
-        colourName: colour.name,
-        colourHex: colour.hex,
-        modelPath: data.upload.path,
-        modelName: data.upload.name,
-        modelBytes: data.upload.bytes,
-        modelFormat: data.upload.format,
-        size: data.size,
-        estimateState: data.grams != null ? "done" : "pending",
-        estimateGrams: data.grams,
-      })
-      .returning();
-    if (data.grams == null) void weighJob(job!.id);
-    announce("jobs");
-    return c.json(await viewJob(job!), 201);
-  })
-
-  .get("/:id", async (c) => {
-    const job = await findJob(idParam(c), await viewer(c));
-    if (!job) throw notFound();
-    return c.json(await viewJob(job));
-  })
-
-  /** An admin sets a job's status directly. This is a label: no printer starts or stops. */
-  .patch("/:id/status", adminOnly, async (c) => {
-    const id = idParam(c);
-    const { status, remarks } = await body(c, NewStatus);
-    const [job] = await db
-      .update(jobs)
-      .set({ status, ...(status === "rejected" ? { remarks, rejectedAt: new Date() } : { remarks: null, rejectedAt: null }) })
-      .where(eq(jobs.id, id))
-      .returning();
-    if (!job) throw notFound();
-    announce("jobs", "plates");
-    return c.json(await viewJob(job));
-  })
-
-  /** The model as uploaded. */
-  .get("/:id/model", async (c) => {
-    const job = await findJob(idParam(c), await viewer(c));
-    if (!job) throw notFound();
-    const filename = job.modelName.replace(/[^\w.\- ]+/g, "_");
-    return sendFile(dataPath(job.modelPath), {
-      "content-type": "application/octet-stream",
-      "content-disposition": `${c.req.query("download") != null ? "attachment" : "inline"}; filename="${filename}"`,
-      "cache-control": "private, max-age=3600",
+    const owner = await viewer(c);
+    const fields: Record<string, string> = {};
+    const parts = data.parts.map((part, i) => {
+      const colour = colourOf(part.material, part.colourName);
+      if (!colour) fields[`parts.${i}.colourName`] = "Pick a colour.";
+      if (!part.upload.path.includes(part.upload.id) || !fs.existsSync(dataPath(part.upload.path))) fields[`parts.${i}.upload`] = "This file has gone missing. Add it again.";
+      return { part, colour };
     });
+    if (Object.keys(fields).length) throw new HttpError(400, Object.values(fields)[0]!, fields);
+
+    const job = await db.transaction((tx) =>
+      withCode("job", (code) =>
+        tx.transaction(async (sp) => {
+          const [row] = await sp
+            .insert(jobs)
+            .values({ code, ownerId: owner.id, title: data.title, note: data.note, demo: owner.demo })
+            .returning();
+          const inserted = await sp
+            .insert(jobParts)
+            .values(
+              parts.map(({ part, colour }, i) => ({
+                jobId: row!.id,
+                n: i + 1,
+                modelPath: part.upload.path,
+                modelName: part.upload.name,
+                modelBytes: part.upload.bytes,
+                modelFormat: part.upload.format,
+                size: part.size ?? null,
+                grams: part.grams ?? null,
+                weighState: part.grams != null ? ("done" as const) : ("pending" as const),
+                quantity: part.quantity,
+                material: part.material,
+                colourName: colour!.name,
+                colourHex: colour!.hex,
+              })),
+            )
+            .returning({ id: jobParts.id, weighState: jobParts.weighState });
+          return { row: row!, inserted };
+        }),
+      ),
+    );
+    for (const p of job.inserted) if (p.weighState === "pending") void weighPart(p.id);
+    announce("jobs", "queue");
+    return c.json(await viewJobByCode(job.row.code, owner), 201);
+  })
+
+  .get("/:code", async (c) => {
+    const view = await viewJobByCode(c.req.param("code"), await viewer(c));
+    if (!view) throw notFound();
+    return c.json(view);
   })
 
   /**
-   * The model as the slicer reads it: binary STL in canonical triangle order,
-   * which is what plates place and paint.
+   * Change what a job is. Admins: send it back (with words for the owner),
+   * put it back in the queue, mark it done, or withdraw it. Owners: withdraw
+   * their own while none of it is on a plate.
    */
-  .get("/:id/mesh", async (c) => {
-    const job = await findJob(idParam(c), await viewer(c));
-    if (!job) throw notFound();
-    try {
-      const res = await canonicalMesh(job.modelPath);
-      const length = res.headers.get("content-length");
-      return new Response(res.body, {
-        headers: { "content-type": "model/stl", "cache-control": "private, max-age=3600", ...(length ? { "content-length": length } : {}) },
-      });
-    } catch (error) {
-      throw new HttpError(502, error instanceof SlicerError ? error.message : "Could not read the model.");
+  .patch("/:code", async (c) => {
+    const who = await viewer(c);
+    const loaded = await findJob(c.req.param("code"), who);
+    if (!loaded) throw notFound();
+    const { state, remarks } = await body(c, Update);
+    const view = toJobView(loaded, new Map());
+    const onPlates = view.counts.planned + view.counts.printing;
+
+    if (who.role !== "admin") {
+      if (state !== "withdrawn") throw notFound();
+      if (loaded.job.state !== "active") throw new HttpError(409, "It is already out of the queue.");
+      if (onPlates + view.counts.printed > 0) throw new HttpError(409, "Some of it is already on a plate, so ask an admin to stop it.");
+    } else if ((state === "sent_back" || state === "withdrawn") && onPlates > 0) {
+      throw new HttpError(409, `${onPlates === 1 ? "A copy is" : `${onPlates} copies are`} on a plate. Take ${onPlates === 1 ? "it" : "them"} off first.`);
     }
+
+    await db
+      .update(jobs)
+      .set({ state, remarks: state === "sent_back" ? remarks : null, stateChangedAt: new Date() })
+      .where(eq(jobs.id, loaded.job.id));
+    announce("jobs", "queue");
+    return c.json(await viewJobByCode(loaded.job.code, who));
   })
 
-  .get("/:id/picture", async (c) => {
-    const job = await findJob(idParam(c), await viewer(c));
-    if (!job?.thumbPath) throw notFound();
-    return sendFile(dataPath(job.thumbPath), { "content-type": "image/png", "cache-control": "private, max-age=31536000, immutable" });
-  })
+  /** An admin changes one part: how many, what material, what colour. */
+  .patch("/:code/parts/:n", async (c) => {
+    const who = await viewer(c);
+    if (who.role !== "admin") throw notFound();
+    const loaded = await findJob(c.req.param("code"), who);
+    const n = Number(c.req.param("n"));
+    const part = loaded?.parts.find((p) => p.n === n);
+    if (!loaded || !part) throw notFound();
+    const change = await body(c, PartChange);
 
-  .put("/:id/picture", async (c) => {
-    const job = await findJob(idParam(c), await viewer(c));
-    if (!job) throw notFound();
-    const path = savePicture(`job-${job.id}`, new Uint8Array(await c.req.arrayBuffer()));
-    await db.update(jobs).set({ thumbPath: path }).where(eq(jobs.id, job.id));
-    if (job.thumbPath) removeStored(job.thumbPath);
-    announce("jobs", "plates");
-    return c.json({ ok: true });
+    const view = toJobView(loaded, new Map()).parts.find((p) => p.n === n)!;
+    const held = view.counts.printed + view.counts.printing + view.counts.planned;
+    if (change.quantity !== undefined && change.quantity < held) {
+      throw new HttpError(409, `${held} ${held === 1 ? "copy is" : "copies are"} already on plates, so it cannot be fewer than that.`, { quantity: `At least ${held}.` });
+    }
+    const material = change.material ?? part.material;
+    const colour = colourOf(material, change.colourName ?? part.colourName);
+    if (!colour) throw new HttpError(400, `Pick a colour that ${material} comes in.`, { colourName: "Pick a colour." });
+    const recolour = colour.hex !== part.colourHex;
+    const reweigh = material !== part.material;
+
+    await db
+      .update(jobParts)
+      .set({
+        quantity: change.quantity ?? part.quantity,
+        material,
+        colourName: colour.name,
+        colourHex: colour.hex,
+        // The picture is drawn in the part's colour: draw it again.
+        ...(recolour ? { thumbPath: null } : {}),
+        ...(reweigh ? { weighState: "pending" as const } : {}),
+      })
+      .where(eq(jobParts.id, part.id));
+    if (recolour && part.thumbPath) removeStored(part.thumbPath);
+    if (reweigh) void weighPart(part.id);
+    announce("jobs", "queue", "plates");
+    return c.json(await viewJobByCode(loaded.job.code, who));
   });
 
-/** Weigh whatever was still waiting when the server last stopped. */
-export async function resumeWeighing() {
-  const rows = await db
-    .select({ id: jobs.id })
-    .from(jobs)
-    .where(and(eq(jobs.estimateState, "pending"), notInArray(jobs.status, ["printed", "rejected"])));
-  for (const { id } of rows) await weighJob(id);
-}

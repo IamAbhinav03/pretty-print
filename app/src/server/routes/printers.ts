@@ -6,10 +6,11 @@ import { getLink, syncPrinterLinks } from "@server/bambu/monitor";
 import { db } from "@server/db";
 import { printers, type Printer } from "@server/db/schema";
 import { announce } from "@server/events";
-import { HttpError, adminOnly, body, idParam, notFound } from "@server/http";
+import { HttpError, adminOnly, body, notFound } from "@server/http";
+import { normaliseCode } from "@server/ids";
 import { bedOf, listPrinters } from "@server/plates";
 import { SlicerError, listPresets } from "@server/slicer";
-import type { PrintOptions, PrinterView } from "@shared/api";
+import type { PrintOptions, PrinterInput, PrinterView } from "@shared/api";
 import { FILAMENT_IDS } from "@shared/filaments";
 import { BED_TYPES } from "@shared/print-settings";
 
@@ -17,6 +18,7 @@ import { BED_TYPES } from "@shared/print-settings";
 function toView(p: Printer): PrinterView {
   return {
     id: p.id,
+    code: p.code,
     name: p.name,
     model: p.model,
     bed: bedOf(p),
@@ -35,7 +37,7 @@ const Details = z.object({
   /** Empty means "keep the one saved". */
   accessCode: z.string().trim().regex(/^$|^[A-Za-z0-9]{6,12}$/, "The 8 characters under Settings, Network on the printer."),
   bedType: z.enum(BED_TYPES),
-});
+}) satisfies z.ZodType<PrinterInput, unknown>;
 
 let options: Promise<PrintOptions> | null = null;
 
@@ -44,6 +46,7 @@ async function loadOptions(): Promise<PrintOptions> {
   const [rows, presets] = await Promise.all([listPrinters(), listPresets()]);
   return rows.map((p) => ({
     id: p.id,
+    code: p.code,
     name: p.name,
     bed: bedOf(p),
     bedType: p.bedType,
@@ -70,12 +73,12 @@ export const printerRoutes = new Hono()
     }
   })
 
-  .put("/:id", async (c) => {
+  .put("/:code", async (c) => {
     const { host, serial, accessCode, bedType } = await body(c, Details);
     const [row] = await db
       .update(printers)
       .set({ host: host || null, serial: serial || null, bedType, ...(accessCode ? { accessCode } : {}) })
-      .where(eq(printers.id, idParam(c)))
+      .where(eq(printers.code, normaliseCode(c.req.param("code"))))
       .returning();
     if (!row) throw notFound();
     options = null;
@@ -85,8 +88,12 @@ export const printerRoutes = new Hono()
   })
 
   /** Forget the saved access code, for instance after it was reset on the printer. */
-  .delete("/:id/access-code", async (c) => {
-    const [row] = await db.update(printers).set({ accessCode: null }).where(eq(printers.id, idParam(c))).returning();
+  .delete("/:code/access-code", async (c) => {
+    const [row] = await db
+      .update(printers)
+      .set({ accessCode: null })
+      .where(eq(printers.code, normaliseCode(c.req.param("code"))))
+      .returning();
     if (!row) throw notFound();
     await syncPrinterLinks();
     announce("printers", "plates");

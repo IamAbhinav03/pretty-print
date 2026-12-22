@@ -7,17 +7,17 @@ import { PrinterLink } from "./link";
 
 /** Keeps one live link per configured printer for the life of the server process. */
 const monitor = {
-  links: new Map<number, PrinterLink>(),
-  listeners: new Set<(printerId: number, state: PrinterState) => void>(),
+  links: new Map<string, PrinterLink>(),
+  listeners: new Set<(printerId: string, state: PrinterState) => void>(),
 };
 
 const key = (p: { host: string; serial: string; accessCode: string }) => `${p.host}|${p.serial}|${p.accessCode}`;
-const configOf = new Map<number, string>();
+const configOf = new Map<string, string>();
 
 /** Open links for printers with full details; close or reopen ones that changed. */
 export async function syncPrinterLinks() {
   const rows = await db.select().from(printers);
-  const seen = new Set<number>();
+  const seen = new Set<string>();
   for (const p of rows) {
     if (!p.host || !p.serial || !p.accessCode) continue;
     const config = { host: p.host, serial: p.serial, accessCode: p.accessCode };
@@ -42,16 +42,16 @@ export async function syncPrinterLinks() {
   }
 }
 
-export function getLink(printerId: number): PrinterLink | null {
+export function getLink(printerId: string): PrinterLink | null {
   return monitor.links.get(printerId) ?? null;
 }
 
-export function printerStates(): Record<number, PrinterState> {
+export function printerStates(): Record<string, PrinterState> {
   return Object.fromEntries([...monitor.links].map(([id, link]) => [id, link.state]));
 }
 
 /** Called with every state change of every printer. */
-export function onPrinterState(listener: (printerId: number, state: PrinterState) => void) {
+export function onPrinterState(listener: (printerId: string, state: PrinterState) => void) {
   monitor.listeners.add(listener);
   return () => monitor.listeners.delete(listener);
 }

@@ -1,79 +1,204 @@
 import type { PrinterId } from "./geometry/printers";
 import type { ModelFormat } from "./geometry/types";
 import type { PrinterState } from "./printer-state";
-import type { PlateObjectPlacement, PrintSettings } from "./print-settings";
-import type { JobStatus, PlateStatus } from "./status";
+import type { PrintSettings } from "./print-settings";
+import type { CopyState, Counts, JobFilter, JobStatus } from "./progress";
+import type { JobState, PlateStatus, SettablePlateStatus } from "./status";
 
-/** Everything the server sends the screens, in one place. Dates are ISO strings. */
+/*
+ * Everything the server sends the screens and takes from them, in one place.
+ * Dates are ISO strings. `id`s are UUIDs; `code`s are the short names people
+ * read (U-XXXX, M-XXXX, J-XXXXX, J-XXXXX-2, P-XXXXX, P-XXXXX-07). URLs use codes,
+ * except for parts, which use their id.
+ */
 
-export type Role = "admin" | "user";
-export type Me = { role: Role; id: number; name: string };
-
+export type Role = "admin" | "member";
 export type Size3 = { x: number; y: number; z: number };
 
-export type JobView = {
-  id: number;
-  /** "PP-104" */
-  ref: string;
-  title: string;
-  quantity: number;
-  note: string;
-  /** Filament id from shared/filaments.ts, or null when an old job named none. */
-  filament: string | null;
-  colourName: string | null;
-  colourHex: string | null;
-  status: JobStatus;
+/* ---------- people ---------- */
+
+export type Me = { id: string; code: string; name: string; email: string; role: Role; buddyOn: boolean };
+
+/** A test account on the sign-in screen. */
+export type Account = { id: string; code: string; name: string; role: Role; demo: boolean };
+
+export type SignInInput = { user: string /* id or code */ };
+export type MeInput = { buddyOn: boolean };
+
+/** Who someone is, wherever a person is shown. Their creature grows from `id`. */
+export type Person = { id: string; code: string; name: string };
+
+/* ---------- uploads ---------- */
+
+/** A file on the models volume, not yet part of a job. */
+export type Upload = { id: string; path: string; name: string; bytes: number; format: ModelFormat };
+export type WeighInput = { material?: string };
+export type Weighed = { grams: number | null; size: Size3 | null };
+
+/* ---------- jobs ---------- */
+
+export type PlateRef = { code: string; status: PlateStatus };
+
+/** Where one copy of a part is. */
+export type CopyView = {
+  state: CopyState;
+  /** The plate it is on, or null while it waits. */
+  plate: PlateRef | null;
+  /** "P-XXXXX-07", or null while it waits. */
+  objectCode: string | null;
+};
+
+export type PartView = {
+  id: string;
+  /** "J-7K3QX-2" */
+  code: string;
+  n: number;
+  jobCode: string;
   modelName: string;
   modelFormat: ModelFormat;
   modelBytes: number;
   size: Size3 | null;
-  /** Weight of one copy. Null while it is being weighed, or if that failed. */
+  /** One copy. Null while it is being weighed, or if that failed. */
   grams: number | null;
   weighing: boolean;
+  quantity: number;
+  material: string;
+  colourName: string;
+  colourHex: string;
+  /** Null until a browser has drawn it (in the part's colour). */
+  pictureUrl: string | null;
+  /** The file as uploaded. */
+  modelUrl: string;
+  /** Binary STL in the triangle order plates paint by. Needs the slicer. */
+  meshUrl: string;
+  counts: Counts;
+  /** One entry per copy: printed first, then printing, planned, waiting. */
+  copies: CopyView[];
+  /** The plates it is on, failed and taken-apart ones included, with how many copies. */
+  plates: Array<PlateRef & { copies: number }>;
+};
+
+export type JobView = {
+  id: string;
+  /** "J-7K3QX" */
+  code: string;
+  title: string;
+  note: string;
+  state: JobState;
+  status: JobStatus;
   /** Why it was sent back. */
   remarks: string | null;
-  owner: { id: number; name: string };
-  /** Null until a browser has drawn it. */
-  pictureUrl: string | null;
-  /** 1 for the next one up; null unless it is in the queue. */
+  owner: Person;
+  parts: PartView[];
+  /** All parts together. */
+  counts: Counts;
+  /** 1 for next up; null unless it has copies waiting. */
   place: number | null;
-  /** Copies already on plates that are not failed or taken apart. */
-  plated: number;
-  plates: Array<{ id: number; ref: string; status: PlateStatus }>;
-  createdAt: string;
-};
-
-export type Upload = { path: string; name: string; bytes: number; format: ModelFormat };
-export type Weighed = { grams: number | null; size: Size3 | null };
-
-export type NewJobInput = {
-  title: string;
-  quantity: number;
-  note: string;
-  filament: string;
-  colourName: string;
-  upload: Upload;
-  size: Size3 | null;
+  /** Every plate any part is on (not taken-apart ones), oldest first. */
+  plates: PlateRef[];
   grams: number | null;
+  demo: boolean;
+  createdAt: string;
+  updatedAt: string;
+  /** When the last copy was printed, or an admin marked it done. */
+  doneAt: string | null;
 };
+
+export type JobSort = "newest" | "oldest" | "title" | "owner" | "status";
+
+export type JobQuery = {
+  /** "mine" for everyone; "all" for admins only. */
+  scope?: "mine" | "all";
+  status?: JobFilter;
+  /** Title, owner name, model name, job or part code. */
+  q?: string;
+  /** Owner's user code. */
+  owner?: string;
+  material?: string;
+  colour?: string;
+  sort?: JobSort;
+  /** From 1. */
+  page?: number;
+};
+
+export type JobPage = {
+  items: JobView[];
+  total: number;
+  page: number;
+  pageSize: number;
+  /** How many jobs each filter holds, with the search and other filters applied. */
+  counts: Record<JobFilter, number>;
+};
+
+export type NewPartInput = {
+  upload: Upload;
+  quantity: number;
+  material: string;
+  colourName: string;
+  size?: Size3 | null;
+  grams?: number | null;
+};
+
+export type NewJobInput = { title: string; note: string; parts: NewPartInput[] };
+
+/** Admins: any state (sent_back needs remarks). Owners: only "withdrawn", while nothing is on a plate. */
+export type JobUpdate = { state: JobState; remarks?: string };
+
+export type PartUpdate = { quantity?: number; material?: string; colourName?: string };
+
+/* ---------- the queue (everyone sees it; no names, no times) ---------- */
+
+export type QueueRow = {
+  code: string;
+  title: string;
+  /** Your own. */
+  mine: boolean;
+  /** Copies of it in this section. */
+  copies: number;
+};
+
+export type QueueView = {
+  stats: {
+    /** Jobs with copies still waiting. */
+    inQueue: number;
+    /** Copies waiting, across all of them. */
+    partsWaiting: number;
+    /** Plates on a printer right now. */
+    printingNow: number;
+    /** Jobs finished in the last 7 days. */
+    doneThisWeek: number;
+  };
+  printing: QueueRow[];
+  onPlate: QueueRow[];
+  waiting: Array<QueueRow & { place: number }>;
+};
+
+/* ---------- plates (admins) ---------- */
+
+export type PrinterRef = { id: string; code: string; name: string; bed: PrinterId; connected: boolean };
 
 export type PlateItemView = {
-  jobId: number;
-  ref: string;
-  title: string;
-  owner: string;
-  status: JobStatus;
+  partId: string;
+  partCode: string;
+  jobCode: string;
+  jobTitle: string;
+  modelName: string;
+  owner: Person;
   copies: number;
   quantity: number;
+  colourHex: string;
   pictureUrl: string | null;
 };
 
+export type PlateProgressView = { percent: number | null; layer: number | null; totalLayers: number | null; remainingMinutes: number | null };
+
 export type PlateView = {
-  id: number;
-  /** "PL-7" */
-  ref: string;
+  id: string;
+  /** "P-4HD2Q" */
+  code: string;
   status: PlateStatus;
-  printer: { id: number; name: string; bed: PrinterId; connected: boolean };
+  revision: number;
+  printer: PrinterRef;
   filament: string;
   colourName: string;
   colourHex: string;
@@ -83,30 +208,50 @@ export type PlateView = {
   settings: PrintSettings;
   notes: string;
   grams: number | null;
-  /** Print time, for admins only (members never get plates). */
   seconds: number | null;
   supportUsed: boolean | null;
   hasFile: boolean;
+  /** Objects can still be moved, added or removed. */
+  editable: boolean;
+  demo: boolean;
   taskName: string | null;
   /** Why slicing failed, and the slicer's own words. */
   error: string | null;
   errorDetail: string | null;
   /** Why the printer stopped. */
   printError: string | null;
+  progress: PlateProgressView | null;
   pictureUrl: string | null;
   items: PlateItemView[];
+  objectCount: number;
+  createdBy: Person;
   createdAt: string;
+  slicedAt: string | null;
+  sentAt: string | null;
+  finishedAt: string | null;
 };
 
-/** One plate, with where everything sits. */
+export type PlateObjectView = { id: string; code: string; n: number; partId: string; matrix: number[] };
+
+/** One plate, with every object and where it sits. */
 export type PlateDetail = PlateView & {
-  /** False on older plates, where only the slicer knows where the copies went. */
-  exact: boolean;
-  placements: Array<{ jobId: number; copies: number; placement: PlateObjectPlacement }>;
+  parts: Array<{
+    partId: string;
+    partCode: string;
+    jobCode: string;
+    title: string;
+    modelFormat: ModelFormat;
+    meshUrl: string;
+    colourHex: string;
+    paint: { enforce: number[]; block: number[] };
+    objects: PlateObjectView[];
+  }>;
 };
+
+export type PlatePartInput = { partId: string; paint: { enforce: number[]; block: number[] }; matrices: number[][] };
 
 export type NewPlateInput = {
-  printerId: number;
+  printerCode: string;
   processPreset: string;
   filamentPreset: string;
   filament: string;
@@ -114,11 +259,25 @@ export type NewPlateInput = {
   bedType: string;
   settings: PrintSettings;
   notes: string;
-  items: Array<{ jobId: number; matrices: number[][]; paint: { enforce: number[]; block: number[] } }>;
+  parts: PlatePartInput[];
 };
 
+/** Several plates at once: one per material and colour. */
+export type NewPlatesInput = { plates: NewPlateInput[] };
+
+/** Edit: the whole plate as it should be now. It is sliced again. */
+export type PlateUpdate = NewPlateInput;
+
+export type PlateStatusInput = { status: SettablePlateStatus };
+export type SendInput = { amsTray: number | null; bedLevelling: boolean; flowCali: boolean; timelapse: boolean };
+export type ControlInput = { action: "pause" | "resume" | "stop" };
+
+/* ---------- printers (admins) ---------- */
+
 export type PrinterView = {
-  id: number;
+  id: string;
+  /** "M-7K3Q" */
+  code: string;
   name: string;
   model: string;
   bed: PrinterId;
@@ -131,9 +290,12 @@ export type PrinterView = {
   live: PrinterState | null;
 };
 
+export type PrinterInput = { host: string; serial: string; /** Empty keeps the saved one. */ accessCode: string; bedType: string };
+
 /** What a plate can be made with, per printer. */
 export type PrintOptions = Array<{
-  id: number;
+  id: string;
+  code: string;
   name: string;
   bed: PrinterId;
   bedType: string;
@@ -143,9 +305,15 @@ export type PrintOptions = Array<{
   filaments: Array<{ name: string; type: string; mine: boolean }>;
 }>;
 
-export type SendInput = { amsTray: number | null; bedLevelling: boolean; flowCali: boolean; timelapse: boolean };
+/* ---------- live updates and errors ---------- */
 
 /** What the live-updates stream (GET /api/events) announces. */
-export type Topic = "jobs" | "plates" | "printers";
+export type Topic = "jobs" | "plates" | "printers" | "queue";
 
-export type ApiError = { error: string; fields?: Record<string, string>; detail?: string };
+export type ApiError = {
+  error: string;
+  fields?: Record<string, string>;
+  detail?: string;
+  /** Set on 401: the browser should go to /sign-in. */
+  signIn?: boolean;
+};
