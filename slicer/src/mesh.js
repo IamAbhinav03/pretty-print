@@ -308,7 +308,9 @@ export function writePlate3mf(objects) {
       ),
       "3D/3dmodel.model": strToU8(model),
     },
-    { level: 6 },
+    // Stored, not deflated: the CLI reads it from the same disk a moment later,
+    // and deflating a big plate in JS took longer than slicing it.
+    { level: 0 },
   );
 }
 

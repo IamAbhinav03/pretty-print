@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 
 import { runCli, cliVersion } from "./cli.js";
 import { listPresets, materializePreset, reloadPresets } from "./presets.js";
+import { createProgress, createTiming } from "./progress.js";
 import { readSliceInfo } from "./threemf.js";
 import { readCanonicalMesh, toBinaryStl, writePlate3mf } from "./mesh.js";
 
@@ -27,16 +28,64 @@ const ESTIMATE_DEFAULTS = {
 /**
  * One slice at a time. Slicing is CPU-bound and, on an Apple Silicon host,
  * emulated — running two at once makes both slower than running them in turn.
+ *
+ * `line` holds every task in order, the running one first, so a job knows
+ * how many are ahead of it. Estimates queue too; only slices carry a job id.
  */
 let tail = Promise.resolve();
-let waiting = 0;
-function enqueue(task) {
-  waiting += 1;
-  const run = tail.then(task, task).finally(() => {
-    waiting -= 1;
+const line = [];
+function enqueue(task, ticket = {}) {
+  line.push(ticket);
+  const start = () => task(ticket);
+  const run = tail.then(start, start).finally(() => {
+    line.splice(line.indexOf(ticket), 1);
   });
   tail = run.catch(() => {});
   return run;
+}
+
+/*
+ * Slices people are waiting on, by the job id the caller gave
+ * ("<plate id>:<revision>"): waiting with N ahead, slicing with a percent and
+ * a stage, then done or failed. Finished ones are forgotten after a while.
+ */
+const jobs = new Map();
+const FORGET_AFTER_MS = 15 * 60_000;
+/** How long slices take here, per triangle: the estimate when the CLI says nothing. */
+const timing = createTiming();
+
+function track(id) {
+  const job = { id, state: "waiting", queuedAt: Date.now(), startedAt: null, finishedAt: null, progress: null, error: null };
+  if (id) jobs.set(id, job);
+  return job;
+}
+
+function settle(job, state, error = null) {
+  job.state = state;
+  job.finishedAt = Date.now();
+  job.error = error;
+  if (state === "done") job.progress?.finish();
+  setTimeout(() => {
+    if (jobs.get(job.id) === job) jobs.delete(job.id);
+  }, FORGET_AFTER_MS).unref();
+}
+
+function progressOf(id) {
+  const job = jobs.get(id);
+  if (!job) return { state: "unknown", ahead: null, percent: null, stage: null, queuedAt: null, startedAt: null };
+  const at = line.findIndex((t) => t.job === job);
+  const now = job.progress?.snapshot();
+  const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
+  return {
+    state: job.state,
+    ahead: job.state === "waiting" ? Math.max(0, at) : 0,
+    percent: job.state === "done" ? 100 : job.state === "waiting" ? 0 : (now?.percent ?? 0),
+    stage: job.state === "waiting" ? null : job.state === "failed" ? job.error : (now?.stage ?? "Getting the models ready"),
+    real: now?.real ?? null,
+    queuedAt: iso(job.queuedAt),
+    startedAt: iso(job.startedAt),
+    finishedAt: iso(job.finishedAt),
+  };
 }
 
 /**
@@ -77,9 +126,15 @@ function readResult(dir) {
   }
 }
 
-/** The CLI's last meaningful lines, for an error a person can act on. */
+/**
+ * The CLI's last meaningful lines, for an error a person can act on. Slices
+ * log at debug level for their progress; the debug and info chatter is left
+ * out, unless nothing else is there.
+ */
 function lastLines(output, n = 12) {
-  return output.split("\n").filter(Boolean).slice(-n).join("\n");
+  const all = output.split("\n").filter(Boolean);
+  const loud = all.filter((l) => !/\]\s*\[(debug|info|trace)\]/.test(l));
+  return (loud.length ? loud : all).slice(-n).join("\n");
 }
 
 /**
@@ -175,7 +230,7 @@ const OUTPUT_RE = /^plates\/[\w.-]+\.3mf$/;
  * Writes the sliced 3MF (G-code inside, what the printer is sent) to
  * `output` under the data dir and reports what the slicer predicted.
  */
-async function slicePlate(body) {
+async function slicePlate(body, job) {
   const objects = Array.isArray(body.objects) ? body.objects : [];
   if (objects.length === 0) throw Object.assign(new Error("Nothing to slice"), { status: 400 });
   if (!body.machine || !body.process) throw Object.assign(new Error("machine and process are required"), { status: 400 });
@@ -209,8 +264,11 @@ async function slicePlate(body) {
     const input = path.join(work, "plate-input.3mf");
     fs.writeFileSync(input, writePlate3mf(plateObjects));
 
+    // Level 4 prints every step with its percent; see progress.js.
+    const triangles = plateObjects.reduce((n, o) => n + o.mesh.triangles.length / 3, 0);
+    job.progress = createProgress({ expectedMs: timing.expect(triangles) });
     const args = [
-      "--debug", "2",
+      "--debug", "4",
       "--arrange", spread ? "1" : "0",
       "--ensure-on-bed",
       "--load-settings", `${materializePreset(body.machine)};${materializePreset(body.process, overrides)}`,
@@ -223,7 +281,7 @@ async function slicePlate(body) {
     if (new Set(slots).size > 1) args.push("--allow-multicolor-oneplate");
     args.push(input);
 
-    const run = await runCli(args, { cwd: work, timeoutMs: 30 * 60_000 });
+    const run = await runCli(args, { cwd: work, timeoutMs: 30 * 60_000, onOutput: (l) => job.progress.feed(l) });
     const out = path.join(work, "plate.3mf");
     if (run.code !== 0 || !fs.existsSync(out)) {
       const result = readResult(work);
@@ -237,6 +295,7 @@ async function slicePlate(body) {
     fs.copyFileSync(out, target);
     if (process.getuid?.() === 0) fs.chownSync(target, Number(process.env.APP_UID ?? 1001), Number(process.env.APP_UID ?? 1001));
 
+    timing.learn(triangles, run.ms);
     const info = readSliceInfo(out);
     const result = readResult(work);
     const plates = info?.plates ?? [];
@@ -272,7 +331,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === "GET" && url.pathname === "/health") {
       versionCache ??= await cliVersion();
-      return send(res, 200, { ok: Boolean(versionCache), version: versionCache, queued: waiting });
+      return send(res, 200, { ok: Boolean(versionCache), version: versionCache, queued: line.length });
     }
     if (req.method === "GET" && url.pathname === "/presets") {
       if (url.searchParams.has("reload")) reloadPresets();
@@ -280,7 +339,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/estimate") {
       const body = await readBody(req);
-      const result = await enqueue(() => estimate(body));
+      const result = await enqueue(() => estimate(body), { kind: "estimate" });
       return send(res, 200, result);
     }
     if (req.method === "POST" && url.pathname === "/mesh") {
@@ -291,8 +350,25 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/slice") {
       const body = await readBody(req);
-      const result = await enqueue(() => slicePlate(body));
-      return send(res, 200, result);
+      const job = track(typeof body.job === "string" && body.job ? body.job.slice(0, 120) : null);
+      try {
+        const result = await enqueue(
+          () => {
+            job.state = "slicing";
+            job.startedAt = Date.now();
+            return slicePlate(body, job);
+          },
+          { job },
+        );
+        settle(job, "done");
+        return send(res, 200, result);
+      } catch (error) {
+        settle(job, "failed", error.message);
+        throw error;
+      }
+    }
+    if (req.method === "GET" && url.pathname === "/progress") {
+      return send(res, 200, progressOf(url.searchParams.get("job") ?? ""));
     }
     return send(res, 404, { error: "Not found" });
   } catch (error) {
