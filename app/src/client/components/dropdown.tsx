@@ -89,7 +89,7 @@ export function Dropdown<T extends string>({
           line={error ? "var(--color-oops)" : disabled ? "#8b86a5" : undefined}
           shadow={disabled ? 0 : 3}
           shadowColour={error ? "var(--color-oops)" : undefined}
-          className={`group lift flex min-h-[48px] w-full items-center gap-3 border-0 bg-transparent px-4 py-2 text-left text-[1.06rem] ${disabled ? "text-pencil" : ""} ${hideLabel ? className : ""}`}
+          className={`group lift flex min-h-[48px] w-full items-center gap-2 border-0 bg-transparent px-3 py-2 sm:gap-3 sm:px-4 text-left text-[1.06rem] ${disabled ? "text-pencil" : ""} ${hideLabel ? className : ""}`}
         >
           {chosen?.picture}
           <span className={`min-w-0 flex-1 truncate ${chosen ? "font-bold" : "text-pencil"}`}>

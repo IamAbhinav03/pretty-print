@@ -6,15 +6,15 @@ export function formatGrams(grams: number | null | undefined): string {
   return `${grams < 10 ? grams.toFixed(1) : Math.round(grams)} g`;
 }
 
-/** 4210 → "1 h 10 m"; 840 → "14 m"; 30 → "under a minute". */
+/** 4210 → "1 h 10 min"; 840 → "14 min"; 30 → "under a minute". */
 export function formatDuration(seconds: number | null | undefined): string {
   if (seconds == null || !Number.isFinite(seconds)) return "—";
   const minutes = Math.round(seconds / 60);
   if (minutes < 1) return "under a minute";
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  if (h === 0) return `${m} m`;
-  return m === 0 ? `${h} h` : `${h} h ${m} m`;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
 export function formatBytes(bytes: number | null | undefined): string {

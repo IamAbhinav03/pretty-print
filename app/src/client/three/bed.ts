@@ -53,14 +53,11 @@ function draw(canvas: HTMLCanvasElement, bed: PrinterBed) {
   ctx.lineWidth = 2;
   ctx.stroke(area);
 
+  // Which edge faces you, and whose bed it is.
   ctx.fillStyle = "#17142e";
-  ctx.font = '800 9px "Shantell Sans Variable"';
-  ctx.textAlign = "left";
-  ctx.fillText(bed.name.replace("Bambu Lab ", ""), m + 3, D - 5.5);
+  ctx.font = '700 6px "Shantell Sans Variable"';
   ctx.textAlign = "right";
-  ctx.font = '600 6px "Shantell Sans Variable"';
-  ctx.fillStyle = "#4a4566";
-  ctx.fillText("front", W - m - 3, D - 6);
+  ctx.fillText(`Front of the ${bed.name.replace("Bambu Lab ", "")}`, W - m - 6, D - 8.2);
 }
 
 /** The bed as a mesh, printable area from (0, 0) to (width, depth), top at z = 0. */
@@ -75,7 +72,8 @@ export async function makeBed(bed: PrinterBed): Promise<Mesh> {
     new PlaneGeometry(bed.width + BED_MARGIN * 2, bed.depth + BED_MARGIN * 2),
     new MeshBasicMaterial({ map, transparent: true, toneMapped: false, depthWrite: false }),
   );
-  mesh.position.set(bed.width / 2, bed.depth / 2, 0);
+  // A hair lower than the models, so it never covers the line round their feet.
+  mesh.position.set(bed.width / 2, bed.depth / 2, -0.6);
   mesh.renderOrder = -1;
   mesh.userData.own = true;
   return mesh;

@@ -4,6 +4,8 @@ import { Sketch } from "./sketch";
 
 type FieldProps = {
   label: string;
+  /** Keep the label for screen readers only. */
+  hideLabel?: boolean;
   /** Says the field can be left empty. */
   optional?: boolean;
   error?: string | null;
@@ -13,10 +15,10 @@ type FieldProps = {
 };
 
 /** A label, a box, and a line underneath for a hint or what is wrong. */
-export function Field({ label, optional, error, hint, className = "", id, children }: FieldProps & { id: string; children: ReactNode }) {
+export function Field({ label, hideLabel, optional, error, hint, className = "", id, children }: FieldProps & { id: string; children: ReactNode }) {
   return (
     <div className={`flex min-w-0 flex-col gap-1.5 ${className}`}>
-      <label htmlFor={id} className="font-bold">
+      <label htmlFor={id} className={hideLabel ? "sr-only" : "font-bold"}>
         {label}
         {optional && <span className="font-medium text-pencil"> (if you like)</span>}
       </label>
@@ -91,6 +93,7 @@ export function NoteBox({ label, optional, error, hint, className, onChange, row
  */
 export function NumberBox({
   label,
+  hideLabel,
   optional,
   error,
   hint,
@@ -114,7 +117,7 @@ export function NumberBox({
 }) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
-  const field = { label, optional, error, hint, className };
+  const field = { label, hideLabel, optional, error, hint, className };
   return (
     <Field id={id} {...field}>
       <Box error={error} disabled={disabled}>

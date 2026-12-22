@@ -9,6 +9,8 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
  */
 
 const INK = "#17142e";
+const PICKED = "#ff3d7f";
+const WRONG = "#c4122f";
 /** Edges sharper than this get a line; anything flatter shades as one curve. */
 const CREASE = Math.cos((34 * Math.PI) / 180);
 
@@ -249,7 +251,7 @@ export type InkModel = {
   /** The mesh to point at: its triangles are in the file's order. */
   body: Mesh;
   setColour(hex: string): void;
-  /** plain, picked (a thicker line), or wrong (red). */
+  /** plain, picked (a thick pink line), or wrong (red). */
   setLook(look: "plain" | "picked" | "wrong"): void;
   /** Free this model's materials. The geometry belongs to the load cache. */
   dispose(): void;
@@ -293,7 +295,8 @@ export function makeInkModel(geometry: BufferGeometry, colour: string): InkModel
     setColour: (hex) => fill.uniforms.colour!.value.copy(drawnColour(hex)),
     setLook: (look) => {
       ink.uniforms.width!.value = look === "plain" ? LINE : LINE * 1.9;
-      fill.uniforms.warn!.value = look === "wrong" ? 0.72 : 0;
+      ink.uniforms.ink!.value.set({ plain: INK, picked: PICKED, wrong: WRONG }[look]);
+      fill.uniforms.warn!.value = look === "wrong" ? 0.94 : 0;
     },
     dispose: () => {
       fill.dispose();

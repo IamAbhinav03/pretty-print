@@ -7,19 +7,28 @@ export const FOV = 30;
 /**
  * Put the camera where the whole box just fits, looking from `direction`.
  * Exact for all eight corners, so nothing is cut off and nothing is tiny.
+ * Returns the point it looks at: the spot that leaves equal room all round,
+ * or with `onAxis` the middle of the box, for models that spin.
  */
-export function frame(camera: PerspectiveCamera, box: Pick<Bounds, "min" | "max">, direction: Vec3, margin = 1.12): Vector3 {
+export function frame(camera: PerspectiveCamera, box: Pick<Bounds, "min" | "max">, direction: Vec3, margin = 1.12, onAxis = false): Vector3 {
   const target = new Vector3((box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, (box.min[2] + box.max[2]) / 2);
   const back = new Vector3(...direction).normalize();
   const right = new Vector3().crossVectors(new Vector3(0, 0, 1), back).normalize();
   const up = new Vector3().crossVectors(back, right);
-  const tanV = Math.tan((camera.fov * Math.PI) / 360);
-  const tanH = tanV * camera.aspect;
-  let distance = 1;
-  for (let i = 0; i < 8; i += 1) {
-    const corner = new Vector3(i & 1 ? box.max[0] : box.min[0], i & 2 ? box.max[1] : box.min[1], i & 4 ? box.max[2] : box.min[2]).sub(target);
-    distance = Math.max(distance, corner.dot(back) + (Math.abs(corner.dot(right)) * margin) / tanH, corner.dot(back) + (Math.abs(corner.dot(up)) * margin) / tanV);
-  }
+  const corners = Array.from({ length: 8 }, (_, i) => new Vector3(i & 1 ? box.max[0] : box.min[0], i & 2 ? box.max[1] : box.min[1], i & 4 ? box.max[2] : box.min[2]).sub(target));
+  const tall = Math.tan((camera.fov * Math.PI) / 360) / margin;
+
+  // Along one screen direction: how far each side reaches, counting that nearer corners look bigger.
+  const reach = (axis: Vector3, tan: number) => {
+    const far = Math.max(...corners.map((c) => c.dot(axis) + tan * c.dot(back)));
+    const near = Math.max(...corners.map((c) => tan * c.dot(back) - c.dot(axis)));
+    return onAxis ? { distance: Math.max(far, near) / tan, shift: 0 } : { distance: (far + near) / (2 * tan), shift: (far - near) / 2 };
+  };
+  const across = reach(right, tall * camera.aspect);
+  const upright = reach(up, tall);
+  const distance = Math.max(1, across.distance, upright.distance, ...corners.map((c) => c.dot(back) + 1));
+  target.addScaledVector(right, across.shift).addScaledVector(up, upright.shift);
+
   camera.up.set(0, 0, 1);
   camera.position.copy(target).addScaledVector(back, distance);
   camera.near = Math.max(0.5, distance / 50);
