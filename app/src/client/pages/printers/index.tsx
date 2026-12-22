@@ -13,15 +13,13 @@ export default function Printers() {
   const printers = usePrinters();
   const plates = usePlates();
 
-  // The plate on each printer's bed, and how many are sliced and waiting for it.
+  // The plate on each printer's bed.
   const onBed = new Map<string, PlateView>();
-  const ready = new Map<string, number>();
   for (const plate of plates.data ?? []) {
     if (plate.status === "printing" || plate.status === "sending") {
       const other = onBed.get(plate.printer.code);
       if (!other || (plate.sentAt ?? "") > (other.sentAt ?? "")) onBed.set(plate.printer.code, plate);
     }
-    if (plate.status === "ready") ready.set(plate.printer.code, (ready.get(plate.printer.code) ?? 0) + 1);
   }
   const busy = (p: PrinterView) => {
     const live = onlineOf(p.live);
@@ -69,7 +67,7 @@ export default function Printers() {
         <ul className="m-0 grid list-none items-start gap-5 p-0 lg:grid-cols-2">
           {list.map((printer) => (
             <li key={printer.id} className="min-w-0 self-start">
-              <PrinterCard printer={printer} plate={onBed.get(printer.code) ?? null} ready={ready.get(printer.code) ?? 0} />
+              <PrinterCard printer={printer} plate={onBed.get(printer.code) ?? null} />
             </li>
           ))}
         </ul>

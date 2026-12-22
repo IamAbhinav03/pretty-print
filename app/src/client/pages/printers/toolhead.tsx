@@ -1,4 +1,3 @@
-import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 
 import { usePrinterControl, useToolhead } from "@client/lib/api";
@@ -25,50 +24,23 @@ import { Temperatures } from "./temps";
 import { onlineOf } from "./words";
 
 /**
- * The "Controls" button on an idle printer's card. It opens the controls
- * in the card itself (ControlsPanel), making the card taller. Greyed out,
- * with the reason, when the printer can't be moved.
+ * The Controls section of the card, always there. When the printer can't be
+ * moved (printing, not set up, not answering) it is one line saying why,
+ * so the card stays calm; otherwise the controls themselves.
  */
-export function ControlsToggle({ printer, open, onToggle, panelId }: { printer: PrinterView; open: boolean; onToggle: () => void; panelId: string }) {
+export function ControlsSection({ printer, id }: { printer: PrinterView; id: string }) {
   const blocked = toolheadBlocked(printer);
   return (
-    <Button
-      size="s"
-      icon="gear"
-      trail={open ? "up" : "down"}
-      disabled={blocked !== null}
-      aria-expanded={open}
-      aria-controls={panelId}
-      title={blocked ?? "Move, home, heat and load filament"}
-      onClick={onToggle}
-    >
-      Controls
-    </Button>
-  );
-}
-
-/** The controls, inside the card: slides open under the button, the card growing with it. */
-export function ControlsPanel({ printer, open, id }: { printer: PrinterView; open: boolean; id: string }) {
-  return (
-    <AnimatePresence initial={false}>
-      {open && (
-        <motion.div
-          key="controls"
-          id={id}
-          role="region"
-          aria-label={`Controls for ${printer.name}`}
-          initial={{ height: 0, opacity: 0 }}
-          animate={{ height: "auto", opacity: 1 }}
-          exit={{ height: 0, opacity: 0 }}
-          transition={{ duration: 0.22, ease: "easeOut" }}
-          className="overflow-hidden"
-        >
-          <div className="px bg-well p-3 [--px-c:var(--color-rule)] sm:p-4">
-            <Panel printer={printer} />
-          </div>
-        </motion.div>
+    <section id={id} tabIndex={-1} aria-label={`Controls for ${printer.name}`} className="border-t border-rule pt-4 outline-none">
+      <h3 className="m-0 mb-2.5 text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-faint">Controls</h3>
+      {blocked ? (
+        <Why tone="block">{blocked}</Why>
+      ) : (
+        <div className="px bg-well p-3 [--px-c:var(--color-rule)] sm:p-4">
+          <Panel printer={printer} />
+        </div>
       )}
-    </AnimatePresence>
+    </section>
   );
 }
 

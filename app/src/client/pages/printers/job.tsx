@@ -127,6 +127,10 @@ export function JobSection({ printer }: { printer: PrinterView }) {
   const { job } = shown;
   const end = ENDED[job.ended ?? "failed"];
   const took = tookOf(job);
+  // Printed is the whole bar; failed or cancelled stops where it last reported.
+  const done = job.ended === "printed";
+  const saved = job.progress?.percent ?? null;
+  const layers = job.progress?.totalLayers ?? null;
   return (
     <section aria-label="Last print" className="border-t border-rule pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -142,19 +146,28 @@ export function JobSection({ printer }: { printer: PrinterView }) {
           <Stats job={job} extra={[when(job.finishedAt) && `${end.word} ${when(job.finishedAt)}`, took != null ? `Took ${formatDuration(took)}` : null].filter((x): x is string => Boolean(x))} />
         </div>
       </div>
+      <div className="mt-3">
+        {done ? (
+          <Progress percent={100} tone="done" layer={layers} layers={layers} />
+        ) : saved != null ? (
+          <Progress percent={saved} tone="stopped" layer={job.progress?.layer ?? null} layers={job.progress?.totalLayers ?? null} />
+        ) : (
+          <p className="m-0 text-[0.86rem] text-quiet">Stopped before the printer saved how far it got.</p>
+        )}
+      </div>
     </section>
   );
 }
 
 /** The bar with its percent, then "Layer 24 of 65" and what is left. */
-function Progress({ percent, layer, layers, left }: { percent: number | null; layer: number | null; layers: number | null; left?: number | null }) {
+function Progress({ percent, layer, layers, left, tone }: { percent: number | null; layer: number | null; layers: number | null; left?: number | null; tone?: "run" | "done" | "stopped" }) {
   if (percent == null) return null;
   const time = minutesLeft(left);
   return (
     <div className="mt-3.5 first:mt-0">
       <div className="flex items-center gap-3">
-        <PercentBar percent={percent} className="flex-1" />
-        <span className="tnum w-11 text-right font-hand text-[1.35rem] leading-none">{Math.round(percent)}%</span>
+        <PercentBar percent={percent} tone={tone} className="flex-1" />
+        <span className="tnum w-12 text-right font-hand text-[1.35rem] leading-none">{Math.round(percent)}%</span>
       </div>
       <div className="mt-2 flex flex-wrap justify-between gap-x-4 font-mono text-[0.8rem] text-quiet">
         <span>{layer != null && layers ? `Layer ${layer} of ${layers}` : "\u00a0"}</span>

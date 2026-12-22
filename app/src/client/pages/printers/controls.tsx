@@ -8,8 +8,6 @@ import { useToast } from "@client/ui/toast";
 import type { PrinterView } from "@shared/api";
 import { controlProblem, controlsShown, type PrinterAction } from "@shared/printer-controls";
 
-import { ControlsToggle } from "./toolhead";
-
 const LOOK: Record<PrinterAction, { icon: IconName; label: string; busy: string }> = {
   home: { icon: "nozzle", label: "Home", busy: "Homing" },
   pause: { icon: "pause", label: "Pause", busy: "Pausing" },
@@ -19,28 +17,21 @@ const LOOK: Record<PrinterAction, { icon: IconName; label: string; busy: string 
 
 /**
  * The printer's own buttons, for whatever it is running (a print from
- * Bambu Studio too): Pause or Resume and Cancel while printing; when idle,
- * one Controls button that opens, inside the card, Home, the arrows, the heaters and filament.
+ * Bambu Studio too): Pause or Resume and Cancel while printing. (The
+ * move, heat and filament controls are their own section, in toolhead.tsx.)
  * A button that can't be used says why when you point at it.
  */
 export function PrinterControls({
   printer,
   plateCode,
-  open,
-  onToggle,
-  panelId,
 }: {
   printer: PrinterView;
   /** Our plate on its bed, if it is one. */ plateCode?: string | null;
-  /** The Controls section in the card: whether it is open, how to toggle it, and its id. */
-  open: boolean;
-  onToggle: () => void;
-  panelId: string;
 }) {
   const control = usePrinterControl();
   const toast = useToast();
   const [cancelling, setCancelling] = useState(false);
-  const shown = printer.configured ? controlsShown(printer.live) : [];
+  const shown = (printer.configured ? controlsShown(printer.live) : []).filter((action) => action !== "home");
   if (shown.length === 0) return null;
 
   const busy = control.isPending ? control.variables?.action : null;
@@ -63,8 +54,7 @@ export function PrinterControls({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {shown.includes("home") && <ControlsToggle printer={printer} open={open} onToggle={onToggle} panelId={panelId} />}
-      {shown.filter((action) => action !== "home").map((action) => {
+      {shown.map((action) => {
         const problem = controlProblem(action, printer);
         const look = LOOK[action];
         return (

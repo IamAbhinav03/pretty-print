@@ -1,5 +1,4 @@
 import { useId, useState, type ReactNode } from "react";
-import { Link } from "react-router";
 
 import { Badge, IdChip, Tag } from "@client/ui/badge";
 import { Button } from "@client/ui/button";
@@ -8,7 +7,6 @@ import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
 import { Swatch } from "@client/ui/select";
 import { Card, Fact } from "@client/ui/surface";
 import type { PlateView, PrinterView } from "@shared/api";
-import { toolheadBlocked } from "@shared/printer-controls";
 import { PRINTER_BEDS } from "@shared/geometry/printers";
 import type { AmsTray } from "@shared/printer-state";
 
@@ -17,21 +15,18 @@ import { PrinterControls } from "./controls";
 import { JobSection } from "./job";
 import { ArtFloor, PrinterArt, slotsOf } from "./printer-art";
 import { SetUp } from "./set-up";
-import { ControlsPanel } from "./toolhead";
+import { ControlsSection } from "./toolhead";
 import { DEVELOPER_MODE, jobShownOf, onlineOf, readingOf, slotName, type Doing } from "./words";
 
 /** One printer: who it is, what it is doing, what is loaded, and how it is reached. */
 export function PrinterCard({
   printer,
   plate,
-  ready,
 }: {
   printer: PrinterView;
   /** The plate on its bed, printing or being sent. */ plate: PlateView | null;
-  /** Plates sliced for it, waiting. */ ready: number;
 }) {
   const [settingUp, setSettingUp] = useState(false);
-  const [controlsOpen, setControlsOpen] = useState(false);
   const [watch, setWatch] = useState(0);
   const panelId = useId();
   const reading = readingOf(printer);
@@ -48,11 +43,8 @@ export function PrinterCard({
   // Our plate, when the printer says it is running that plate: Cancel marks it failed.
   const shown = jobShownOf(printer);
   const plateCode = shown.kind === "now" ? shown.job.code : null;
-  const controlsWhy = toolheadBlocked(printer);
-  const toggleControls = () => setControlsOpen((o) => !o);
   const menu = useContextMenu(
     (): MenuEntry[] => [
-      !busy && { label: controlsOpen ? "Close controls" : "Open controls", icon: "gear", onSelect: toggleControls, disabled: controlsWhy ?? false },
       shown.kind === "now" && { kind: "link", label: `Open ${shown.job.code}, printing now`, icon: "plate", to: `/plates/${shown.job.code}` },
       shown.kind === "last" && { kind: "link", label: `Open ${shown.job.code}, the last plate`, icon: "plate", to: `/plates/${shown.job.code}` },
       printer.configured && { label: "Watch the camera", icon: "eye", onSelect: () => setWatch((n) => n + 1) },
@@ -110,8 +102,8 @@ export function PrinterCard({
 
         <JobSection printer={printer} />
 
-        <Actions printer={printer} ready={ready} plateCode={plateCode} open={controlsOpen} onToggle={toggleControls} panelId={panelId} />
-        <ControlsPanel printer={printer} open={controlsOpen && !busy} id={panelId} />
+        <Actions printer={printer} plateCode={plateCode} />
+        <ControlsSection printer={printer} id={panelId} />
 
         <section aria-label="LAN details" className="mt-auto border-t border-rule pt-4">
           <div className="mb-3 flex items-center justify-between gap-3">
@@ -144,23 +136,11 @@ export function PrinterCard({
 
 const NotSet = () => <span className="font-normal text-faint">Not set</span>;
 
-/** Under the job: plates waiting for it, and its buttons (Pause and Cancel while it prints; Controls when it is free). */
-function Actions({ printer, ready, plateCode, open, onToggle, panelId }: { printer: PrinterView; ready: number; plateCode: string | null; open: boolean; onToggle: () => void; panelId: string }) {
+/** Under the job: Pause and Cancel while it prints. Nothing at all otherwise. */
+function Actions({ printer, plateCode }: { printer: PrinterView; plateCode: string | null }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule pt-4 text-[0.88rem]">
-      <div className="min-w-0 text-quiet">
-        {ready > 0 ? (
-          <>
-            <Link to="/plates" className="font-semibold text-link hover:underline">
-              {ready} {ready === 1 ? "plate is" : "plates are"} ready
-            </Link>{" "}
-            for it.
-          </>
-        ) : (
-          "No plates are waiting for it."
-        )}
-      </div>
-      <PrinterControls printer={printer} plateCode={plateCode} open={open} onToggle={onToggle} panelId={panelId} />
+    <div className="flex flex-wrap items-center justify-end gap-2 border-t border-rule pt-4 empty:hidden">
+      <PrinterControls printer={printer} plateCode={plateCode} />
     </div>
   );
 }
