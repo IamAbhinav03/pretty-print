@@ -54,8 +54,8 @@ const PlatePage = lazy(() => import("@client/pages/plate"));
 const MakePlate = lazy(() => import("@client/pages/make-plate"));
 const Printers = lazy(() => import("@client/pages/printers"));
 
-/** Every drawn part on one page, while developing. Not in the built site. */
-const Kit = import.meta.env.DEV ? lazy(() => import("@client/pages/kit")) : null;
+/** Every v2 design part on one page, for review. */
+const Kit = lazy(() => import("@client/pages/kit"));
 
 export const router = createBrowserRouter([
   {
@@ -68,7 +68,7 @@ export const router = createBrowserRouter([
       { path: "/plates/new", element: <For role="admin"><MakePlate /></For> },
       { path: "/plates/:id", element: <For role="admin"><PlatePage /></For> },
       { path: "/printers", element: <For role="admin"><Printers /></For> },
-      ...(Kit ? [{ path: "/kit", element: <Kit /> }] : []),
+      { path: "/kit", element: <Kit /> },
       { path: "*", element: <Lost /> },
     ],
   },

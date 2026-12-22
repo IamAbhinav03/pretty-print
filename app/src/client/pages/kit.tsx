@@ -1,121 +1,655 @@
-import { useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
-import hook from "../../../test/models/hook.stl?url";
-
-import { Button, IconButton } from "@client/components/button";
-import { Dialog } from "@client/components/dialog";
-import { Doodle, Scribble, Swatch, type DoodleName } from "@client/components/doodles";
-import { ColourDropdown, Dropdown } from "@client/components/dropdown";
-import { NoteBox, NumberBox, TextBox, TickBox } from "@client/components/fields";
-import { Fold } from "@client/components/fold";
-import { Otto, type Mood } from "@client/components/otto";
-import ModelDrawing from "@client/components/model-drawing";
-import { Page } from "@client/components/page";
-import { PaperCard } from "@client/components/paper-card";
-import { JobSticker, PlateSticker } from "@client/components/status-sticker";
-import { useNotes } from "@client/components/toast";
-import { panelFor } from "@client/lib/panel";
 import { FILAMENTS, filamentById } from "@shared/filaments";
-import { JOB_STATUSES, type JobStatus } from "@shared/status";
+import { Badge, IdChip, JobBadge, PlateBadge, Tag } from "@client/ui/badge";
+import { Button, IconButton } from "@client/ui/button";
+import { Checkbox, Switch, type Checked } from "@client/ui/checkbox";
+import { BODY_NAMES, Creature, POSES, cheerBuddy, framesOf, genomeOf, paletteOf, sadBuddy, withBody } from "@client/ui/creature";
+import { Sprite } from "@client/ui/pixel/sprite";
+import { DataTable, Pager, SelectionBar, type Column, type Sort } from "@client/ui/data-table";
+import { NumberField, SearchField, TextArea, TextField } from "@client/ui/fields";
+import { Dialog, Drawer } from "@client/ui/overlay";
+import { FilamentChip, PartThumb, ThumbStack } from "@client/ui/part-thumb";
+import { ICON_NAMES, PixelIcon } from "@client/ui/pixel/icons";
+import { Logo } from "@client/ui/pixel/logo";
+import { BlocksKey, CopyBlocks, PercentBar, PrintProgress, type Counts } from "@client/ui/progress";
+import { Backdrop } from "@client/ui/scene/backdrop";
+import { EmptyState } from "@client/ui/scene/empty-state";
+import { ColourSelect, Select, Swatch } from "@client/ui/select";
+import { AppShell, Page, type Scene, type ShellUser } from "@client/ui/shell";
+import { JOB_LABEL, PLATE_LABEL, type JobStatus, type PlateStatus } from "@client/ui/status";
+import { Card, Fact, Section, Skeleton, StatTile, Stats } from "@client/ui/surface";
+import { Tabs, Tip } from "@client/ui/tabs";
+import { useToast } from "@client/ui/toast";
 
-const MOODS: Mood[] = ["happy", "hungry", "chewing", "napping", "spinning", "sad", "cheering"];
-const ICONS: DoodleName[] = ["down", "check", "cross", "plus", "back", "file", "cube", "bin", "download", "plane", "flat", "turn", "brush", "hourglass", "slices", "flag", "nozzle", "star", "uturn", "zap", "person", "note", "pause", "play", "tray", "gear"];
+/*
+ * Every part of the v2 design on one page, to review side by side before
+ * the screens are built from them. Nothing here talks to the server.
+ */
 
-/** Every drawn part on one page. Only in development. */
-export default function Kit() {
-  const { say, oops } = useNotes();
-  const [filament, setFilament] = useState<string | null>(null);
-  const [colour, setColour] = useState<string | null>(null);
-  const [name, setName] = useState("Phone stand");
-  const [many, setMany] = useState(1);
-  const [tick, setTick] = useState(true);
-  const [status, setStatus] = useState<JobStatus>("in_review");
-  const [open, setOpen] = useState(false);
-  const hex = filamentById(filament)?.colours.find((c) => c.name === colour)?.hex;
+const ME: ShellUser = { id: "0193f2a1-7c3e-7b10-9d2a-3f6c1e8b4a21", code: "U-7K3Q", name: "Aarav Mehta", role: "admin", buddyOn: true };
+
+const SEEDS = ["U-7K3Q", "U-2HXM", "U-9PLD", "U-4RTA", "U-0BCE", "U-6WQZ", "U-1MNS", "U-8YKF", "U-3JGV", "U-5DUH", "U-QX12", "U-ZZ90", "U-K4P8", "U-T7RE", "U-AA01", "U-MOCH"];
+
+type Row = {
+  code: string;
+  title: string;
+  owner: { id: string; name: string };
+  parts: Array<{ id: string; n: number; title: string; material: string; colourName: string; colourHex: string; quantity: number; counts: Counts }>;
+  status: JobStatus;
+  grams: number;
+  submitted: string;
+  plates: string[];
+};
+
+const hex = (m: string, c: string) => filamentById(m)?.colours.find((x) => x.name === c)?.hex ?? "#999";
+const part = (id: string, n: number, title: string, material: string, colourName: string, quantity: number, counts: Partial<Counts> = {}) => {
+  const c = { printed: 0, printing: 0, planned: 0, ...counts };
+  return { id, n, title, material, colourName, colourHex: hex(material, colourName), quantity, counts: { ...c, waiting: quantity - c.printed - c.printing - c.planned } };
+};
+
+const ROWS: Row[] = [
+  { code: "J-7K3QX", title: "Robot arm gripper", owner: { id: "U-2HXM", name: "Diya Kapoor" }, status: "queued", grams: 84, submitted: "2 h ago", plates: [], parts: [part("p1", 1, "gripper-left.stl", "PETG", "Black", 2), part("p2", 2, "gripper-right.stl", "PETG", "Black", 2), part("p3", 3, "servo-mount.stl", "PLA", "Orange", 1)] },
+  { code: "J-4RT2M", title: "Desk cable clips", owner: { id: "U-9PLD", name: "Kabir Rao" }, status: "partly_printed", grams: 36, submitted: "yesterday", plates: ["P-3H7KD", "P-9QX2A"], parts: [part("p4", 1, "clip.stl", "PLA", "White", 10, { printed: 6, planned: 4 })] },
+  { code: "J-9WQ1Z", title: "Phone stand v3", owner: { id: "U-4RTA", name: "Meera Iyer" }, status: "printing", grams: 52, submitted: "3 d ago", plates: ["P-2MK8C"], parts: [part("p5", 1, "stand.stl", "PLA", "Blue", 1, { printing: 1 })] },
+  { code: "J-1BC7E", title: "Drone frame arms", owner: { id: "U-0BCE", name: "Rohan Das" }, status: "partly_planned", grams: 120, submitted: "4 d ago", plates: ["P-5TT3R"], parts: [part("p6", 1, "arm.stl", "PETG", "Red", 4, { planned: 2 }), part("p7", 2, "body.stl", "PETG", "Grey", 1)] },
+  { code: "J-6MNS0", title: "Gear set for clock", owner: { id: "U-6WQZ", name: "Ananya Sen" }, status: "done", grams: 64, submitted: "1 w ago", plates: ["P-8YK2F"], parts: [part("p8", 1, "gear-40t.stl", "PLA", "Yellow", 3, { printed: 3 })] },
+  { code: "J-3JGV8", title: "Bike light mount", owner: { id: "U-1MNS", name: "Ishaan Joshi" }, status: "sent_back", grams: 18, submitted: "1 w ago", plates: [], parts: [part("p9", 1, "mount.stl", "ABS", "Black", 1)] },
+];
+
+const COUNT_EXAMPLES: Array<[string, Counts]> = [
+  ["Waiting", { printed: 0, printing: 0, planned: 0, waiting: 5 }],
+  ["Partly planned", { printed: 0, printing: 0, planned: 2, waiting: 3 }],
+  ["Printing", { printed: 1, printing: 2, planned: 0, waiting: 2 }],
+  ["Partly printed", { printed: 6, printing: 0, planned: 4, waiting: 0 }],
+  ["Done", { printed: 5, printing: 0, planned: 0, waiting: 0 }],
+  ["Many copies (40)", { printed: 14, printing: 6, planned: 10, waiting: 10 }],
+];
+
+const SCENES: Scene[] = ["print", "queue", "prints", "plates", "printers", "signin"];
+
+function Block({ title, children, note }: { title: string; note?: string; children: ReactNode }) {
   return (
-    <Page title="Kit" heading="All the parts" lead="Every component on one page, to check them against each other.">
-      <div className="flex flex-wrap items-end gap-4">
-        {MOODS.map((m) => (
-          <figure key={m} className="m-0 text-center font-bold">
-            <Otto mood={m} size={120} colour={hex} watching />
-            {m}
-          </figure>
-        ))}
-      </div>
-      <div className="mt-8 grid gap-6 md:grid-cols-2">
-        <PaperCard straight className="flex flex-col gap-5 p-6">
-          <TextBox label="Name" value={name} onChange={setName} error={name ? null : "Give it a name."} />
-          <NumberBox label="How many" value={many} onChange={setMany} min={1} max={50} />
-          <Dropdown label="Filament" value={filament} onChange={(v) => (setFilament(v), setColour(null))} options={FILAMENTS.map((f) => ({ value: f.id, label: f.label, hint: f.hint }))} />
-          <ColourDropdown colours={filamentById(filament)?.colours ?? null} value={colour} onChange={setColour} />
-          <NoteBox label="Note" optional value="" onChange={() => {}} />
-          <TickBox label="Level the bed first" checked={tick} onChange={setTick} />
-          <Fold label="More settings">
-            <p>Folded things.</p>
-          </Fold>
-        </PaperCard>
-        <PaperCard index={1} className="flex flex-col gap-5 p-6">
-          <div className="flex flex-wrap gap-3">
-            {JOB_STATUSES.map((s) => (
-              <JobSticker key={s} status={s} size="s" />
-            ))}
+    <Section title={title} aside={note && <span className="text-[0.84rem] text-quiet">{note}</span>} className="mb-12">
+      {children}
+    </Section>
+  );
+}
+
+export default function Kit() {
+  const toast = useToast();
+  const [me, setMe] = useState(ME);
+  const [tab, setTab] = useState<"review" | "plate" | "all">("review");
+  const [search, setSearch] = useState("");
+  const [material, setMaterial] = useState<string | null>(null);
+  const [colour, setColour] = useState<string | null>(null);
+  const [qty, setQty] = useState(1);
+  const [ticks, setTicks] = useState<Record<string, boolean>>({ a: true, b: false });
+  const [on, setOn] = useState(true);
+  const [drawer, setDrawer] = useState<Row | null>(null);
+  const [dialog, setDialog] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [pose, setPose] = useState<(typeof POSES)[number]>("idle");
+
+  // Table state: picked parts by id, open rows, sort.
+  const [picked, setPicked] = useState<Set<string>>(new Set(["p1", "p2"]));
+  const [open, setOpen] = useState<Set<string>>(new Set(["J-7K3QX"]));
+  const [sort, setSort] = useState<Sort>({ key: "submitted", dir: "desc" });
+  const jobChecked = (r: Row): Checked => {
+    const n = r.parts.filter((p) => picked.has(p.id)).length;
+    return n === 0 ? false : n === r.parts.length ? true : "some";
+  };
+  const setParts = (ids: string[], next: boolean) =>
+    setPicked((s) => {
+      const out = new Set(s);
+      ids.forEach((id) => (next ? out.add(id) : out.delete(id)));
+      return out;
+    });
+  const all: Checked = picked.size === 0 ? false : picked.size === ROWS.flatMap((r) => r.parts).length ? true : "some";
+  const pickedJobs = useMemo(() => ROWS.filter((r) => r.parts.some((p) => picked.has(p.id))).length, [picked]);
+
+  const columns: Column<Row>[] = [
+    { key: "thumb", header: "", width: "4.5rem", cell: (r) => <ThumbStack parts={r.parts.map((p) => ({ id: p.id, title: p.title, pictureUrl: null, colourHex: p.colourHex }))} size={36} /> },
+    { key: "code", header: "ID", width: "7rem", sort: "code", cell: (r) => <IdChip code={r.code} /> },
+    { key: "title", header: "Print", sort: "title", cell: (r) => <span className="block min-w-[9rem] font-semibold leading-snug">{r.title}</span> },
+    {
+      key: "owner",
+      header: "Owner",
+      sort: "owner",
+      cell: (r) => (
+        <span className="flex items-center gap-2 whitespace-nowrap">
+          <Creature seed={r.owner.id} size={24} still />
+          {r.owner.name}
+        </span>
+      ),
+    },
+    { key: "parts", header: "Parts", align: "right", width: "4.5rem", cell: (r) => <span className="tnum">{r.parts.length}</span> },
+    { key: "copies", header: "Copies", align: "right", width: "5rem", cell: (r) => <span className="tnum">{r.parts.reduce((n, p) => n + p.quantity, 0)}</span> },
+    {
+      key: "filament",
+      header: "Filament",
+      wide: true,
+      cell: (r) => (
+        <span className="flex gap-1">
+          {[...new Map(r.parts.map((p) => [p.colourHex + p.material, p])).values()].map((p) => (
+            <Tip key={p.id} text={`${p.material} · ${p.colourName}`}>
+              <span>
+                <Swatch hex={p.colourHex} />
+              </span>
+            </Tip>
+          ))}
+        </span>
+      ),
+    },
+    { key: "grams", header: "Weight", align: "right", wide: true, cell: (r) => <span className="tnum font-mono text-[0.84rem]">{r.grams} g</span> },
+    { key: "submitted", header: "Sent", sort: "submitted", wide: true, cell: (r) => <span className="text-quiet">{r.submitted}</span> },
+    {
+      key: "status",
+      header: "Status",
+      width: "10rem",
+      cell: (r) => {
+        const c = r.parts.reduce((s, p) => ({ printed: s.printed + p.counts.printed, printing: s.printing + p.counts.printing, planned: s.planned + p.counts.planned, waiting: s.waiting + p.counts.waiting }), { printed: 0, printing: 0, planned: 0, waiting: 0 });
+        return (
+          <span className="flex flex-col gap-1.5">
+            <JobBadge status={r.status} size="s" />
+            <CopyBlocks counts={c} size="s" className="max-w-[8rem]" />
+          </span>
+        );
+      },
+    },
+    { key: "plates", header: "Plates", wide: true, cell: (r) => <span className="flex flex-wrap gap-1">{r.plates.length ? r.plates.map((p) => <Tag key={p} tone="link">{p}</Tag>) : <span className="text-faint">—</span>}</span> },
+  ];
+
+  return (
+    <AppShell me={me} counts={{ queue: 23, review: 11 }} onBuddy={(b) => setMe((m) => ({ ...m, buddyOn: b }))} onLogout={() => toast.note("Logging out goes to the sign-in screen.")}>
+      <Page title="Design kit" kicker="Pretty Print v2" lead="Every part of the pixel workshop look on one page. Nothing here talks to the server." scene="print" wide actions={<Button kind="main" icon="upload" onClick={() => cheerBuddy()}>Main action</Button>}>
+        <Block title="Logo">
+          <div className="flex flex-wrap items-center gap-6">
+            <Card className="p-5">
+              <Logo withName size={32} />
+            </Card>
+            <div className="bg-night p-5">
+              <Logo withName tone="dark" size={32} />
+            </div>
+            <Card className="p-5">
+              <Logo size={64} />
+            </Card>
           </div>
-          <div className="flex flex-wrap gap-3">
-            <JobSticker status={status} onChange={setStatus} />
-            <PlateSticker status="ready" onChange={() => {}} />
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button kind="main" size="l" icon="plane" onClick={() => say("Sent! It is in the queue.")}>
-              Send it
-            </Button>
-            <Button onClick={() => oops("That file does not look like a real STL.")}>Plain</Button>
-            <Button disabled>Off</Button>
-            <Button kind="main" onClick={() => setOpen(true)}>
-              Open
-            </Button>
-            <IconButton icon="flat" label="Lay flat" />
-            <IconButton icon="turn" label="Turn" on />
-          </div>
-          <div className="flex flex-wrap gap-3">
-            {ICONS.map((i) => (
-              <Doodle key={i} name={i} size={28} />
-            ))}
-          </div>
-          <ModelDrawing url={hook} format="stl" colour={hex ?? "#3b7dd8"} label="a hook" className="h-72" />
-        </PaperCard>
-      </div>
-      <ul className="card-grid mt-12">
-        {FILAMENTS[0]!.colours.slice(0, 5).map((c, i) => (
-          <li key={c.id}>
-            <PaperCard
-              index={i}
-              panel={panelFor(c.hex)}
-              picked={i === 1}
-              picture={<ModelDrawing url={hook} format="stl" colour={c.hex} label="a hook" className="absolute inset-x-4 bottom-4 top-[56px]" />}
-              sticker={<JobSticker status={JOB_STATUSES[i]!} onChange={() => {}} />}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <h2 className="text-[1.2rem]">Coat hook</h2>
-                <span className="count text-[1.35rem]">×3</span>
+        </Block>
+
+        <Block title="Type and colour">
+          <Card className="grid gap-6 p-6 lg:grid-cols-2">
+            <div className="flex flex-col gap-3">
+              <h1 className="font-pixel text-[2.4rem] leading-none">Page titles in Pixelify</h1>
+              <p className="text-[1.05rem]">Everything you read is Figtree: forms, tables, notes. It stays calm and legible at every size.</p>
+              <p className="text-quiet">Quiet text for hints and secondary facts.</p>
+              <p>
+                IDs and measurements are mono: <span className="font-mono">J-7K3QX</span> · <span className="font-mono">84 g</span> · <span className="font-mono">P-3H7KD-07</span>
+              </p>
+            </div>
+            <div className="grid grid-cols-4 gap-2 text-[0.75rem] font-semibold">
+              {[
+                ["Ink", "bg-text text-white"],
+                ["Night", "bg-night text-white"],
+                ["Flame", "bg-flame"],
+                ["Link", "bg-link text-white"],
+                ["Waiting", "bg-wait text-white"],
+                ["Plate", "bg-plan text-white"],
+                ["Printing", "bg-run"],
+                ["Done", "bg-done text-white"],
+                ["Sent back", "bg-back text-white"],
+                ["Ground", "bg-ground"],
+                ["Rule", "bg-rule"],
+                ["Card", "bg-card"],
+              ].map(([n, c]) => (
+                <div key={n} className={`px flex h-14 items-end p-2 ${c}`}>
+                  {n}
+                </div>
+              ))}
+            </div>
+          </Card>
+        </Block>
+
+        <Block title="Icons" note="12 × 12 pixels, shown at 24 px">
+          <Card className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-1 p-4">
+            {ICON_NAMES.map((n) => (
+              <div key={n} className="flex flex-col items-center gap-1.5 py-2 text-[0.74rem] text-quiet hover:bg-well hover:text-text">
+                <PixelIcon name={n} size={24} className="text-text" />
+                {n}
               </div>
-              <p className="mt-1 text-pencil">{c.name} PLA for Demo Member</p>
-              <p className="code mt-3">PP-10{i}</p>
-            </PaperCard>
-          </li>
-        ))}
-      </ul>
-      <p className="display mt-10 text-[2.4rem]">
-        What shall we <Scribble>print</Scribble>?
-      </p>
-      <div className="mt-6 flex items-center gap-3">
-        {FILAMENTS[0]!.colours.map((c) => (
-          <Swatch key={c.id} colour={c.hex} />
-        ))}
-        <Swatch colour={null} />
-      </div>
-      <Dialog open={open} onClose={() => setOpen(false)} title="Send it back?">
-        <NoteBox label="What needs fixing?" value="" onChange={() => {}} />
+            ))}
+          </Card>
+        </Block>
+
+        <Block title="Buttons" note="Main buttons spark when pressed">
+          <Card className="flex flex-col gap-5 p-6">
+            <div className="flex flex-wrap items-center gap-3">
+              <Button kind="main" icon="send" size="l">
+                Send to queue
+              </Button>
+              <Button kind="main" icon="plate">
+                Add to plate
+              </Button>
+              <Button icon="download">Download</Button>
+              <Button kind="ghost" icon="pencil">
+                Edit
+              </Button>
+              <Button kind="danger" icon="trash">
+                Remove
+              </Button>
+              <Button disabled>Disabled</Button>
+              <Button
+                kind="main"
+                busy={busy ? "Sending" : false}
+                onClick={() => {
+                  setBusy(true);
+                  setTimeout(() => setBusy(false), 1800);
+                }}
+              >
+                Try busy
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button size="s">Small</Button>
+              <Button size="m">Medium</Button>
+              <Button size="l">Large</Button>
+              <IconButton icon="dots" label="More" />
+              <IconButton icon="pencil" label="Edit" kind="plain" />
+              <IconButton icon="trash" label="Remove" kind="danger" />
+              <div className="flex items-center gap-2 bg-night p-2">
+                <Button kind="dark" icon="logout" size="s">
+                  Log out
+                </Button>
+              </div>
+            </div>
+          </Card>
+        </Block>
+
+        <Block title="Form fields" note="Colour stays locked until a material is picked">
+          <Card className="grid gap-5 p-6 md:grid-cols-2 xl:grid-cols-3">
+            <TextField label="Print name" placeholder="Robot arm gripper" hint="What should we call it?" />
+            <TextField label="With a problem" defaultValue="x" error="Give it a longer name." />
+            <TextField label="Disabled" disabled value="Can't change this" readOnly />
+            <Select
+              label="Material"
+              value={material}
+              onChange={(m) => {
+                setMaterial(m);
+                setColour(null);
+              }}
+              placeholder="Pick a material"
+              options={FILAMENTS.map((f) => ({ value: f.id, label: f.label, hint: f.hint }))}
+            />
+            <ColourSelect colours={filamentById(material)?.colours ?? null} value={colour} onChange={setColour} />
+            <NumberField label="Quantity" value={qty} onChange={setQty} max={50} hint="How many copies" />
+            <TextArea label="Note for the admins" optional placeholder="Anything we should know?" />
+            <div className="flex flex-col gap-3">
+              <span className="text-[0.86rem] font-semibold">Search</span>
+              <SearchField value={search} onChange={setSearch} placeholder="Search by print, person or ID" />
+            </div>
+            <div className="flex flex-col gap-3">
+              <span className="text-[0.86rem] font-semibold">Tick boxes and switches</span>
+              <Checkbox checked={ticks.a!} onChange={(v) => setTicks((t) => ({ ...t, a: v }))} label="Ticked" showLabel />
+              <Checkbox checked={ticks.b!} onChange={(v) => setTicks((t) => ({ ...t, b: v }))} label="Not ticked" showLabel />
+              <Checkbox checked="some" onChange={() => {}} label="Some of its parts" showLabel />
+              <Switch on={on} onChange={setOn} label="Show my buddy" />
+            </div>
+          </Card>
+          <div className="mt-5 flex flex-wrap items-center gap-4">
+            <Tabs
+              label="Filter"
+              value={tab}
+              onChange={setTab}
+              items={[
+                { value: "review", label: "In review", count: 11 },
+                { value: "plate", label: "On a plate", count: 6 },
+                { value: "all", label: "All", count: 70 },
+              ]}
+            />
+            <Tabs
+              label="Plates"
+              size="s"
+              value={tab}
+              onChange={setTab}
+              items={[
+                { value: "review", label: "PLA · Black", lead: <Swatch hex="#2b2b2b" size={10} /> },
+                { value: "plate", label: "PETG · White", lead: <Swatch hex="#f7f5ee" size={10} /> },
+                { value: "all", label: "PLA · Orange", lead: <Swatch hex="#ff8c2b" size={10} /> },
+              ]}
+            />
+          </div>
+        </Block>
+
+        <Block title="Statuses, tags and IDs" note="Never colour alone: every badge says its word">
+          <Card className="flex flex-col gap-4 p-6">
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(JOB_LABEL) as JobStatus[]).map((s) => (
+                <JobBadge key={s} status={s} />
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(PLATE_LABEL) as PlateStatus[]).map((s) => (
+                <PlateBadge key={s} status={s} />
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Tag>3 parts</Tag>
+              <Tag tone="flame">You</Tag>
+              <Tag tone="link">P-3H7KD</Tag>
+              <Tag tone="dark">Admin</Tag>
+              <Badge tone="done">Custom</Badge>
+              <IdChip code="J-7K3QX" />
+              <IdChip code="P-3H7KD-07" />
+              <FilamentChip material="PETG" colourName="White" colourHex="#f7f5ee" />
+              <FilamentChip material="PLA" colourName="Orange" colourHex="#ff8c2b" />
+            </div>
+            <div className="flex flex-wrap items-end gap-3">
+              {ROWS.slice(0, 4).flatMap((r) => r.parts).map((p) => (
+                <PartThumb key={p.id} part={{ id: p.id, title: p.title, pictureUrl: null, colourHex: p.colourHex }} size={64} />
+              ))}
+              <ThumbStack parts={ROWS[0]!.parts.map((p) => ({ id: p.id, title: p.title, pictureUrl: null, colourHex: p.colourHex }))} size={48} />
+            </div>
+          </Card>
+        </Block>
+
+        <Block title="Progress" note="One block per copy, up to 24">
+          <Card className="grid gap-5 p-6 md:grid-cols-2">
+            <div className="flex flex-col gap-4">
+              {COUNT_EXAMPLES.map(([label, c]) => (
+                <div key={label} className="grid grid-cols-[9rem_1fr] items-center gap-3">
+                  <span className="text-[0.86rem] text-quiet">{label}</span>
+                  <CopyBlocks counts={c} />
+                </div>
+              ))}
+              <BlocksKey />
+            </div>
+            <div className="flex flex-col gap-5">
+              <PrintProgress counts={{ printed: 3, printing: 1, planned: 0, waiting: 1 }} />
+              <div>
+                <div className="mb-1.5 flex justify-between text-[0.86rem]">
+                  <span className="font-semibold">P-2MK8C on the P2S</span>
+                  <span className="tnum font-mono text-quiet">62%</span>
+                </div>
+                <PercentBar percent={62} />
+              </div>
+              <div className="flex flex-col gap-2">
+                <Skeleton className="h-5 w-2/3" />
+                <Skeleton className="h-5 w-1/2" />
+              </div>
+            </div>
+          </Card>
+        </Block>
+
+        <Block title="Stats">
+          <Stats>
+            <StatTile label="Prints in the queue" value={23} hint="11 waiting for a plate" tone="flame" icon={<PixelIcon name="queue" size={18} />} />
+            <StatTile label="Parts waiting" value={64} hint="copies not on a plate yet" tone="plan" icon={<PixelIcon name="cube" size={18} />} />
+            <StatTile label="Printing now" value={2} hint="on 2 printers" tone="run" icon={<PixelIcon name="printer" size={18} />} />
+            <StatTile label="Done this week" value={41} hint="parts printed" tone="done" icon={<PixelIcon name="check" size={18} />} />
+          </Stats>
+        </Block>
+
+        <Block title="Queue rows" note="Only place, ID and name. Your own rows are marked.">
+          <Card className="divide-y divide-rule/70">
+            {[
+              [1, "J-9WQ1Z", "Phone stand v3", false],
+              [2, "J-7K3QX", "Robot arm gripper", true],
+              [3, "J-4RT2M", "Desk cable clips", false],
+            ].map(([place, code, title, mine]) => (
+              <div key={code as string} className={`flex items-center gap-4 px-4 py-3 ${mine ? "bg-flame-wash/50" : ""}`}>
+                <span className="w-10 font-pixel text-[1.4rem] text-quiet tnum">{String(place).padStart(2, "0")}</span>
+                <IdChip code={code as string} />
+                <span className="flex-1 font-semibold">{title as string}</span>
+                {mine && (
+                  <span className="flex items-center gap-2">
+                    <Tag tone="flame">You</Tag>
+                    <Creature seed={me.id} size={24} still />
+                  </span>
+                )}
+              </div>
+            ))}
+          </Card>
+        </Block>
+
+        <Block title="Table" note="Tick a row to pick all its parts; open it to pick some">
+          <div className="mb-3 flex flex-wrap items-center gap-3">
+            <SearchField value={search} onChange={setSearch} placeholder="Search by print, person or ID" className="w-[22rem] max-w-full" />
+            <Tabs
+              label="Status"
+              value={tab}
+              onChange={setTab}
+              items={[
+                { value: "review", label: "In review", count: 11 },
+                { value: "plate", label: "On a plate", count: 6 },
+                { value: "all", label: "All", count: 70 },
+              ]}
+            />
+          </div>
+          <DataTable
+            caption="All prints"
+            rows={ROWS}
+            rowKey={(r) => r.code}
+            columns={columns}
+            sort={sort}
+            onSort={setSort}
+            active={drawer?.code}
+            onRowClick={setDrawer}
+            open={open}
+            onOpenToggle={(k) =>
+              setOpen((s) => {
+                const out = new Set(s);
+                if (!out.delete(k)) out.add(k);
+                return out;
+              })
+            }
+            select={{
+              checked: jobChecked,
+              label: (r) => `Pick ${r.title}`,
+              onToggle: (r, next) => setParts(r.parts.map((p) => p.id), next),
+              all,
+              onAll: (next) => setParts(ROWS.flatMap((r) => r.parts.map((p) => p.id)), next),
+            }}
+            subRows={(r) =>
+              r.parts.map((p) => ({
+                key: p.id,
+                checked: picked.has(p.id),
+                label: `Pick ${p.title}`,
+                onToggle: (next) => setParts([p.id], next),
+                cells: {
+                  thumb: <PartThumb part={{ id: p.id, title: p.title, pictureUrl: null, colourHex: p.colourHex }} size={32} />,
+                  code: <IdChip code={`${r.code}-${p.n}`} />,
+                  title: <span className="whitespace-nowrap text-quiet">{p.title}</span>,
+                  copies: <span className="tnum">{p.quantity}</span>,
+                  filament: <FilamentChip material={p.material} colourName={p.colourName} colourHex={p.colourHex} />,
+                  status: <CopyBlocks counts={p.counts} size="s" className="max-w-[8rem]" />,
+                },
+              }))
+            }
+          />
+          <Pager page={1} pages={2} total={70} onPage={() => {}} />
+          <SelectionBar
+            count={picked.size}
+            summary={
+              <span>
+                parts from <b>{pickedJobs}</b> prints
+              </span>
+            }
+            onClear={() => setPicked(new Set())}
+          >
+            <Button kind="main" size="s" icon="plate">
+              Add to plate
+            </Button>
+          </SelectionBar>
+        </Block>
+
+        <Block title="Drawer, dialog and toasts">
+          <Card className="flex flex-wrap gap-3 p-6">
+            <Button onClick={() => setDrawer(ROWS[1]!)}>Open a drawer</Button>
+            <Button onClick={() => setDialog(true)}>Open a dialog</Button>
+            <Button onClick={() => toast.say("J-7K3QX is in the queue. You're 4th.")}>Good toast</Button>
+            <Button onClick={() => toast.oops(new Error("That file is over the 200 MB limit."))}>Bad toast</Button>
+            <Button onClick={() => toast.note("P-3H7KD is being sliced.")}>Plain toast</Button>
+            <Button onClick={() => cheerBuddy()}>Buddy: cheer</Button>
+            <Button onClick={() => sadBuddy()}>Buddy: sad</Button>
+          </Card>
+        </Block>
+
+        <Block title="Creatures" note="Made from each person's ID. Click a pose.">
+          <div className="mb-3 flex flex-wrap gap-2">
+            {POSES.map((p) => (
+              <Button key={p} size="s" kind={p === pose ? "main" : "plain"} onClick={() => setPose(p)}>
+                {p}
+              </Button>
+            ))}
+          </div>
+          <Card className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2 p-4">
+            {SEEDS.map((s) => {
+              const g = genomeOf(s);
+              return (
+                <div key={s} className="flex flex-col items-center gap-1 py-3 text-center">
+                  <Creature seed={s} size={72} pose={pose} />
+                  <span className="text-[0.86rem] font-semibold">{g.name}</span>
+                  <span className="font-mono text-[0.72rem] text-faint">{s}</span>
+                </div>
+              );
+            })}
+          </Card>
+          <div className="mt-4 flex flex-wrap items-end gap-5 bg-night p-5">
+            {BODY_NAMES.map((b) => {
+              const g = withBody(genomeOf(me.id), b);
+              return (
+                <div key={b} className="flex flex-col items-center gap-1 text-[0.74rem] text-white/60">
+                  <Sprite grid={framesOf(g).idle0} palette={paletteOf(g)} size={48} />
+                  {b}
+                </div>
+              );
+            })}
+          </div>
+          <div className="mt-4 flex items-end gap-4">
+            {[24, 32, 48, 72, 96].map((s) => (
+              <div key={s} className="flex flex-col items-center gap-1 text-[0.74rem] text-quiet">
+                <Creature seed={me.id} size={s} />
+                {s}px
+              </div>
+            ))}
+          </div>
+        </Block>
+
+        <Block title="Background drawings" note="Soft on the page, light on the sidebar">
+          <div className="grid gap-4 lg:grid-cols-2">
+            {SCENES.map((s) => (
+              <div key={s} className="flex flex-col gap-1.5">
+                <span className="text-[0.84rem] font-semibold text-quiet">{s}</span>
+                <div className="px ground relative isolate h-[220px] overflow-hidden">
+                  <Backdrop scene={s} />
+                </div>
+              </div>
+            ))}
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[0.84rem] font-semibold text-quiet">signin · night</span>
+              <div className="relative isolate h-[220px] overflow-hidden bg-night">
+                <Backdrop scene="signin" tone="night" />
+              </div>
+            </div>
+          </div>
+        </Block>
+
+        <Block title="Empty and waiting states">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <Card className="p-6">
+              <EmptyState art="queue-empty" title="The queue is empty">
+                Nothing waiting. Send a print and it starts right away.
+              </EmptyState>
+            </Card>
+            <Card className="p-6">
+              <EmptyState art="no-results" title="No prints match">
+                Try another name, or clear the filters.
+              </EmptyState>
+            </Card>
+            <Card className="p-6">
+              <EmptyState art="no-prints" title="No prints yet" action={<Button kind="main" icon="upload">Add a file</Button>}>
+                Your prints show up here once you send one.
+              </EmptyState>
+            </Card>
+            <Card className="p-6">
+              <EmptyState art="error" title="Pretty Print is not answering">
+                Give it a moment, then reload.
+              </EmptyState>
+            </Card>
+            <Card className="p-6">
+              <EmptyState art="loading" title="Loading the queue" />
+            </Card>
+          </div>
+        </Block>
+      </Page>
+
+      <Drawer
+        open={Boolean(drawer)}
+        onClose={() => setDrawer(null)}
+        title={drawer?.title ?? ""}
+        kicker={
+          drawer && (
+            <>
+              <IdChip code={drawer.code} />
+              <JobBadge status={drawer.status} size="s" />
+            </>
+          )
+        }
+        footer={
+          <>
+            <Button kind="danger" icon="back">
+              Send back
+            </Button>
+            <Button kind="main" icon="plate">
+              Add to plate
+            </Button>
+          </>
+        }
+      >
+        {drawer && (
+          <div className="flex flex-col gap-6">
+            <div className="flex items-center gap-3">
+              <Creature seed={drawer.owner.id} size={48} />
+              <div>
+                <div className="font-semibold">{drawer.owner.name}</div>
+                <div className="text-[0.86rem] text-quiet">sent {drawer.submitted}</div>
+              </div>
+            </div>
+            {drawer.parts.map((p) => (
+              <Card key={p.id} className="flex gap-4 p-4">
+                <PartThumb part={{ id: p.id, title: p.title, pictureUrl: null, colourHex: p.colourHex }} size={96} />
+                <dl className="grid flex-1 grid-cols-2 gap-3">
+                  <Fact label="File">{p.title}</Fact>
+                  <Fact label="Copies">{p.quantity}</Fact>
+                  <Fact label="Filament">
+                    <FilamentChip material={p.material} colourName={p.colourName} colourHex={p.colourHex} />
+                  </Fact>
+                  <Fact label="Progress">
+                    <PrintProgress counts={p.counts} />
+                  </Fact>
+                </dl>
+              </Card>
+            ))}
+          </div>
+        )}
+      </Drawer>
+
+      <Dialog
+        open={dialog}
+        onClose={() => setDialog(false)}
+        title="Send it back?"
+        footer={
+          <>
+            <Button onClick={() => setDialog(false)}>Keep it</Button>
+            <Button kind="danger" icon="back" onClick={() => setDialog(false)}>
+              Send back
+            </Button>
+          </>
+        }
+      >
+        <p className="mb-4 text-quiet">Say what needs fixing. It's all they will see.</p>
+        <TextArea label="What needs fixing" hideLabel placeholder="The walls are too thin to print. Make them at least 1.2 mm." />
       </Dialog>
-    </Page>
+    </AppShell>
   );
 }

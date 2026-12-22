@@ -8,6 +8,7 @@ import { queryClient } from "@client/lib/data";
 import { router } from "@client/router";
 
 import { Notes } from "./components/toast";
+import { Toaster } from "./ui/toast";
 import "./styles.css";
 
 createRoot(document.getElementById("root")!).render(
@@ -15,7 +16,9 @@ createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
       <MotionConfig reducedMotion="user">
         <Notes>
-          <RouterProvider router={router} />
+          <Toaster>
+            <RouterProvider router={router} />
+          </Toaster>
         </Notes>
       </MotionConfig>
     </QueryClientProvider>
