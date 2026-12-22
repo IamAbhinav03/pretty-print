@@ -29,11 +29,22 @@ export type Draft = {
   weight: { material: string; grams: number | null; size: Size3 | null } | null;
   /** Measured from the model itself, in mm. */
   size: Size3 | null;
+  /** A small drawing in its colour (an object URL), once drawn. */
+  picture: string | null;
+  /** Why the model could not be read here. */
+  broken: string | null;
   /** What the server said was wrong with this part. */
   problem: string | null;
 };
 
-export type DraftChange = Partial<Pick<Draft, "quantity" | "material" | "colourName" | "weight" | "size" | "problem">>;
+export type DraftChange = Partial<Pick<Draft, "quantity" | "material" | "colourName" | "weight" | "size" | "picture" | "broken" | "problem">>;
+
+/** Let go of a file still on this computer: its object URL and the model read from it. */
+export function forget({ url, format }: Pick<Draft, "url" | "format">) {
+  URL.revokeObjectURL(url);
+  // Loaded already by whoever drew it; imported here so the page itself stays light.
+  void import("@shared/geometry/load").then(({ evictModel }) => evictModel(url, format));
+}
 
 let made = 0;
 
@@ -64,9 +75,9 @@ export function useParts() {
     [patch],
   );
 
-  /** Takes the files it can; says why it left any out. */
+  /** Takes the files it can; says why it left any out, and which it took. */
   const add = useCallback(
-    (files: File[]): string | null => {
+    (files: File[]): { problem: string | null; added: string[] } => {
       const problems: string[] = [];
       const room = MAX_PARTS - drafts.length;
       const fresh: Draft[] = [];
@@ -92,6 +103,8 @@ export function useParts() {
             colourName: null,
             weight: null,
             size: null,
+            picture: null,
+            broken: null,
             problem: null,
           });
         }
@@ -100,7 +113,7 @@ export function useParts() {
         setDrafts((list) => [...list, ...fresh]);
         for (const d of fresh) send(d.key, d.file);
       }
-      return problems.length ? problems.join(" ") : null;
+      return { problem: problems.length ? problems.join(" ") : null, added: fresh.map((d) => d.key) };
     },
     [drafts.length, send],
   );
@@ -114,7 +127,7 @@ export function useParts() {
           const touched = next.quantity !== undefined || next.material !== undefined || next.colourName !== undefined;
           const out = { ...d, ...next, problem: "problem" in next ? (next.problem ?? null) : touched ? null : d.problem };
           // A new material keeps the colour only if it comes in it too.
-          if (next.material !== undefined && next.material !== d.material && !colourOf(next.material, d.colourName)) out.colourName = null;
+          if (next.material !== undefined && next.material !== d.material && !colourOf(next.material, out.colourName)) out.colourName = null;
           return out;
         }),
       ),
@@ -126,7 +139,7 @@ export function useParts() {
     controls.current.delete(key);
     setDrafts((list) => {
       const gone = list.find((d) => d.key === key);
-      if (gone) URL.revokeObjectURL(gone.url);
+      if (gone) forget(gone);
       return list.filter((d) => d.key !== key);
     });
   }, []);
@@ -141,17 +154,22 @@ export function useParts() {
     [drafts, patch, send],
   );
 
-  /** Start again. The sent files stay on the server; their object URLs are let go by whoever still draws them. */
+  /** Start again. The sent files stay on the server; their object URLs are let go (with `forget`) by whoever still draws them. */
   const clear = useCallback(() => {
     controls.current.forEach((c) => c.abort());
     controls.current.clear();
     setDrafts([]);
   }, []);
 
-  // Leaving the page mid-upload stops it.
+  // Leaving the page stops any upload and lets go of the files still here.
+  const live = useRef(drafts);
+  live.current = drafts;
   useEffect(() => {
     const all = controls.current;
-    return () => all.forEach((c) => c.abort());
+    return () => {
+      all.forEach((c) => c.abort());
+      live.current.forEach(forget);
+    };
   }, []);
 
   return { drafts, add, change, remove, retry, clear, setDrafts };
