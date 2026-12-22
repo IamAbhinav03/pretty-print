@@ -16,7 +16,8 @@ import { CLONE, REMOVE, TOOLS, type Tool } from "./tools";
 const BUTTON =
   "wiggle-on-hover inline-flex h-10 min-w-10 select-none items-center justify-center gap-1.5 rounded-[9px_4px_8px_5px/5px_8px_4px_9px] px-2.5 text-[0.88rem] font-semibold leading-none text-text transition-colors sm:px-3";
 const ON = "bg-flame-wash shadow-[inset_0_-3px_0_var(--color-flame)]";
-const OFF = "cursor-not-allowed text-faint";
+// Clearly faded until an object is picked; the line under the bar says why.
+const OFF = "cursor-not-allowed text-faint opacity-45";
 
 /** One button of the bar. `why` is set while it can't be used, and shows as its tooltip. */
 function BarButton({
