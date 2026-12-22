@@ -27,6 +27,8 @@ type Props = {
   /** `adding`: shift, cmd or ctrl was held, so it joins (or leaves) the selection instead of replacing it. */
   onPick: (adding: boolean) => void;
   onHit?: (kind: "down" | "move" | "out" | "click", hit: Hit) => void;
+  /** Pressed with the right button: the stage opens this object's menu if the press does not drag. */
+  onRightPress?: () => void;
   /** Paint and highlights, in the model's own coordinates. */
   overlays?: Array<{ geometry: BufferGeometry; colour: string }>;
   /** The Turn rings take over this group while they are in use. */
@@ -39,7 +41,7 @@ type Props = {
  * pointer across the bed, and lands where you let go. Whenever its spot
  * changes for another reason it glides there.
  */
-export function Thing({ placed, colour, look, mode, onDrag, onDrop, onPick, onHit, overlays, pivotRef, turning }: Props) {
+export function Thing({ placed, colour, look, mode, onDrag, onDrop, onPick, onHit, onRightPress, overlays, pivotRef, turning }: Props) {
   const { model, transform } = placed;
   const { geometry } = model;
   const get = useThree((s) => s.get);
@@ -183,6 +185,12 @@ export function Thing({ placed, colour, look, mode, onDrag, onDrop, onPick, onHi
         if (pivotRef) pivotRef.current = group;
       }}
       onPointerDown={(e) => {
+        if (e.button === 2) {
+          // Only the nearest object answers; the view still turns on a right-drag (the controls are not ours to stop).
+          e.stopPropagation();
+          onRightPress?.();
+          return;
+        }
         pressed(e);
         hit("down", e);
       }}

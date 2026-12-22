@@ -4,6 +4,7 @@ import { Link } from "react-router";
 
 import {
   RequestError,
+  arrangePlate,
   keys,
   request,
   savePlatePicture,
@@ -22,6 +23,7 @@ import { PlateBadge } from "@client/ui/badge";
 import { Button, IconButton } from "@client/ui/button";
 import { cheerBuddy, sadBuddy } from "@client/ui/creature";
 import { TextField } from "@client/ui/fields";
+import type { MenuEntry } from "@client/ui/context-menu";
 import { Dialog } from "@client/ui/overlay";
 import { FilamentChip, type Thumbable } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
@@ -30,24 +32,26 @@ import { Page } from "@client/ui/shell";
 import { Card } from "@client/ui/surface";
 import { Tabs } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
-import type { AfterSave, NewPlateInput, PartView, PlateDetail, PrintOptions, SendInput } from "@shared/api";
+import type { AfterSave, ArrangeInput, NewPlateInput, PartView, PlateDetail, PrintOptions, SendInput } from "@shared/api";
 import { DEFAULT_PLATE_NAME, PLATE_NAME_MAX, tidyPlateName } from "@shared/plate-name";
 import type { SupportPaint } from "@shared/geometry/paint";
 import { matrixOf } from "@shared/geometry/placement";
 import { PRINTER_BEDS } from "@shared/geometry/printers";
 import type { Quat, Vec2 } from "@shared/geometry/types";
 
-import type { Tool } from "./bubble";
 import { startChoices, type Choices } from "./choices";
-import { isExtra, orderCopies } from "./copies";
+import { cloneNumber, isExtra, orderCopies } from "./copies";
 import { useHistory } from "./use-history";
-import { TROUBLE_WORD, addCopies, misfits, moveTo, placeAll, refit, removeCopies, settle, startLayout, tidy, troubles, turn, whyNot, type Models, type StartPart } from "./layout";
+import { bedMenu, keyWords, objectMenu } from "./menus";
+import { TROUBLE_WORD, addCopies, arranged, cloneCopies, copyId, misfits, moveTo, placeAll, refit, removeCopies, setPaint, settle, startLayout, tidy, troubles, turn, whyNot, type Models, type StartPart } from "./layout";
 import { ObjectList, type ObjectRow } from "./objects";
 import { Panel } from "./panel";
 import { Picker, type Offer, type Pick } from "./picker";
 import { stepFor } from "./save-plan";
 import { PlateNews, SlicedPane, newsOf } from "./sliced-pane";
 import { Stage } from "./stage";
+import { Toolbar } from "./toolbar";
+import { toolForKey, toolInfo, type Tool } from "./tools";
 import { SendOptionsDialog, sliceAndSendWords } from "../plate/send";
 import { cannotSend, printerProblem } from "../plate/words";
 import { SliceWord } from "../sliced/slicing-card";
@@ -64,9 +68,14 @@ export { waitingNumbers } from "./copies";
 /** A ghost button that cannot be pressed just fades, without the grey box. */
 const QUIET_OFF = "disabled:bg-transparent! disabled:shadow-none! disabled:opacity-60";
 
+const TURN_KEY = "pp-arrange-turn";
+
 const thumbOf = (part: PartView): Thumbable => ({ id: part.id, title: part.modelName, pictureUrl: part.pictureUrl, colourHex: part.colourHex });
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** How the menus write the keys. */
+const KEYS = keyWords(typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent));
 
 /** Typing somewhere, or in a dialog or menu: leave the keys alone. */
 function busyElsewhere(target: EventTarget | null) {
@@ -225,7 +234,82 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     );
   };
 
-  const arrange = () => change(tab, (l) => settle(tidy(l), models, bed));
+  /* ----- clone ----- */
+
+  /** The copy numbers for clones of these objects, or why not. Taken from the waiting copies first, then extras. */
+  const planClone = (copyIds: string[]): { wanted: Array<{ of: string; n: number }> } | { why: string } => {
+    const wanted: Array<{ of: string; n: number }> = [];
+    const added = new Map<string, number[]>();
+    for (const id of copyIds) {
+      const copy = layout.copies.find((c) => c.id === id);
+      const part = copy && partOf(copy.partId);
+      if (!copy || !part) return { why: "That object is not on the plate." };
+      const got = cloneNumber(part, known.get(part.id)?.pool ?? [], onBuilder(part.id), added.get(part.id));
+      if ("why" in got) return got;
+      added.set(part.id, [...(added.get(part.id) ?? []), got.n]);
+      wanted.push({ of: id, n: got.n });
+    }
+    return { wanted };
+  };
+  const cloneOf = (copyIds: string[]) => {
+    const plan = planClone(copyIds);
+    if ("why" in plan) return toast.note(plan.why);
+    const { wanted } = plan;
+    setKnown((before) => {
+      const next = new Map(before);
+      for (const w of wanted) {
+        const partId = layout.copies.find((c) => c.id === w.of)!.partId;
+        const had = next.get(partId);
+        if (had) next.set(partId, { ...had, pool: [...new Set([...had.pool, w.n])] });
+      }
+      return next;
+    });
+    change(tab, (l) => cloneCopies(l, wanted, models, bed));
+    setSelected(new Set(wanted.map((w) => copyId(layout.copies.find((c) => c.id === w.of)!.partId, w.n))));
+    setTool(null);
+    const extra = wanted.filter((w) => isExtra(w.n, partOf(layout.copies.find((c) => c.id === w.of)!.partId)?.quantity ?? Infinity)).length;
+    toast.note(`${wanted.length === 1 ? "Cloned it" : `Cloned ${wanted.length} objects`}.${extra ? ` ${extra === 1 ? "It is an extra copy" : "They are extra copies"}, on top of what the job asked for.` : ""}`);
+  };
+
+  /* ----- auto-arrange ----- */
+
+  const [turnToFit, setTurnToFit] = useState(() => {
+    try {
+      return sessionStorage.getItem(TURN_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const rememberTurn = (on: boolean) => {
+    setTurnToFit(on);
+    try {
+      sessionStorage.setItem(TURN_KEY, on ? "1" : "0");
+    } catch {}
+  };
+
+  /** Bambu Studio's arranger through the server; if it can't, the arranger here does it. One undoable change either way. */
+  const arrange = async () => {
+    const key = tab;
+    const items = checks[key]!.placed;
+    try {
+      const input: ArrangeInput = {
+        printerCode: choices[key]!.printerCode,
+        rotate: turnToFit,
+        objects: items.map((p) => ({ key: p.copy.id, partId: p.copy.partId, matrix: matrixOf(p.transform) })),
+      };
+      const result = await arrangePlate(input);
+      const matrices = Object.fromEntries(result.placements.map((p) => [p.key, p.matrix]));
+      change(key, (l) => arranged(l, matrices, result.left, models, bedOf(key)));
+      toast.note(
+        result.left.length
+          ? `Arranged what fits. ${plural(result.left.length, "object")} did not fit on the bed and ${result.left.length === 1 ? "waits" : "wait"} beside it. Undo puts everything back.`
+          : `Arranged ${plural(items.length, "object")}. Undo puts them back.`,
+      );
+    } catch {
+      change(key, (l) => settle(tidy(l), models, bedOf(key)));
+      toast.note("Bambu Studio's arranger was not available, so the objects were tidied here instead. Undo puts them back.");
+    }
+  };
 
   const choose = (next: Choices) => {
     const now = choices[tab]!;
@@ -277,7 +361,16 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     else if (mod && key === "a") setSelected(new Set(layout.copies.map((c) => c.id)));
     else if (mod && key === "z" && !e.shiftKey) undo(tab);
     else if (mod && ((key === "z" && e.shiftKey) || key === "y")) redo(tab);
-    else if (e.key === "Escape" && !tool && picked.size) setSelected(new Set());
+    else if (e.key === "Escape" && tool) setTool(null);
+    else if (e.key === "Escape" && picked.size) setSelected(new Set());
+    else if (!mod && !e.altKey && !e.shiftKey && toolForKey(key)) {
+      const wanted = toolForKey(key)!;
+      if (wanted === "clone") {
+        if (!picked.size) return;
+        cloneOf([...picked]);
+      } else if (picked.size === 1) setTool(tool === wanted ? null : wanted);
+      else return;
+    }
     else return;
     e.preventDefault();
   };
@@ -359,10 +452,10 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       settings: c.settings,
       notes: c.notes,
       // The job's own copies first, then the extra ones (numbered past the quantity), and how many are extra.
-      parts: Object.keys(l.poses).map((partId) => {
+      parts: Object.keys(l.paint).map((partId) => {
         const mine = items.filter((p) => p.copy.partId === partId).map((p) => ({ n: p.copy.n, matrix: matrixOf(p.transform) }));
         const { ordered, extras } = orderCopies(mine, partOf(partId)?.quantity ?? Infinity);
-        return { partId, paint: l.poses[partId]!.paint, matrices: ordered.map((c) => c.matrix), extras };
+        return { partId, paint: l.paint[partId]!, matrices: ordered.map((c) => c.matrix), extras };
       }),
     };
   };
@@ -550,6 +643,35 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   ]);
   const copies = filled.reduce((sum, t) => sum + layouts[t.key]!.copies.length, 0);
 
+  const cloneWhyOf = (copyIds: string[]) => {
+    const plan = planClone(copyIds);
+    return "why" in plan ? plan.why : null;
+  };
+  const arrangeOff = waitingHere ? "Loading the models" : unreadable.length > 0 ? "A model would not open" : layout.copies.length === 0 ? "Nothing on the plate yet" : null;
+  const barStatus =
+    picked.size === 0
+      ? "Pick an object on the bed or in the list to use these tools."
+      : picked.size === 1
+        ? tool
+          ? toolInfo(tool).hint
+          : `Picked ${nameOf([...picked][0]!)}.`
+        : `${picked.size} objects picked. Clone and Remove work on all of them; the other tools need just one.`;
+
+  /** Right-click menus: on objects (on the bed or in the list), or on the empty bed (null). */
+  const menuFor = (ids: string[] | null): MenuEntry[] =>
+    ids
+      ? objectMenu(ids.length, { tools: view === "edit", keys: KEYS, onTool: setTool, onClone: () => cloneOf(ids), cloneWhy: cloneWhyOf(ids), onRemove: () => remove(ids) })
+      : bedMenu(
+          {
+            objects: layout.copies.length,
+            canUndo: canUndo(tab),
+            canRedo: canRedo(tab),
+            arrangeOff,
+          },
+          KEYS,
+          { selectAll: () => setSelected(new Set(layout.copies.map((c) => c.id))), arrange: () => void arrange(), undo: () => undo(tab), redo: () => redo(tab), add: () => setAdding(true) },
+        );
+
   const kicker = editing ? (
     <BackLink to={`/plates/${editing.code}`}>
       <span className="font-mono">{editing.code}</span>
@@ -568,7 +690,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
           ? "Move, add or remove objects, then save it, slice it here, or send it to print."
           : several
             ? "One plate per filament, each on its own tab. Save and Slice do them all; Send to print sends the one you are looking at."
-            : "Drag objects to move them. Click one to turn it, lay it flat or paint supports."
+            : "Drag objects to move them. Pick one, then use the tools above the bed."
       }
       actions={
         <>
@@ -695,16 +817,23 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
               <span className="font-semibold text-text">{printer.name}</span> · <span className="font-mono">{bed.width} × {bed.depth} mm</span>
             </span>
             <span className="flex-1" />
-            {view === "edit" && (
-              <>
-                <IconButton size="s" icon="undo" label="Undo (Ctrl or ⌘ Z)" disabled={!canUndo(tab)} onClick={() => undo(tab)} className={QUIET_OFF} />
-                <IconButton size="s" icon="undo" label="Redo (Shift Ctrl or ⌘ Z)" disabled={!canRedo(tab)} onClick={() => redo(tab)} className={`${QUIET_OFF} [&_svg]:-scale-x-100`} />
-                <Button size="s" icon="grip" onClick={arrange} disabled={waitingHere || unreadable.length > 0 || layout.copies.length === 0}>
-                  Auto-arrange
-                </Button>
-              </>
-            )}
           </div>
+          {view === "edit" && (
+            <Toolbar
+              count={picked.size}
+              tool={tool}
+              onTool={setTool}
+              cloneWhy={picked.size ? cloneWhyOf([...picked]) : null}
+              onClone={() => cloneOf([...picked])}
+              onRemove={() => remove([...picked])}
+              canUndo={canUndo(tab)}
+              canRedo={canRedo(tab)}
+              onUndo={() => undo(tab)}
+              onRedo={() => redo(tab)}
+              arrange={{ off: arrangeOff, turn: turnToFit, onTurn: rememberTurn, run: arrange }}
+              status={barStatus}
+            />
+          )}
           {plate && news && <PlateNews plate={plate} news={news} />}
           <div className={`relative h-[min(62dvh,100vw)] min-h-[20rem] bg-well lg:min-h-[28rem] ${several ? "lg:h-[calc(100dvh-26rem)]" : "lg:h-[calc(100dvh-23rem)]"}`}>
             {view === "sliced" ? (
@@ -755,20 +884,20 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
                 tool={tool}
                 onTool={setTool}
                 onMove={(id, at: Vec2, nudged) => change(tab, (l) => moveTo(l, id, at), nudged ? `nudge ${id}` : undefined)}
-                onTurn={(partId, rotation: Quat) => change(tab, (l) => turn(l, partId, rotation, models, bed))}
+                onTurn={(id, rotation: Quat) => change(tab, (l) => turn(l, { [id]: rotation }, models, bed))}
                 onPaint={(partId, paint: SupportPaint) => {
-                  change(tab, (l) => ({ ...l, poses: { ...l.poses, [partId]: { ...l.poses[partId]!, paint } } }));
+                  change(tab, (l) => setPaint(l, partId, paint));
                   // Paint does nothing while supports are off.
                   const c = choices[tab]!;
                   if (paint.enforce.length && c.settings.support === "off") setChoices((all) => ({ ...all, [tab]: { ...c, settings: { ...c.settings, support: "painted" } } }));
                 }}
-                onRemove={remove}
+                menuFor={menuFor}
               />
             )}
           </div>
           {view === "edit" && (
             <p className="hidden border-t border-rule px-3 py-2 text-[0.8rem] text-quiet lg:block">
-              Drag an object to move it, or click it for more. Drag the empty bed to look around; scroll to zoom.
+              Drag an object to move it, or pick it to use the tools. Drag the empty bed to look around; scroll to zoom.
             </p>
           )}
         </Card>
@@ -785,7 +914,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
             </div>
             {rows.length ? (
               <div className="max-h-[min(24rem,40dvh)] overflow-y-auto">
-                <ObjectList rows={rows} selected={picked} problems={problems} onPick={pick} draw={draw} />
+                <ObjectList rows={rows} selected={picked} problems={problems} onPick={pick} draw={draw} menuFor={menuFor} />
               </div>
             ) : (
               <p className="px-4 py-6 text-center text-[0.9rem] text-quiet">No objects on this plate.</p>

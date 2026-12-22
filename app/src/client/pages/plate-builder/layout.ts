@@ -7,21 +7,23 @@ import { EMPTY_PAINT, type SupportPaint } from "@shared/geometry/paint";
 import { Matrix4, Quaternion, Vector3 } from "three";
 
 /*
- * What is on one plate, without any drawing. Everything is keyed by part:
- * every copy of a part has its own spot, and the copies of a part share how
- * it is turned and where supports are painted (the server keeps one paint
- * per part on a plate).
+ * What is on one plate, without any drawing. Every copy has its own spot and
+ * its own turn; the copies of a part share where supports are painted (the
+ * server keeps one paint per part on a plate, on the model itself, so it
+ * holds however each copy is turned).
  */
 
+/** How one copy is drawn: its own turn, and its part's paint. */
 export type Pose = { rotation: Quat; paint: SupportPaint };
 /**
  * One physical copy on the bed. `n` is its copy number within the part (for
  * "copy 3"). `at` is the middle of its footprint, or null until a spot is
- * found. `from` is a matrix the server sent, turned into a spot once the
- * model has loaded.
+ * found. `from` is a matrix the server sent, turned into a turn and a spot
+ * once the model has loaded.
  */
-export type Copy = { id: string; partId: string; n: number; at: Vec2 | null; from?: number[] };
-export type Layout = { poses: Record<string, Pose>; copies: Copy[] };
+export type Copy = { id: string; partId: string; n: number; at: Vec2 | null; rotation: Quat; from?: number[] };
+/** `paint` is keyed by part, and has an entry for every part with a copy on the plate. */
+export type Layout = { paint: Record<string, SupportPaint>; copies: Copy[] };
 
 export type Models = Record<string, LoadedModel | undefined>;
 export type Placed = { copy: Copy; model: LoadedModel; pose: Pose; transform: PlacedTransform };
@@ -36,18 +38,19 @@ export type StartPart = { id: string; copies: number | number[]; paint?: Support
 export function startLayout(parts: StartPart[]): Layout {
   const numbers = (p: StartPart) => (typeof p.copies === "number" ? Array.from({ length: p.copies }, (_, k) => k + 1) : p.copies);
   return {
-    poses: Object.fromEntries(parts.map((p) => [p.id, { rotation: STRAIGHT, paint: p.paint ?? EMPTY_PAINT }])),
-    copies: parts.flatMap((p) => numbers(p).map((n, k): Copy => ({ id: copyId(p.id, n), partId: p.id, n, at: null, ...(p.matrices?.[k] ? { from: p.matrices[k] } : {}) }))),
+    paint: Object.fromEntries(parts.map((p) => [p.id, p.paint ?? EMPTY_PAINT])),
+    copies: parts.flatMap((p) =>
+      numbers(p).map((n, k): Copy => ({ id: copyId(p.id, n), partId: p.id, n, at: null, rotation: STRAIGHT, ...(p.matrices?.[k] ? { from: p.matrices[k] } : {}) })),
+    ),
   };
 }
 
-/** More copies of a part, after the ones already there. A part new to the plate starts straight and unpainted. */
+/** More copies of a part, after the ones already there. They start straight; a part new to the plate starts unpainted. */
 export function addCopies(layout: Layout, partId: string, numbers: number[], paint: SupportPaint = EMPTY_PAINT): Layout {
   const have = new Set(layout.copies.map((c) => c.id));
-  const more = numbers.filter((n) => !have.has(copyId(partId, n))).map((n): Copy => ({ id: copyId(partId, n), partId, n, at: null }));
+  const more = numbers.filter((n) => !have.has(copyId(partId, n))).map((n): Copy => ({ id: copyId(partId, n), partId, n, at: null, rotation: STRAIGHT }));
   if (more.length === 0) return layout;
-  const poses = layout.poses[partId] ? layout.poses : { ...layout.poses, [partId]: { rotation: STRAIGHT, paint } };
-  return { poses, copies: [...layout.copies, ...more] };
+  return { paint: layout.paint[partId] ? layout.paint : { ...layout.paint, [partId]: paint }, copies: [...layout.copies, ...more] };
 }
 
 /** Take these copies off. A part with no copies left goes with them. */
@@ -56,8 +59,11 @@ export function removeCopies(layout: Layout, ids: ReadonlySet<string> | readonly
   const copies = layout.copies.filter((c) => !gone.has(c.id));
   if (copies.length === layout.copies.length) return layout;
   const left = new Set(copies.map((c) => c.partId));
-  return { poses: Object.fromEntries(Object.entries(layout.poses).filter(([id]) => left.has(id))), copies };
+  return { paint: Object.fromEntries(Object.entries(layout.paint).filter(([id]) => left.has(id))), copies };
 }
+
+/** Where supports are painted on a part, for all its copies. */
+export const setPaint = (layout: Layout, partId: string, paint: SupportPaint): Layout => (layout.paint[partId] ? { ...layout, paint: { ...layout.paint, [partId]: paint } } : layout);
 
 export const takeOff = (layout: Layout, partId: string): Layout => removeCopies(layout, layout.copies.filter((c) => c.partId === partId).map((c) => c.id));
 
@@ -84,38 +90,38 @@ export function fromMatrix(model: LoadedModel, matrix: number[]): { rotation: Qu
 
 const round = (v: number) => Math.round(v * 1000) / 1000;
 
-/** Turn server matrices into turns and spots. A part takes the turn of its first copy. */
+/** Turn server matrices into turns and spots, each copy its own. */
 function restore(layout: Layout, models: Models): Layout {
   if (!layout.copies.some((c) => c.from)) return layout;
-  const poses = { ...layout.poses };
-  const turned = new Set<string>();
   const copies = layout.copies.map((c) => {
     const model = models[c.partId];
     if (!c.from || !model) return c;
     const { rotation, at } = fromMatrix(model, c.from);
-    if (!turned.has(c.partId)) {
-      turned.add(c.partId);
-      poses[c.partId] = { ...poses[c.partId]!, rotation };
-    }
     const { from: _done, ...rest } = c;
-    return { ...rest, at };
+    return { ...rest, rotation, at };
   });
-  return { poses, copies };
+  return { ...layout, copies };
+}
+
+/** Space left round each copy when finding it a spot, mm. */
+const GAP = 6;
+
+/** A copy's footprint on the bed, turned as it is. */
+const footprint = (c: Copy, models: Models) => rotatedBoundsCached(models[c.partId]!, c.rotation).size;
+
+/** The bed space a copy covers, with no gap. */
+function rectOf(c: Copy, models: Models): PlateRect {
+  const [w, d] = footprint(c, models);
+  const [x, y] = c.at!;
+  return [x - w / 2, y - d / 2, x + w / 2, y + d / 2];
 }
 
 /** Spots for every copy that has none, leaving the others alone. Copies that do not fit wait beside the bed. */
 export function findSpots(layout: Layout, models: Models, bed: PrinterBed): Record<string, Vec2> {
-  const size = (c: Copy) => rotatedBoundsCached(models[c.partId]!, layout.poses[c.partId]!.rotation).size;
-  const taken = layout.copies
-    .filter((c) => c.at)
-    .map((c): PlateRect => {
-      const [w, d] = size(c);
-      const [x, y] = c.at!;
-      return [x - w / 2, y - d / 2, x + w / 2, y + d / 2];
-    });
-  const loose = layout.copies.filter((c) => !c.at).map((c) => ({ id: c.id, size: [size(c)[0], size(c)[1]] as Vec2 }));
+  const taken = layout.copies.filter((c) => c.at).map((c) => rectOf(c, models));
+  const loose = layout.copies.filter((c) => !c.at).map((c) => ({ id: c.id, size: [footprint(c, models)[0], footprint(c, models)[1]] as Vec2 }));
   if (loose.length === 0) return {};
-  return autoArrange(loose, bed, 6, taken).positions;
+  return autoArrange(loose, bed, GAP, taken).positions;
 }
 
 /** Give every copy without a spot one. Does nothing until all the models have loaded. */
@@ -140,7 +146,7 @@ export function refit(layout: Layout, models: Models, bed: PrinterBed): Layout {
   if (layout.copies.some((c) => !models[c.partId] || !c.at)) return settle(layout, models, bed);
   const slid: Layout = {
     ...layout,
-    copies: layout.copies.map((c) => ({ ...c, at: keepOnBed(c.at!, rotatedBoundsCached(models[c.partId]!, layout.poses[c.partId]!.rotation).size, bed) })),
+    copies: layout.copies.map((c) => ({ ...c, at: keepOnBed(c.at!, footprint(c, models), bed) })),
   };
   const wrong = troubles(placeAll(slid, models), bed);
   if (wrong.size === 0) return slid;
@@ -148,29 +154,92 @@ export function refit(layout: Layout, models: Models, bed: PrinterBed): Layout {
 }
 
 /**
- * Turn all copies of a part. Each keeps its spot if it can: a new footprint
- * may stick out over the edge (slide it back) or into a neighbour (find a new
- * spot).
+ * Turn some copies, each to its own new turn (copy id → turn); the others,
+ * other copies of the same part included, stay as they are. Each keeps its
+ * spot if it can: a new footprint may stick out over the edge (slide it back)
+ * or into a neighbour (find a new spot).
  */
-export function turn(layout: Layout, partId: string, rotation: Quat, models: Models, bed: PrinterBed): Layout {
-  const model = models[partId];
-  const pose = layout.poses[partId];
-  if (!model || !pose) return layout;
-  const { size } = rotatedBoundsCached(model, rotation);
+export function turn(layout: Layout, turns: Readonly<Record<string, Quat>>, models: Models, bed: PrinterBed): Layout {
+  const ids = new Set(Object.keys(turns).filter((id) => layout.copies.some((c) => c.id === id && models[c.partId])));
+  if (ids.size === 0) return layout;
   const turned: Layout = {
-    poses: { ...layout.poses, [partId]: { ...pose, rotation } },
-    copies: layout.copies.map((c) => (c.partId === partId && c.at ? { ...c, at: keepOnBed(c.at, size, bed) } : c)),
+    ...layout,
+    copies: layout.copies.map((c) => {
+      if (!ids.has(c.id)) return c;
+      const next = { ...c, rotation: turns[c.id]! };
+      return next.at ? { ...next, at: keepOnBed(next.at, footprint(next, models), bed) } : next;
+    }),
   };
   const wrong = troubles(placeAll(turned, models), bed);
-  return settle({ ...turned, copies: turned.copies.map((c) => (c.partId === partId && wrong.has(c.id) ? { ...c, at: null } : c)) }, models, bed);
+  return settle({ ...turned, copies: turned.copies.map((c) => (ids.has(c.id) && wrong.has(c.id) ? { ...c, at: null } : c)) }, models, bed);
+}
+
+/**
+ * Another copy of each of these, turned the same way and set down right
+ * beside it (to its right, left, behind or in front), clear of everything.
+ * With no room there it goes wherever there is, or waits beside the bed.
+ * `wanted` pairs the copy to clone with the new copy's number.
+ */
+export function cloneCopies(layout: Layout, wanted: ReadonlyArray<{ of: string; n: number }>, models: Models, bed: PrinterBed): Layout {
+  let out = layout;
+  for (const { of, n } of wanted) {
+    const source = out.copies.find((c) => c.id === of);
+    if (!source || !models[source.partId] || out.copies.some((c) => c.id === copyId(source.partId, n))) continue;
+    const copy: Copy = { id: copyId(source.partId, n), partId: source.partId, n, at: null, rotation: source.rotation };
+    out = { ...out, copies: [...out.copies, { ...copy, at: source.at && spotBeside(source, out, models, bed) }] };
+  }
+  return out === layout ? layout : settle(out, models, bed);
+}
+
+/** The first clear spot beside a copy for a twin of it (the same footprint), or null. */
+function spotBeside(source: Copy, layout: Layout, models: Models, bed: PrinterBed): Vec2 | null {
+  const [w, d] = footprint(source, models);
+  const [x, y] = source.at!;
+  const taken = layout.copies.filter((c) => c.at).map((c) => rectOf(c, models));
+  const clear = ([cx, cy]: Vec2) => {
+    const [x0, y0, x1, y1] = [cx - w / 2, cy - d / 2, cx + w / 2, cy + d / 2];
+    if (x0 < 0 || y0 < 0 || x1 > bed.width || y1 > bed.depth) return false;
+    return taken.every((r) => x1 + GAP <= r[0] || x0 - GAP >= r[2] || y1 + GAP <= r[1] || y0 - GAP >= r[3]);
+  };
+  const near: Vec2[] = [
+    [x + w + GAP, y],
+    [x - w - GAP, y],
+    [x, y + d + GAP],
+    [x, y - d - GAP],
+  ];
+  const spot = near.find(clear);
+  return spot ? [round(spot[0]), round(spot[1])] : null;
+}
+
+/**
+ * The plate as an arranger laid it out: each copy it placed takes the turn
+ * and spot of its matrix (raw mesh → plate, as fromMatrix reads). Those it
+ * could not fit (`left`) wait in a row beside the bed, turned as it said.
+ * Copies it did not mention stay put.
+ */
+export function arranged(layout: Layout, placements: Readonly<Record<string, number[]>>, left: readonly string[], models: Models, bed: PrinterBed): Layout {
+  const out = new Set(left);
+  let parkY = 0;
+  const copies = layout.copies.map((c) => {
+    const model = models[c.partId];
+    const matrix = placements[c.id];
+    if (!model || (!matrix && !out.has(c.id))) return c;
+    const placed = matrix ? { ...c, ...fromMatrix(model, matrix) } : c;
+    if (!out.has(c.id)) return placed;
+    const [w, d] = footprint(placed, models);
+    const at: Vec2 = [round(bed.width + GAP * 2 + w / 2), round(parkY + d / 2)];
+    parkY += d + GAP;
+    return { ...placed, at };
+  });
+  return { ...layout, copies };
 }
 
 export function placeAll(layout: Layout, models: Models): Placed[] {
   return layout.copies.flatMap((copy) => {
     const model = models[copy.partId];
-    const pose = layout.poses[copy.partId];
-    if (!model || !pose || !copy.at) return [];
-    return [{ copy, model, pose, transform: placeModel(model, { rotation: pose.rotation, position: copy.at }) }];
+    const paint = layout.paint[copy.partId];
+    if (!model || !paint || !copy.at) return [];
+    return [{ copy, model, pose: { rotation: copy.rotation, paint }, transform: placeModel(model, { rotation: copy.rotation, position: copy.at }) }];
   });
 }
 

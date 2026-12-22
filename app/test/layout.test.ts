@@ -1,7 +1,7 @@
 import { BoxGeometry } from "three";
 import { describe, expect, it } from "vitest";
 
-import { addCopies, collide, fromMatrix, keepOnBed, misfits, moveTo, placeAll, refit, removeCopies, settle as settleOn, startLayout, takeOff, tidy, troubles, turn, whyNot, type Layout } from "@client/pages/plate-builder/layout";
+import { addCopies, arranged, cloneCopies, collide, fromMatrix, keepOnBed, misfits, moveTo, placeAll, refit, removeCopies, settle as settleOn, setPaint, startLayout, takeOff, tidy, troubles, turn, whyNot, type Layout } from "@client/pages/plate-builder/layout";
 import { boundsFrom } from "@shared/geometry/finish";
 import { matrixOf } from "@shared/geometry/placement";
 import { PRINTER_BEDS } from "@shared/geometry/printers";
@@ -29,14 +29,14 @@ describe("copies on the bed", () => {
 
   it("gives the slicer a matrix that lands the model where it was put", () => {
     const models = { a: box(60, 40, 20) };
-    const layout: Layout = { ...startLayout([{ id: "a", copies: 1 }]), copies: [{ id: "a#1", partId: "a", n: 1, at: [100, 50] }] };
+    const layout: Layout = { ...startLayout([{ id: "a", copies: 1 }]), copies: [{ id: "a#1", partId: "a", n: 1, at: [100, 50], rotation: [0, 0, 0, 1] }] };
     const m = matrixOf(placeAll(layout, models)[0]!.transform);
     // The file's corner (0, 0, 0) lands half a footprint before the middle, on the bed.
     expect([m[12], m[13], m[14]]).toEqual([70, 30, 0]);
   });
 
   it("adds copies without moving the ones already placed, and takes chosen ones away", () => {
-    const start: Layout = { ...startLayout([{ id: "a", copies: [3] }]), copies: [{ id: "a#3", partId: "a", n: 3, at: [30, 30] }] };
+    const start: Layout = { ...startLayout([{ id: "a", copies: [3] }]), copies: [{ id: "a#3", partId: "a", n: 3, at: [30, 30], rotation: [0, 0, 0, 1] }] };
     const more = addCopies(start, "a", [3, 4, 5]);
     expect(more.copies.map((c) => [c.n, c.at])).toEqual([[3, [30, 30]], [4, null], [5, null]]);
     const settled = settle(more, { a: box(40, 40, 10) });
@@ -47,9 +47,10 @@ describe("copies on the bed", () => {
   it("forgets a part once its last copy is removed, and brings a new one in straight", () => {
     const two = startLayout([{ id: "a", copies: 1 }, { id: "b", copies: 2 }]);
     const gone = removeCopies(two, new Set(["a#1"]));
-    expect(Object.keys(gone.poses)).toEqual(["b"]);
+    expect(Object.keys(gone.paint)).toEqual(["b"]);
     const back = addCopies(gone, "a", [1]);
-    expect(back.poses.a!.rotation).toEqual([0, 0, 0, 1]);
+    expect(back.copies.find((c) => c.id === "a#1")!.rotation).toEqual([0, 0, 0, 1]);
+    expect(back.paint.a).toEqual({ enforce: [], block: [] });
     expect(removeCopies(two, ["nothing"])).toBe(two);
   });
 
@@ -65,13 +66,13 @@ describe("copies on the bed", () => {
   it("puts a plate's own objects back where the server says they were", () => {
     const models = { a: box(60, 40, 20) };
     const turned: Quat = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
-    const first: Layout = { poses: { a: { rotation: turned, paint: { enforce: [], block: [] } } }, copies: [{ id: "a#1", partId: "a", n: 1, at: [100, 80] }] };
+    const first: Layout = { paint: { a: { enforce: [], block: [] } }, copies: [{ id: "a#1", partId: "a", n: 1, at: [100, 80], rotation: turned }] };
     const matrix = matrixOf(placeAll(first, models)[0]!.transform);
     expect(fromMatrix(models.a, matrix).at).toEqual([100, 80]);
     const again = settle(startLayout([{ id: "a", copies: [2], matrices: [matrix] }]), models);
     expect(again.copies[0]!.at).toEqual([100, 80]);
     expect(again.copies[0]!.from).toBeUndefined();
-    expect(again.poses.a!.rotation.map((v) => Math.round(v * 1e6) / 1e6)).toEqual(turned.map((v) => Math.round(v * 1e6) / 1e6));
+    expect(again.copies[0]!.rotation.map((v) => Math.round(v * 1e6) / 1e6)).toEqual(turned.map((v) => Math.round(v * 1e6) / 1e6));
   });
 });
 
@@ -96,22 +97,63 @@ describe("changing the plate", () => {
     expect(troubles(placeAll(heap, models), bed).size).toBe(3);
     expect(troubles(placeAll(settle(tidy(heap), models), models), bed).size).toBe(0);
   });
-  it("turns every copy of a job, keeping its spot when it still fits", () => {
+  it("turns one copy and leaves its twin standing, keeping its spot when it still fits", () => {
     const before = moveTo(moveTo(moveTo(start(), "a#1", [60, 60]), "a#2", [160, 60]), "b#1", [60, 180]);
-    const after = turn(before, "a", upended, models, bed);
+    const after = turn(before, { "a#1": upended }, models, bed);
     expect(after.copies.map((c) => c.at)).toEqual(before.copies.map((c) => c.at));
-    for (const p of placeAll(after, models).filter((p) => p.copy.partId === "a")) {
-      expect(p.transform.world.size[2]).toBeCloseTo(40);
-      expect(p.transform.world.min[2]).toBeCloseTo(0);
-    }
+    const [one, two] = placeAll(after, models).filter((p) => p.copy.partId === "a");
+    expect(one!.transform.world.size[2]).toBeCloseTo(40);
+    expect(one!.transform.world.min[2]).toBeCloseTo(0);
+    expect(two!.transform.world.size[2]).toBeCloseTo(20);
+    expect(after.copies.find((c) => c.id === "a#2")).toBe(before.copies.find((c) => c.id === "a#2"));
+  });
+  it("turns several copies at once, each its own way", () => {
+    const before = moveTo(moveTo(start(), "a#1", [60, 60]), "a#2", [160, 60]);
+    const spun: Quat = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
+    const after = turn(before, { "a#1": upended, "a#2": spun }, models, bed);
+    expect(after.copies.find((c) => c.id === "a#1")!.rotation).toEqual(upended);
+    expect(after.copies.find((c) => c.id === "a#2")!.rotation).toEqual(spun);
+    expect(turn(before, { nothing: spun }, models, bed)).toBe(before);
   });
   it("finds a new spot for a print that would turn into its neighbour", () => {
     const tall = { a: box(20, 20, 100), b: box(30, 30, 10) };
     const before = moveTo(moveTo(settle(startLayout([{ id: "a", copies: 1 }, { id: "b", copies: 1 }]), tall), "a#1", [60, 60]), "b#1", [60, 95]);
     expect(troubles(placeAll(before, tall), bed).size).toBe(0);
-    const after = turn(before, "a", upended, tall, bed);
+    const after = turn(before, { "a#1": upended }, tall, bed);
     expect(troubles(placeAll(after, tall), bed).size).toBe(0);
     expect(after.copies.find((c) => c.id === "b#1")!.at).toEqual([60, 95]);
+  });
+  it("keeps paint for the whole part, whichever way a copy is turned", () => {
+    const paint = { enforce: [1, 2], block: [] };
+    const painted = setPaint(start(), "a", paint);
+    expect(painted.paint.a).toBe(paint);
+    expect(turn(painted, { "a#1": upended }, models, bed).paint.a).toBe(paint);
+    expect(setPaint(painted, "nothing", paint)).toBe(painted);
+  });
+  it("clones a copy beside it, turned the same way, without moving anything", () => {
+    const before = turn(moveTo(start(), "a#1", [100, 100]), { "a#1": upended }, models, bed);
+    const after = cloneCopies(before, [{ of: "a#1", n: 3 }], models, bed);
+    const twin = after.copies.find((c) => c.id === "a#3")!;
+    expect(twin.rotation).toEqual(upended);
+    expect(twin.at).not.toBeNull();
+    expect(Math.abs(twin.at![0] - 100) + Math.abs(twin.at![1] - 100)).toBeGreaterThan(0);
+    expect(troubles(placeAll(after, models), bed).size).toBe(0);
+    for (const c of before.copies) expect(after.copies.find((x) => x.id === c.id)).toBe(c);
+    // A number already on the plate is left alone.
+    expect(cloneCopies(after, [{ of: "a#1", n: 3 }], models, bed)).toBe(after);
+  });
+  it("lays out as an arranger said: a turn and a spot per copy, the unfitted beside the bed", () => {
+    const before = start();
+    const spun: Quat = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
+    const keep = placeAll(turn(moveTo(moveTo(before, "a#2", [200, 200]), "a#1", [100, 80]), { "a#1": spun }, models, bed), models)[0]!;
+    const matrix = matrixOf(keep.transform);
+    const after = arranged(before, { "a#1": matrix }, ["a#2"], models, bed);
+    const one = after.copies.find((c) => c.id === "a#1")!;
+    expect(one.at).toEqual([100, 80]);
+    expect(one.rotation.map((v) => Math.round(v * 1e6) / 1e6)).toEqual(spun.map((v) => Math.round(v * 1e6) / 1e6));
+    // `a#2` was left: it waits beside the bed. `b#1` was not mentioned: unchanged.
+    expect(after.copies.find((c) => c.id === "a#2")!.at![0]).toBeGreaterThan(bed.width);
+    expect(after.copies.find((c) => c.id === "b#1")).toBe(before.copies.find((c) => c.id === "b#1"));
   });
   it("slides everything onto a smaller bed, moving only what then clashes", () => {
     const big = PRINTER_BEDS.H2C;
@@ -125,7 +167,7 @@ describe("changing the plate", () => {
   it("takes a part off with all its copies", () => {
     const after = takeOff(start(), "a");
     expect(after.copies.map((c) => c.partId)).toEqual(["b"]);
-    expect(Object.keys(after.poses)).toEqual(["b"]);
+    expect(Object.keys(after.paint)).toEqual(["b"]);
   });
 });
 
@@ -141,7 +183,7 @@ describe("dragging", () => {
 
 describe("touching", () => {
   const at = (x: number, y: number, model: LoadedModel, id: string) =>
-    placeAll({ poses: { a: { rotation: [0, 0, 0, 1], paint: { enforce: [], block: [] } } }, copies: [{ id, partId: "a", n: 1, at: [x, y] as Vec2 }] }, { a: model })[0]!;
+    placeAll({ paint: { a: { enforce: [], block: [] } }, copies: [{ id, partId: "a", n: 1, at: [x, y] as Vec2, rotation: [0, 0, 0, 1] }] }, { a: model })[0]!;
 
   it("notices two prints running into each other", () => {
     const model = box(40, 40, 20);

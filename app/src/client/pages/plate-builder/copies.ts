@@ -62,3 +62,16 @@ export function editNumbers(quantity: number, objects: ReadonlyArray<{ code: str
     return take(extraNumbers(quantity, used, 1)[0]!);
   });
 }
+
+/**
+ * The copy number for a clone of a part: a free waiting copy first, otherwise
+ * an extra copy past the quantity. A rejected file takes no more. `pool` is the
+ * numbers the builder may use for the part, `taken` those already on it.
+ */
+export function cloneNumber(part: { quantity: number; rejected: unknown }, pool: Iterable<number>, taken: ReadonlySet<number>, also: Iterable<number> = []): { n: number } | { why: string } {
+  const used = new Set([...taken, ...also]);
+  const free = [...new Set(pool)].filter((n) => !used.has(n)).sort((a, b) => a - b)[0];
+  if (free !== undefined) return { n: free };
+  if (part.rejected) return { why: "This file was rejected, so it can't have more copies." };
+  return { n: extraNumbers(part.quantity, used, 1)[0]! };
+}

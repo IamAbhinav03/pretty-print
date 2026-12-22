@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { jobMenu, partMenu, plateLink } from "@client/pages/all-prints/menu";
+import { bedMenu, keyWords, objectMenu } from "@client/pages/plate-builder/menus";
 import { PRINT_WORDS, plateCardMenu, plateJobMenu, platePageMenu, platePartMenu } from "@client/pages/plates/menu";
 import {
   anchorFor,
@@ -276,6 +277,43 @@ describe("a print's row in All prints", () => {
     expect(labels(tidyMenu(partMenu(j, j.parts[0]!, false, vi.fn())))).toEqual(["Select", "Add this part to a plate", "—", "Copy J-AAAAA-1"]);
     expect(find(partMenu(j, j.parts[1]!, true, vi.fn()), "Print this part again")).toMatchObject({ to: plateLink([j.parts[1]!]) });
     expect(find(partMenu(j, j.parts[1]!, true, vi.fn()), "Unselect")).toBeDefined();
+  });
+});
+
+describe("the plate builder's menus", () => {
+  const keys = keyWords(true);
+  const act = { onTool: vi.fn(), onClone: vi.fn(), cloneWhy: null, onRemove: vi.fn() };
+  it("one object: the tools with their keys, then Clone and Remove", () => {
+    const onTool = vi.fn();
+    const onClone = vi.fn();
+    const items = objectMenu(1, { ...act, tools: true, keys, onTool, onClone });
+    expect(labels(tidyMenu(items))).toEqual(["Lay on a face", "Rotate", "Paint supports", "—", "Clone", "Remove"]);
+    (find(items, "Lay on a face") as { onSelect: () => void }).onSelect();
+    expect(onTool).toHaveBeenCalledWith("flat");
+    (find(items, "Clone") as { onSelect: () => void }).onSelect();
+    expect(onClone).toHaveBeenCalled();
+    expect(find(items, "Rotate")).toMatchObject({ keys: "R" });
+    expect(find(items, "Remove")).toMatchObject({ danger: true, keys: "Del" });
+  });
+  it("Clone says why it is off", () => {
+    expect(find(objectMenu(1, { ...act, tools: true, keys, cloneWhy: "This file was rejected." }), "Clone")?.disabled).toBe("This file was rejected.");
+  });
+  it("several objects: only Clone and Remove; the slice on screen: only Remove", () => {
+    expect(labels(tidyMenu(objectMenu(3, { ...act, tools: true, keys })))).toEqual(["Clone 3 objects", "Remove 3 objects"]);
+    expect(labels(tidyMenu(objectMenu(1, { ...act, tools: false, keys })))).toEqual(["Remove"]);
+    expect(objectMenu(0, { ...act, tools: true, keys })).toEqual([]);
+  });
+  it("the empty bed: select all, arrange, undo, redo, add parts", () => {
+    const act = { selectAll: vi.fn(), arrange: vi.fn(), undo: vi.fn(), redo: vi.fn(), add: vi.fn() };
+    const items = bedMenu({ objects: 4, canUndo: true, canRedo: false, arrangeOff: null }, keys, act);
+    expect(labels(tidyMenu(items))).toEqual(["Select all", "Auto-arrange", "—", "Undo", "Redo", "—", "Add parts"]);
+    expect(find(items, "Redo")?.disabled).toBe(true);
+    expect(find(items, "Undo")).toMatchObject({ disabled: false, keys: "⌘Z" });
+    expect(find(bedMenu({ objects: 4, canUndo: true, canRedo: true, arrangeOff: "Loading the models" }, keys, act), "Auto-arrange")?.disabled).toBe("Loading the models");
+  });
+  it("writes the keys for a Mac or not", () => {
+    expect(keyWords(true)).toMatchObject({ all: "⌘A", redo: "⇧⌘Z" });
+    expect(keyWords(false)).toMatchObject({ all: "Ctrl+A", redo: "Ctrl+Y" });
   });
 });
 

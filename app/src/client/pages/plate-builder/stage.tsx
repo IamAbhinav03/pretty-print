@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { BufferAttribute, BufferGeometry, Vector3, type Group, type Mesh } from "three";
 
 import { Button } from "@client/ui/button";
+import { useMenu, type MenuEntry } from "@client/ui/context-menu";
+import { anchorFor, isMenuKey, movedFar, type Point } from "@client/ui/context-menu-logic";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { Select } from "@client/ui/select";
 import { regionAt, type FlatRegion } from "@shared/geometry/coplanar";
@@ -12,10 +14,10 @@ import type { PrinterBed } from "@shared/geometry/printers";
 import type { Quat, Vec2 } from "@shared/geometry/types";
 
 import { BedCanvas } from "./bed-canvas";
-import { Bubble, type Tool } from "./bubble";
 import { keepOnBed, troubles, type Placed, type Trouble } from "./layout";
 import { Rings } from "./rings";
 import { Thing, type Hit } from "./thing";
+import type { Tool } from "./tools";
 
 const SIZES = { small: 1.5, medium: 4, big: 10 };
 type BrushSize = keyof typeof SIZES;
@@ -36,13 +38,15 @@ type Props = {
   onTool: (tool: Tool | null) => void;
   /** `nudged`: with the arrow keys, a step at a time. */
   onMove: (id: string, at: Vec2, nudged?: boolean) => void;
-  onTurn: (partId: string, rotation: Quat) => void;
+  /** Turn one copy. */
+  onTurn: (copyId: string, rotation: Quat) => void;
   onPaint: (partId: string, paint: SupportPaint) => void;
-  onRemove: (ids: string[]) => void;
+  /** The right-click menu for these objects, or for the empty bed (null). */
+  menuFor?: (ids: string[] | null) => MenuEntry[];
 };
 
 /** The bed with everything on it. Hold an object and drag it; click one for more. */
-export function Stage({ bed, placed, trouble, advice, colour, nameOf, selected, onPick, tool, onTool, onMove, onTurn, onPaint, onRemove }: Props) {
+export function Stage({ bed, placed, trouble, advice, colour, nameOf, selected, onPick, tool, onTool, onMove, onTurn, onPaint, menuFor }: Props) {
   // The tools work on one object at a time: the only one picked.
   const chosen = selected.size === 1 ? (placed.find((p) => selected.has(p.copy.id)) ?? null) : null;
   const [held, setHeld] = useState(false);
@@ -70,8 +74,67 @@ export function Stage({ bed, placed, trouble, advice, colour, nameOf, selected, 
   const pivot = useRef<Group>(null);
   const turning = useRef(false);
 
+  /* ----- right-click menus ----- */
+
+  // A right-drag turns the view round, so the menu waits for the button to come up without having moved.
+  const menu = useMenu();
+  const box = useRef<HTMLDivElement>(null);
+  const right = useRef<{ at: Point; id: string | null; up: boolean; moved: boolean; waiting: boolean } | null>(null);
+  const openMenu = (at: Point, ids: string[] | null, keyboard = false) => {
+    if (!menuFor) return;
+    const label = ids ? (ids.length === 1 ? nameOf(ids[0]!) : `${ids.length} objects`) : "The bed";
+    menu.open(at, menuFor(ids), { label, keyboard, from: box.current });
+  };
+  /** Right-clicked on an object: it, or everything picked if it is one of them. */
+  const menuOn = (at: Point, id: string | null) => {
+    if (!id) return openMenu(at, null);
+    if (!selected.has(id)) onPick(id);
+    openMenu(at, selected.has(id) ? [...selected] : [id]);
+  };
+  const rightClick = {
+    onPointerDownCapture: (e: React.PointerEvent) => {
+      right.current = e.button === 2 && e.pointerType !== "touch" ? { at: { x: e.clientX, y: e.clientY }, id: null, up: false, moved: false, waiting: false } : null;
+    },
+    onPointerMoveCapture: (e: React.PointerEvent) => {
+      const r = right.current;
+      if (r && !r.up && !r.moved && movedFar(r.at, { x: e.clientX, y: e.clientY })) r.moved = true;
+    },
+    onPointerUpCapture: (e: React.PointerEvent) => {
+      const r = right.current;
+      if (!r || e.button !== 2) return;
+      r.up = true;
+      if (movedFar(r.at, { x: e.clientX, y: e.clientY })) r.moved = true;
+      // The menu event came first (a Mac sends it on the press): open now, if it was a click.
+      if (r.waiting) {
+        right.current = null;
+        if (!r.moved) menuOn({ x: e.clientX, y: e.clientY }, r.id);
+      }
+    },
+    onContextMenu: (e: React.MouseEvent) => {
+      const target = e.target as Element;
+      // The bars over the bed (the brush, the warning) get the page menu; a long press on a phone moves things instead.
+      if (e.shiftKey || !(target instanceof HTMLCanvasElement) || (e.nativeEvent as PointerEvent).pointerType === "touch") return;
+      menu.take(e.nativeEvent);
+      e.preventDefault();
+      const r = right.current;
+      const id = r?.id ?? null;
+      if (r && !r.up) {
+        r.waiting = true;
+        r.id = id;
+        return;
+      }
+      right.current = null;
+      if (!r?.moved) menuOn({ x: e.clientX, y: e.clientY }, id);
+    },
+  };
+
   const keys = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
+    if (isMenuKey(event)) {
+      event.preventDefault();
+      openMenu(anchorFor(event.currentTarget.getBoundingClientRect()), selected.size ? [...selected] : null, true);
+      return;
+    }
     const step = event.shiftKey ? 10 : 1;
     const nudge: Record<string, Vec2> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
     const by = nudge[event.key];
@@ -93,10 +156,12 @@ export function Stage({ bed, placed, trouble, advice, colour, nameOf, selected, 
 
   return (
     <div
+      ref={box}
       tabIndex={0}
       role="application"
-      aria-label="The printer bed. Press Enter to pick an object, arrow keys to slide it, Delete to remove it."
+      aria-label="The printer bed. Press Enter to pick an object, arrow keys to slide it, Delete to remove it. The menu key or Shift F10 opens its menu."
       onKeyDown={keys}
+      {...rightClick}
       className="relative size-full outline-none focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-link"
     >
       <BedCanvas bed={bed} roomOnRight={roomOnRight} onEmptyClick={() => !tool && onPick(null)}>
@@ -114,17 +179,19 @@ export function Stage({ bed, placed, trouble, advice, colour, nameOf, selected, 
             turning={turning}
             chosen={chosen?.copy.id ?? null}
             onPick={onPick}
+            onRightPress={(id) => {
+              if (right.current && !right.current.up) right.current.id = id;
+            }}
             drag={drag}
             drop={drop}
-            onFlat={(rotation) => {
-              onTurn(partId, rotation);
+            onFlat={(id, rotation) => {
+              onTurn(id, rotation);
               onTool(null);
             }}
             onPaint={(paint) => onPaint(partId, paint)}
           />
         ))}
-        {chosen && tool === "turn" && <Rings key={chosen.copy.id} placed={chosen} pivot={pivot} turning={turning} onAngle={setAngle} onTurned={(rotation) => onTurn(chosen.copy.partId, rotation)} />}
-        {chosen && !tool && !held && <Bubble key={chosen.copy.id} over={chosen.transform.world} onTool={onTool} onRemove={() => onRemove([chosen.copy.id])} />}
+        {chosen && tool === "turn" && <Rings key={chosen.copy.id} placed={chosen} pivot={pivot} turning={turning} onAngle={setAngle} onTurned={(rotation) => onTurn(chosen.copy.id, rotation)} />}
       </BedCanvas>
 
       {tool && (
@@ -198,7 +265,7 @@ const Dab = ({ colour, size = 12 }: { colour: string; size?: number }) => (
 /** What painted supports look like on a model. */
 const MARKS = { enforce: "#00c2a0", block: "#ff3d7f", under: "#ffd23f" };
 
-/** All copies of one part. They share a shape, a pose and their paint. */
+/** All copies of one part. They share a shape and their paint; each is turned as it likes. */
 function PartCopies({
   copies,
   colour,
@@ -211,6 +278,7 @@ function PartCopies({
   pivot,
   turning,
   onPick,
+  onRightPress,
   drag,
   drop,
   onFlat,
@@ -228,9 +296,10 @@ function PartCopies({
   pivot: React.RefObject<Group | null>;
   turning: React.RefObject<boolean>;
   onPick: (id: string, adding: boolean) => void;
+  onRightPress: (id: string) => void;
   drag: (item: Placed) => (at: Vec2) => Vec2;
   drop: (item: Placed) => (at: Vec2 | null) => void;
-  onFlat: (rotation: Quat) => void;
+  onFlat: (copyId: string, rotation: Quat) => void;
   onPaint: (paint: SupportPaint) => void;
 }) {
   const get = useThree((s) => s.get);
@@ -298,9 +367,10 @@ function PartCopies({
   };
 
   const onHit = (item: Placed) => (kind: "down" | "move" | "out" | "click", hit: Hit) => {
-    if (tool === "flat") {
+    // Laying flat is done to the picked copy only, not its twins.
+    if (tool === "flat" && item.copy.id === chosen) {
       const region = kind === "out" ? undefined : regionAt(geometry, hit.triangle);
-      if (kind === "click" && region) onFlat(layFlatRotation(region.normal, item.pose.rotation));
+      if (kind === "click" && region) onFlat(item.copy.id, layFlatRotation(region.normal, item.pose.rotation));
       else if (region !== side?.region) setSide(region ? { id: item.copy.id, region } : null);
     }
     if (tool === "paint") {
@@ -337,6 +407,7 @@ function PartCopies({
             look={wrong.has(id) ? "wrong" : isPicked ? "picked" : "plain"}
             mode={tool ? "tool" : "drag"}
             onPick={(adding) => onPick(id, adding)}
+            onRightPress={() => onRightPress(id)}
             onDrag={drag(item)}
             onDrop={drop(item)}
             onHit={onHit(item)}
