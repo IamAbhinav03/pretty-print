@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 
 import { useJob, useUpdateJob } from "@client/lib/api";
-import { IdChip, JobBadge, PlateBadge } from "@client/ui/badge";
+import { IdChip, JobBadge, PlateBadge, WarnTag } from "@client/ui/badge";
 import { Button } from "@client/ui/button";
 import { Dialog, Drawer } from "@client/ui/overlay";
 import { FilamentChip, PartThumb, type Thumbable } from "@client/ui/part-thumb";
@@ -14,7 +14,7 @@ import { formatGrams, formatSize, placeInLine, relativeTime } from "@shared/form
 import { JOB_STATUS_HINT } from "@shared/progress";
 
 import { useDrawPart } from "./pictures";
-import { canWithdraw, isMoving, plural, runLabel, runsOf, thumbOf } from "./words";
+import { asWaiting, canWithdraw, hidePlates, isMoving, plural, runLabel, runsOf, thumbOf } from "./words";
 
 /** Everything about one of your prints: each part, where every copy is, and Withdraw while it is still only waiting. */
 export function JobDrawer({ job: picked, onClose }: { job: JobView | null; onClose: () => void }) {
@@ -42,7 +42,7 @@ export function JobDrawer({ job: picked, onClose }: { job: JobView | null; onClo
         footer={
           job && canWithdraw(job) ? (
             <>
-              <span className="mr-auto text-[0.84rem] text-quiet">Changed your mind? You can take it out until it is on a plate.</span>
+              <span className="mr-auto text-[0.84rem] text-quiet">Changed your mind? You can take it out while it waits.</span>
               <Button kind="danger" icon="trash" onClick={() => setAsking(true)}>
                 Withdraw
               </Button>
@@ -60,6 +60,8 @@ export function JobDrawer({ job: picked, onClose }: { job: JobView | null; onClo
 function Body({ job }: { job: JobView }) {
   const draw = useDrawPart(job.parts);
   const showProgress = isMoving(job) || (job.status === "done" && job.counts.printed > 0);
+  // Only plates that went to a printer: ones still being laid out are never mentioned.
+  const printingPlates = job.plates.filter((p) => p.status === "sending" || p.status === "printing" || p.status === "printed");
   return (
     <div className="flex flex-col gap-7">
       <div className="flex flex-col gap-4">
@@ -82,10 +84,19 @@ function Body({ job }: { job: JobView }) {
             </div>
           </div>
         )}
+        {job.status === "rejected" && (
+          <div className="px flex gap-3 bg-fail-wash p-4 [--px-c:color-mix(in_srgb,var(--color-fail)_40%,var(--color-fail-wash))]">
+            <PixelIcon name="warning" size={18} className="mt-[1px] flex-none text-fail-deep" />
+            <div className="min-w-0">
+              <div className="font-semibold text-fail-deep">None of it can be printed</div>
+              <p className="m-0 mt-1 text-[0.94rem] text-text">An admin rejected {job.parts.length === 1 ? "the file" : "every file"}. Each one says why below. Fix it and send it again as a new print.</p>
+            </div>
+          </div>
+        )}
         {showProgress && (
           <div className="flex flex-col gap-2.5">
-            <PrintProgress counts={job.counts} />
-            <BlocksKey />
+            <PrintProgress counts={asWaiting(job.counts)} />
+            <BlocksKey plates={false} />
           </div>
         )}
         <dl className="m-0 grid grid-cols-2 gap-4 sm:grid-cols-3">
@@ -112,15 +123,15 @@ function Body({ job }: { job: JobView }) {
       <Block title="Parts" aside={plural(job.parts.length, "part")}>
         <ul className="m-0 flex list-none flex-col gap-3 p-0">
           {job.parts.map((part) => (
-            <PartCard key={part.id} part={part} draw={draw} stopped={job.state !== "active"} />
+            <PartCard key={part.id} part={part} draw={draw} stopped={job.state !== "active" && job.state !== "review"} />
           ))}
         </ul>
       </Block>
 
-      {job.plates.length > 0 && (
-        <Block title="Plates" aside={plural(job.plates.length, "plate")}>
+      {printingPlates.length > 0 && (
+        <Block title="Plates" aside={plural(printingPlates.length, "plate")}>
           <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-            {job.plates.map((plate) => (
+            {printingPlates.map((plate) => (
               <li key={plate.code} className="px inline-flex items-center gap-2 bg-well px-2.5 py-1.5">
                 <IdChip code={plate.code} />
                 <PlateBadge status={plate.status} size="s" />
@@ -165,7 +176,7 @@ function PartCard({ part, draw, stopped }: { part: PartView; draw: (part: Thumba
               <FilamentChip material={part.material} colourName={part.colourName} colourHex={part.colourHex} />
             </Small>
             <Small label="Copies">
-              <span className="tnum font-semibold">{part.quantity}</span>
+              <span className={`tnum font-semibold ${part.rejected ? "text-faint line-through" : ""}`}>{part.quantity}</span>
             </Small>
             <Small label="Weight">
               {part.weighing ? (
@@ -182,8 +193,14 @@ function PartCard({ part, draw, stopped }: { part: PartView; draw: (part: Thumba
           </dl>
         </div>
       </div>
-      <ul className="m-0 flex list-none flex-col border-t border-rule/70 p-0 pt-2">
-        {runsOf(part.copies).map((run) => (
+      {part.rejected && (
+        <div className="flex flex-col items-start gap-1.5 rounded-[7px_4px_8px_5px/5px_8px_4px_7px] border-[1.5px] border-dashed border-fail-deep bg-fail-wash px-3 py-2.5">
+          <WarnTag>Rejected: not printing</WarnTag>
+          <p className="m-0 whitespace-pre-line text-[0.92rem]">{part.rejected.reason}</p>
+        </div>
+      )}
+      <ul className="m-0 flex list-none flex-col border-t border-rule/70 p-0 pt-2 empty:hidden">
+        {runsOf(hidePlates(part.copies)).map((run) => (
           <li key={run.from} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5 text-[0.88rem]">
             <span className="tnum text-quiet">{runLabel(run)}</span>
             <Where copy={run.copy} stopped={stopped} />

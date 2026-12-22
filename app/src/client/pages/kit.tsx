@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 
 import { FILAMENTS, filamentById } from "@shared/filaments";
-import { Badge, IdChip, JobBadge, PlateBadge, Tag } from "@client/ui/badge";
+import { Badge, IdChip, JobBadge, PlateBadge, Tag, WarnTag } from "@client/ui/badge";
 import { Button, IconButton } from "@client/ui/button";
 import { Checkbox, Switch, type Checked } from "@client/ui/checkbox";
 import { BODY_NAMES, Creature, POSES, cheerBuddy, framesOf, genomeOf, paletteOf, sadBuddy, withBody } from "@client/ui/creature";
@@ -96,7 +96,7 @@ export default function Kit() {
   const [statusAt, setStatusAt] = useState(0);
   const [titleRun, setTitleRun] = useState(0);
   const [tickDemo, setTickDemo] = useState(true);
-  const STATUS_RUN: JobStatus[] = ["queued", "planned", "printing", "partly_printed", "done", "sent_back"];
+  const STATUS_RUN: JobStatus[] = ["in_review", "queued", "printing", "partly_printed", "done", "sent_back"];
 
   // Table state: picked parts by id, open rows, sort.
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -241,7 +241,7 @@ export default function Kit() {
               <div>
                 <div className="mb-2 text-[0.8rem] font-semibold uppercase tracking-[0.06em] text-faint">Statuses: always a word and a doodle</div>
                 <div className="flex flex-wrap gap-2">
-                  {(["queued", "planned", "printing", "partly_printed", "done", "sent_back"] as JobStatus[]).map((s) => (
+                  {(["in_review", "queued", "printing", "partly_printed", "done", "sent_back", "rejected"] as JobStatus[]).map((s) => (
                     <JobBadge key={s} status={s} />
                   ))}
                   <PlateBadge status="failed" />
@@ -376,9 +376,13 @@ export default function Kit() {
         <Block title="Statuses, tags and IDs" note="Never colour alone: every badge says its word">
           <Card className="flex flex-col gap-4 p-6">
             <div className="flex flex-wrap gap-2">
-              {(Object.keys(JOB_LABEL) as JobStatus[]).map((s) => (
-                <JobBadge key={s} status={s} />
-              ))}
+              {/* Plated prints read "In queue" too: one badge per word. */}
+              {(Object.keys(JOB_LABEL) as JobStatus[])
+                .filter((s) => s !== "partly_planned" && s !== "planned")
+                .map((s) => (
+                  <JobBadge key={s} status={s} />
+                ))}
+              <WarnTag>1 file rejected</WarnTag>
             </div>
             <div className="flex flex-wrap gap-2">
               {(Object.keys(PLATE_LABEL) as PlateStatus[]).map((s) => (

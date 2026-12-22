@@ -3,14 +3,15 @@ import { Link, useNavigate } from "react-router";
 
 import type { CopyView, JobView, PartView } from "@shared/api";
 import { formatBytes, formatGrams, formatSize, placeInLine, relativeTime } from "@shared/format";
-import { RequestError, useJob, useUpdateJob } from "@client/lib/api";
-import { IdChip, JobBadge, Tag } from "@client/ui/badge";
+import { RequestError, useJob, useRejectPart, useRestorePart, useUpdateJob } from "@client/lib/api";
+import { IdChip, JobBadge, Tag, WarnTag } from "@client/ui/badge";
 import { Button, ButtonLink } from "@client/ui/button";
 import { Creature, cheerBuddy, sadBuddy } from "@client/ui/creature";
 import { Drawer } from "@client/ui/overlay";
 import { FilamentChip } from "@client/ui/part-thumb";
 import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
 import { BlocksKey, PrintProgress } from "@client/ui/progress";
+import { TextArea } from "@client/ui/fields";
 import { EmptyState, SpotArt } from "@client/ui/scene";
 import { Swatch } from "@client/ui/select";
 import { Fact, Skeleton } from "@client/ui/surface";
@@ -18,7 +19,7 @@ import { Tabs, Tip } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
 
 import { PartEditor } from "./part-editor";
-import { canPlate, plural, sendBackLock } from "./rules";
+import { canPlate, plural, rejectLock, sendBackLock } from "./rules";
 import type { SendBackTarget } from "./send-back";
 
 /* One 3D view at a time, and only once a drawer opens: three.js is heavy. */
@@ -27,6 +28,8 @@ const ModelViewer = lazy(() => import("@client/ui/model-viewer"));
 /**
  * Everything about one print, for an admin: who sent it, what they said,
  * each part in 3D with its settings, where every copy is, and what to do.
+ * A new print waits in review: look over each file, reject any that cannot
+ * be printed (with a reason its owner sees), then approve it into the queue.
  */
 export function JobDrawer({ code, seed, onClose, onSendBack }: { code: string | null; seed?: JobView; onClose: () => void; onSendBack: (job: SendBackTarget) => void }) {
   // Keep showing the last job while the drawer slides away.
@@ -86,6 +89,28 @@ function Body({ job }: { job: JobView }) {
         {job.place != null && <Tag tone="flame">{placeInLine(job.place)}</Tag>}
       </div>
 
+      {job.state === "review" && (
+        <div className="px flex gap-3 bg-plan-wash px-4 py-3 text-plan-deep [--px-c:transparent]">
+          <PixelIcon name="eye" size={18} className="mt-0.5" />
+          <div>
+            <div className="text-[0.78rem] font-semibold uppercase tracking-[0.06em]">In review</div>
+            <p className="mt-0.5 text-[0.94rem] text-text">
+              Look over {job.parts.length === 1 ? "the file" : `each of the ${job.parts.length} files`}. Reject any that cannot be printed, then approve it to add it to the queue.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {job.state === "rejected" && (
+        <div className="px flex gap-3 bg-fail-wash px-4 py-3 text-fail-deep [--px-c:transparent]">
+          <PixelIcon name="x" size={18} className="mt-0.5" />
+          <div>
+            <div className="text-[0.78rem] font-semibold uppercase tracking-[0.06em]">Rejected</div>
+            <p className="mt-0.5 text-[0.94rem] text-text">Every file was rejected, and its owner sees each reason. Put a file back to review it again.</p>
+          </div>
+        </div>
+      )}
+
       {job.remarks && job.state === "sent_back" && (
         <div className="px flex gap-3 bg-back-wash px-4 py-3 text-back-deep [--px-c:transparent]">
           <PixelIcon name="back" size={18} className="mt-0.5" />
@@ -127,7 +152,16 @@ function Body({ job }: { job: JobView }) {
               value={part.id}
               onChange={setTab}
               className="w-full"
-              items={job.parts.map((p) => ({ value: p.id, label: <span className="max-w-[10rem] truncate">{p.modelName}</span>, lead: <Swatch hex={p.colourHex} size={10} /> }))}
+              items={job.parts.map((p) => ({
+                value: p.id,
+                label: (
+                  <span className={`max-w-[10rem] truncate ${p.rejected ? "line-through decoration-fail-deep decoration-2" : ""}`}>
+                    {p.modelName}
+                    {p.rejected && <span className="sr-only"> (rejected)</span>}
+                  </span>
+                ),
+                lead: p.rejected ? <PixelIcon name="warning" size={12} className="text-fail-deep" /> : <Swatch hex={p.colourHex} size={10} />,
+              }))}
             />
           )}
           <PartPanel key={part.id} job={job} part={part} />
@@ -139,6 +173,8 @@ function Body({ job }: { job: JobView }) {
 
 function PartPanel({ job, part }: { job: JobView; part: PartView }) {
   const [editing, setEditing] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const lock = rejectLock(job, part);
   return (
     <div className="flex flex-col gap-4">
       <div className="px squared relative h-[15rem] overflow-hidden bg-(--ui-picture) [--px-c:var(--color-rule)]">
@@ -163,15 +199,35 @@ function PartPanel({ job, part }: { job: JobView; part: PartView }) {
           </div>
           <IdChip code={part.code} />
         </div>
-        {!editing && (
+        {!editing && !part.rejected && (
           <Button kind="ghost" size="s" icon="pencil" onClick={() => setEditing(true)}>
             Edit
           </Button>
         )}
+        {!part.rejected && !rejecting && job.state !== "done" && job.state !== "withdrawn" &&
+          (lock ? (
+            <Tip text={lock}>
+              <span className="inline-flex" tabIndex={0} aria-label={`Reject file: ${lock}`}>
+                <Button kind="ghost" size="s" icon="x" disabled tabIndex={-1}>
+                  Reject file
+                </Button>
+              </span>
+            </Tip>
+          ) : (
+            <Button kind="ghost" size="s" icon="x" onClick={() => setRejecting(true)}>
+              Reject file
+            </Button>
+          ))}
         <ButtonLink href={part.modelUrl} download={part.modelName} size="s" icon="download">
           Download
         </ButtonLink>
       </div>
+
+      {part.rejected ? (
+        <Rejected job={job} part={part} />
+      ) : (
+        rejecting && <RejectForm job={job} part={part} onDone={() => setRejecting(false)} />
+      )}
 
       {editing ? (
         <PartEditor job={job} part={part} onDone={() => setEditing(false)} />
@@ -201,6 +257,93 @@ function PartPanel({ job, part }: { job: JobView; part: PartView }) {
 
       <Copies copies={part.copies} />
     </div>
+  );
+}
+
+/* ---------- rejecting one file ---------- */
+
+/** Why the file will not be printed, as its owner sees it, and the way back. */
+function Rejected({ job, part }: { job: JobView; part: PartView }) {
+  const toast = useToast();
+  const restore = useRestorePart();
+  const settled = job.state === "done" || job.state === "withdrawn";
+  return (
+    <div className="flex flex-wrap items-start gap-3 rounded-[7px_4px_8px_5px/5px_8px_4px_7px] border-[1.5px] border-dashed border-fail-deep bg-fail-wash px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <WarnTag>Rejected</WarnTag>
+        <p className="mt-1.5 whitespace-pre-line text-[0.94rem]">{part.rejected!.reason}</p>
+        <p className="mt-1 text-[0.82rem] text-quiet">Its owner sees this. None of its copies will be printed.</p>
+      </div>
+      {!settled && (
+        <Button
+          size="s"
+          icon="undo"
+          busy={restore.isPending && "Putting back"}
+          onClick={() =>
+            restore.mutate(
+              { code: job.code, n: part.n },
+              { onSuccess: () => toast.say(`${part.code} is back in the print.`), onError: (e) => toast.oops(e) },
+            )
+          }
+        >
+          Put it back
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** Say what is wrong with the file, for its owner, and reject just that file. */
+function RejectForm({ job, part, onDone }: { job: JobView; part: PartView; onDone: () => void }) {
+  const toast = useToast();
+  const reject = useRejectPart();
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const last = job.parts.every((p) => p.id === part.id || p.rejected);
+  return (
+    <form
+      className="flex flex-col gap-3 rounded-[7px_4px_8px_5px/5px_8px_4px_7px] border-[1.5px] border-dashed border-fail-deep bg-fail-wash px-4 py-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (reason.trim().length < 4) return setError("Say what is wrong with it. It is all they will see.");
+        reject.mutate(
+          { code: job.code, n: part.n, reason: reason.trim() },
+          {
+            onSuccess: () => {
+              sadBuddy();
+              toast.say(last ? `${job.code} is rejected: every file was.` : `${part.code} is rejected. The rest of the print carries on.`);
+              onDone();
+            },
+            onError: (e) => (e instanceof RequestError && e.fields?.reason ? setError(e.fields.reason) : toast.oops(e)),
+          },
+        );
+      }}
+    >
+      <TextArea
+        label={`Why can't ${part.modelName} be printed?`}
+        autoFocus
+        rows={3}
+        maxLength={500}
+        value={reason}
+        error={error}
+        placeholder="The walls are too thin to print. Make them at least 1.2 mm."
+        onChange={(e) => {
+          setReason(e.target.value);
+          setError(null);
+        }}
+      />
+      <p className="m-0 text-[0.84rem] text-quiet">
+        {last ? "This is the last file still in the print, so the whole print will be rejected." : "Only this file is left out. The rest of the print carries on."}
+      </p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button kind="ghost" size="s" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button type="submit" kind="danger" size="s" icon="x" busy={reject.isPending && "Rejecting"}>
+          {last ? "Reject the print" : "Reject file"}
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -278,7 +421,10 @@ function Actions({ job, onSendBack }: { job: JobView; onSendBack: (job: SendBack
           if (state === "done") {
             cheerBuddy();
             toast.say(`${job.code} is marked done.`);
-          } else toast.say(`${job.code} is back in review.`);
+          } else if (job.state === "review") {
+            cheerBuddy();
+            toast.say(`${job.code} is approved and in the queue.`);
+          } else toast.say(`${job.code} is back in the queue.`);
         },
         onError: (e) => {
           sadBuddy();
@@ -289,12 +435,34 @@ function Actions({ job, onSendBack }: { job: JobView; onSendBack: (job: SendBack
     );
   };
 
+  if (job.state === "review") {
+    const lock = sendBackLock(job);
+    const out = job.parts.filter((p) => p.rejected).length;
+    return (
+      <>
+        {lock ? null : (
+          <Button kind="danger" icon="back" onClick={() => onSendBack({ code: job.code, title: job.title, owner: job.owner.name })}>
+            Send back
+          </Button>
+        )}
+        <span className="mr-auto text-[0.86rem] text-quiet">{out > 0 ? `${plural(out, "file")} rejected, left out.` : ""}</span>
+        <Button kind="main" size="l" icon="check" onClick={() => setState("active")} busy={doing === "active" && "Approving"}>
+          {out > 0 ? `Approve the other ${plural(job.parts.length - out, "file")}` : "Approve"}
+        </Button>
+      </>
+    );
+  }
+
+  if (job.state === "rejected") {
+    return <span className="mr-auto text-[0.86rem] text-quiet">Every file was rejected. Put one back to review it again.</span>;
+  }
+
   if (job.state !== "active") {
     return (
       <>
         <span className="mr-auto text-[0.86rem] text-quiet">{job.state === "done" ? "Marked done." : job.state === "withdrawn" ? "Withdrawn by its owner." : "Waiting for the owner to fix it."}</span>
         <Button icon="undo" onClick={() => setState("active")} busy={doing === "active" && "Moving"}>
-          Back to review
+          Back to the queue
         </Button>
       </>
     );

@@ -108,7 +108,8 @@ export function Composer({ onSent }: { onSent: (job: JobView) => void }) {
         })),
       });
       cheerBuddy();
-      toast.say(job.place ? `${job.code} is in the queue. It's ${placeInLine(job.place).toLowerCase()}.` : `${job.code} is in the queue.`);
+      // New prints wait for an admin to check them before they join the queue.
+      toast.say(job.place ? `${job.code} is in the queue. It's ${placeInLine(job.place).toLowerCase()}.` : `${job.code} is sent. An admin will check it, then it joins the queue.`);
       clear();
       setPicked(null);
       setTyped(null);

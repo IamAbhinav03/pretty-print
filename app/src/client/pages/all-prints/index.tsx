@@ -78,7 +78,7 @@ export default function AllPrints() {
   ) : (
     <EmptyState
       art={params.filter === DEFAULT_FILTER ? "queue-empty" : "no-results"}
-      title={params.filter === DEFAULT_FILTER ? "Nothing to review" : `No prints are ${JOB_FILTER_LABEL[params.filter].toLowerCase()}`}
+      title={params.filter === DEFAULT_FILTER ? "Nothing to check" : `No prints are ${JOB_FILTER_LABEL[params.filter].toLowerCase()}`}
       size="s"
       action={
         params.filter !== "all" && (
@@ -88,7 +88,7 @@ export default function AllPrints() {
         )
       }
     >
-      {params.filter === DEFAULT_FILTER ? "Every print has a plate. New ones show up here as people send them." : "They show up here when there are some."}
+      {params.filter === DEFAULT_FILTER ? "New prints show up here as people send them. Approve one to add it to the queue." : "They show up here when there are some."}
     </EmptyState>
   );
 

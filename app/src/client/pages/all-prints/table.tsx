@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import type { JobSort, JobView, PartView } from "@shared/api";
 import { formatGrams } from "@shared/format";
 import type { Counts } from "@shared/progress";
-import { IdChip, JobBadge } from "@client/ui/badge";
+import { IdChip, JobBadge, WarnTag } from "@client/ui/badge";
 import { Creature } from "@client/ui/creature";
 import type { Column, Sort, SubRow } from "@client/ui/data-table";
 import { FilamentChip } from "@client/ui/part-thumb";
@@ -39,9 +39,11 @@ const mixed = (c: Counts) => c.waiting < c.total && c.printed < c.total;
 function Status({ job }: { job: JobView }) {
   const c = job.counts;
   const live = job.state === "active";
+  const out = job.status === "rejected" ? 0 : job.parts.filter((p) => p.rejected).length;
   return (
     <span className="flex flex-col items-start gap-1.5">
       <JobBadge status={job.status} size="s" />
+      {out > 0 && <WarnTag>{out === 1 ? "1 file rejected" : `${out} files rejected`}</WarnTag>}
       {live && c.printed > 0 && c.printed < c.total ? <PrintProgress counts={c} className="!min-w-0 w-[6.75rem]" /> : live && mixed(c) ? <CopyBlocks counts={c} size="s" className="w-[6.75rem]" /> : null}
     </span>
   );

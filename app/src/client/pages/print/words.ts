@@ -18,13 +18,24 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n ==
 /** Still on its way, or waiting on its owner: everything that is not done or withdrawn. */
 export const isFinished = (job: Pick<JobView, "status">) => job.status === "done" || job.status === "withdrawn";
 
-/** The owner may take it out while it is in the queue and none of it is on a plate. The server checks too. */
-export const canWithdraw = (job: JobView) => job.state === "active" && job.counts.planned + job.counts.printing + job.counts.printed === 0;
+/** The owner may take it out while it is in review or in the queue and none of it is on a plate. The server checks too. */
+export const canWithdraw = (job: JobView) => (job.state === "review" || job.state === "active") && job.counts.planned + job.counts.printing + job.counts.printed === 0;
 
-/** Copies past waiting but not all printed: worth a progress bar. */
-export const isMoving = (job: JobView) => job.state === "active" && job.counts.total > 0 && job.counts.printed < job.counts.total && job.counts.waiting < job.counts.total;
+/** Some copies printing or printed, not all printed: worth a progress bar. */
+export const isMoving = (job: JobView) => job.state === "active" && job.counts.printing + job.counts.printed > 0 && job.counts.printed < job.counts.total;
 
-export const copiesOf = (job: JobView) => job.parts.reduce((n, p) => n + p.quantity, 0);
+/*
+ * Whether copies are laid out on a plate yet is the admins' business: to
+ * the person waiting, a copy that is not printing is simply waiting.
+ */
+export const asWaiting = <C extends { planned: number; waiting: number }>(c: C): C => ({ ...c, waiting: c.waiting + c.planned, planned: 0 });
+export const hidePlates = (copies: CopyView[]): CopyView[] => copies.map((c) => (c.state === "planned" ? { state: "waiting", plate: null, objectCode: null } : c));
+
+/** Files an admin would not print, unless every one was (the status says that). */
+export const rejectedFiles = (job: JobView) => (job.status === "rejected" ? 0 : job.parts.filter((p) => p.rejected).length);
+
+/** Copies that will be printed: a rejected file's do not count. */
+export const copiesOf = (job: JobView) => job.parts.reduce((n, p) => n + (p.rejected ? 0 : p.quantity), 0);
 
 /** A part as the picture components want it. */
 export const thumbOf = (part: PartView) => ({ id: part.id, title: part.modelName, pictureUrl: part.pictureUrl, colourHex: part.colourHex });

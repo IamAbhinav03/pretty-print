@@ -1,4 +1,4 @@
-import { IdChip, JobBadge, Tag } from "@client/ui/badge";
+import { IdChip, JobBadge, Tag, WarnTag } from "@client/ui/badge";
 import { ThumbStack, type Thumbable } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { PrintProgress } from "@client/ui/progress";
@@ -7,11 +7,13 @@ import type { JobView } from "@shared/api";
 import { placeInLine } from "@shared/format";
 import { JOB_STATUS_HINT } from "@shared/progress";
 
-import { copiesOf, isMoving, plural, thumbOf } from "./words";
+import { asWaiting, copiesOf, isMoving, plural, rejectedFiles, thumbOf } from "./words";
 
 /** One of your prints: pictures, code, name, status and where it stands. The whole card opens it. */
 export function JobCard({ job, fresh, onOpen, draw }: { job: JobView; fresh?: boolean; onOpen: () => void; draw: (part: Thumbable) => void }) {
   const moving = isMoving(job);
+  const out = rejectedFiles(job);
+  const why = job.parts.find((p) => p.rejected)?.rejected?.reason;
   return (
     <Card as="li" hover className={`relative flex gap-4 p-4 ${fresh ? "[--px-b:2px] [--px-c:var(--color-flame)]" : ""}`}>
       <ThumbStack parts={job.parts.map(thumbOf)} size={52} draw={draw} />
@@ -38,9 +40,17 @@ export function JobCard({ job, fresh, onOpen, draw }: { job: JobView; fresh?: bo
             {job.parts.length > 1 ? `${plural(job.parts.length, "part")}, ` : ""}
             {plural(copiesOf(job), "copy", "copies")}
           </span>
+          {out > 0 && <WarnTag>{out === 1 ? "1 file rejected" : `${out} files rejected`}</WarnTag>}
         </div>
 
-        {job.status === "sent_back" ? (
+        {job.status === "rejected" ? (
+          <p className="m-0 flex items-start gap-1.5 text-[0.88rem] text-fail-deep">
+            <PixelIcon name="warning" size={12} className="mt-[4px] flex-none" />
+            <span className="line-clamp-2">
+              <span className="font-semibold">Not printing:</span> {why || JOB_STATUS_HINT.rejected}
+            </span>
+          </p>
+        ) : job.status === "sent_back" ? (
           <p className="m-0 flex items-start gap-1.5 text-[0.88rem] text-back-deep">
             <PixelIcon name="warning" size={12} className="mt-[4px] flex-none" />
             <span className="line-clamp-2">
@@ -55,7 +65,7 @@ export function JobCard({ job, fresh, onOpen, draw }: { job: JobView; fresh?: bo
                 {placeInLine(job.place)}
               </span>
             )}
-            {moving && <PrintProgress counts={job.counts} className="max-w-[16rem] flex-1" />}
+            {moving && <PrintProgress counts={asWaiting(job.counts)} className="max-w-[16rem] flex-1" />}
           </div>
         ) : (
           <p className="m-0 flex items-center gap-1.5 text-[0.88rem] text-quiet">

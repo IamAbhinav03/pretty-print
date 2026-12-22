@@ -154,7 +154,7 @@ export default function Queue() {
             <StatTile
               label="Printing now"
               value={data.stats.printingNow}
-              hint={data.stats.printingNow === 1 ? "plate on a printer" : "plates on the printers"}
+              hint="on the printers right now"
               tone="run"
               icon={<PixelIcon name="printer" size={18} />}
             />

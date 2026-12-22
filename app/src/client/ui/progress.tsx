@@ -87,8 +87,8 @@ export function PercentBar({ percent, className = "" }: { percent: number; class
   );
 }
 
-/** Legend for the square colours. */
-export function BlocksKey({ className = "" }: { className?: string }) {
+/** Legend for the square colours. `plates`: false where plates are never mentioned (members' own prints). */
+export function BlocksKey({ className = "", plates = true }: { className?: string; plates?: boolean }) {
   const item = (cls: string, word: string) => (
     <span className="inline-flex items-center gap-1.5">
       <span className={`${SQUARE} ${EDGE} size-[10px] ${cls}`} />
@@ -99,7 +99,7 @@ export function BlocksKey({ className = "" }: { className?: string }) {
     <span className={`flex flex-wrap gap-x-4 gap-y-1 text-[0.8rem] text-quiet ${className}`}>
       {item("bg-done", "Printed")}
       {item("bg-run hatch", "Printing")}
-      {item("bg-plan", "On a plate")}
+      {plates && item("bg-plan", "On a plate")}
       {item("bg-card", "Waiting")}
     </span>
   );
