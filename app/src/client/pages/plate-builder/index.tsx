@@ -1,13 +1,238 @@
-import { Page } from "@client/ui/shell";
-import { EmptyState } from "@client/ui/scene";
+import { useQueries } from "@tanstack/react-query";
+import { useMemo, useState, type ReactNode } from "react";
+import { useParams, useSearchParams } from "react-router";
 
-/** Placeholder while the v2 screen is built. */
-export default function Screen() {
+import { keys, request, usePlate, usePrintOptions } from "@client/lib/api";
+import { Button, ButtonLink } from "@client/ui/button";
+import { EmptyState } from "@client/ui/scene";
+import { Page } from "@client/ui/shell";
+import { PLATE_LABEL } from "@client/ui/status";
+import type { JobView, PartView, PlateDetail, PrintOptions } from "@shared/api";
+import { colourOf } from "@shared/filaments";
+import { filamentKey, groupByFilament } from "@shared/progress";
+
+import { Builder, waitingNumbers, type Known, type Start } from "./builder";
+import { choicesOf } from "./choices";
+
+/*
+ * The plate builder, for admins:
+ *   /plates/new?parts=J-XXXXX-1,J-YYYYY-2   every waiting copy of those parts, one tab per filament
+ *   /plates/:code/edit                       a plate's own objects, where they are
+ */
+export default function PlateBuilder() {
+  const { code } = useParams();
+  return code ? <EditPlate key={code} code={code} /> : <NewPlate />;
+}
+
+/** Several jobs at once, sharing useJob's cache. */
+function useJobsByCode(codes: string[]) {
+  return useQueries({
+    queries: codes.map((code) => ({ queryKey: keys.job(code), queryFn: () => request<JobView>(`/jobs/${encodeURIComponent(code)}`) })),
+  });
+}
+
+const partsOf = (jobs: JobView[]) => new Map(jobs.flatMap((j) => j.parts.map((p): [string, PartView] => [p.id, p])));
+
+/* ---------- a new plate ---------- */
+
+function NewPlate() {
+  const [params] = useSearchParams();
+  const wanted = useMemo(
+    () => [...new Set((params.get("parts") ?? "").split(",").map((s) => s.trim().toUpperCase()).filter((s) => /^J-[0-9A-Z]+-\d+$/.test(s)))],
+    [params],
+  );
+  if (wanted.length === 0) {
+    return (
+      <Shell title="New plate">
+        <EmptyState
+          art="queue-empty"
+          size="l"
+          title="Pick parts first"
+          action={
+            <ButtonLink to="/prints" kind="main" icon="table">
+              Go to All prints
+            </ButtonLink>
+          }
+        >
+          Tick waiting parts in All prints, then choose Add to plate. Each filament gets its own plate.
+        </EmptyState>
+      </Shell>
+    );
+  }
+  return <LoadNew key={wanted.join()} wanted={wanted} />;
+}
+
+function LoadNew({ wanted }: { wanted: string[] }) {
+  const jobCodes = useMemo(() => [...new Set(wanted.map((c) => c.replace(/-\d+$/, "")))], [wanted]);
+  const queries = useJobsByCode(jobCodes);
+  const options = usePrintOptions();
+  const [round, setRound] = useState(0);
+
+  const jobs = queries.flatMap((q) => (q.data ? [q.data] : []));
+  const failed = queries.find((q) => q.error && !q.data)?.error ?? (options.error && !options.data ? options.error : null);
+  if (failed) return <Broken title="New plate" error={failed} onRetry={() => void Promise.all([...queries.map((q) => q.refetch()), options.refetch()])} />;
+  if (jobs.length < jobCodes.length || !options.data) return <Loading title="New plate" />;
+
+  const reload = async () => {
+    await Promise.all(queries.map((q) => q.refetch()));
+    setRound((n) => n + 1);
+  };
+  return <StartNew key={round} wanted={wanted} jobs={jobs} options={options.data} live={partsOf(jobs)} onReload={() => void reload()} />;
+}
+
+/** As they were on arrival: slicing takes the copies out of the queue, and the page should not change under you. */
+function StartNew({ wanted, jobs, options, live, onReload }: { wanted: string[]; jobs: JobView[]; options: PrintOptions; live: Map<string, PartView>; onReload: () => void }) {
+  const [start] = useState((): Start | null => {
+    const found = wanted.flatMap((code) => {
+      const job = jobs.find((j) => j.parts.some((p) => p.code === code));
+      const part = job?.parts.find((p) => p.code === code);
+      return job && part && job.state === "active" && waitingNumbers(part).length ? [{ job, part, material: part.material, colourName: part.colourName }] : [];
+    });
+    if (found.length === 0) return null;
+    const tabs = groupByFilament(found).map((g) => ({
+      key: g.key,
+      material: g.material,
+      colourName: g.colourName,
+      colourHex: colourOf(g.material, g.colourName)?.hex ?? g.parts[0]!.part.colourHex,
+      parts: g.parts.map(({ part }) => ({ id: part.id, copies: waitingNumbers(part) })),
+    }));
+    const known: Known[] = found.map(({ job, part }) => ({ part, jobTitle: job.title, tab: filamentKey(part), pool: waitingNumbers(part) }));
+    return { tabs, known, skipped: wanted.filter((code) => !found.some((f) => f.part.code === code)) };
+  });
+
+  if (!start) {
+    return (
+      <Shell title="New plate">
+        <EmptyState
+          art="queue-empty"
+          size="l"
+          title="Nothing left to put on a plate"
+          action={
+            <ButtonLink to="/prints" kind="main" icon="table">
+              Back to All prints
+            </ButtonLink>
+          }
+        >
+          Every copy of {wanted.length === 1 ? "that part" : "those parts"} is already on a plate, printed, or sent back.
+        </EmptyState>
+      </Shell>
+    );
+  }
+  return <Builder start={start} options={options} live={live} onReload={onReload} />;
+}
+
+/* ---------- editing a plate ---------- */
+
+function EditPlate({ code }: { code: string }) {
+  const plate = usePlate(code);
+  const options = usePrintOptions();
+  const jobCodes = useMemo(() => [...new Set((plate.data?.parts ?? []).map((p) => p.jobCode))], [plate.data]);
+  const queries = useJobsByCode(jobCodes);
+  const [round, setRound] = useState(0);
+  const title = `Edit ${code}`;
+
+  const jobs = queries.flatMap((q) => (q.data ? [q.data] : []));
+  if (plate.data && !plate.data.editable) return <Refused plate={plate.data} />;
+  const failed = (plate.error && !plate.data ? plate.error : null) ?? queries.find((q) => q.error && !q.data)?.error ?? (options.error && !options.data ? options.error : null);
+  if (failed) return <Broken title={title} error={failed} onRetry={() => void Promise.all([plate.refetch(), options.refetch(), ...queries.map((q) => q.refetch())])} />;
+  if (!plate.data || jobs.length < jobCodes.length || !options.data) return <Loading title={title} />;
+
+  const reload = async () => {
+    await Promise.all([plate.refetch(), ...queries.map((q) => q.refetch())]);
+    setRound((n) => n + 1);
+  };
+  return <StartEdit key={round} plate={plate.data} jobs={jobs} options={options.data} live={partsOf(jobs)} onReload={() => void reload()} />;
+}
+
+function StartEdit({ plate, jobs, options, live, onReload }: { plate: PlateDetail; jobs: JobView[]; options: PrintOptions; live: Map<string, PartView>; onReload: () => void }) {
+  const [start] = useState((): Start => {
+    const key = filamentKey({ material: plate.filament, colourName: plate.colourName });
+    const known: Known[] = [];
+    const parts = plate.parts.flatMap((pp) => {
+      const job = jobs.find((j) => j.code === pp.jobCode);
+      const part = job?.parts.find((p) => p.id === pp.partId);
+      if (!job || !part) return [];
+      // Each object's copy number, from where its code sits in the part's copies.
+      const used = new Set<number>();
+      const numbers = pp.objects.map((o) => {
+        const i = part.copies.findIndex((c) => c.objectCode === o.code);
+        let n = i >= 0 ? i + 1 : part.quantity + o.n;
+        while (used.has(n)) n += 1;
+        used.add(n);
+        return n;
+      });
+      known.push({ part, jobTitle: job.title, tab: key, pool: [...new Set([...numbers, ...waitingNumbers(part)])] });
+      return [{ id: part.id, copies: numbers, paint: pp.paint, matrices: pp.objects.map((o) => o.matrix) }];
+    });
+    return {
+      plate,
+      tabs: [{ key, material: plate.filament, colourName: plate.colourName, colourHex: plate.colourHex, parts, choices: choicesOf(plate) }],
+      known,
+      skipped: [],
+    };
+  });
+  return <Builder start={start} options={options} live={live} onReload={onReload} />;
+}
+
+function Refused({ plate }: { plate: PlateDetail }) {
+  const why: Partial<Record<PlateDetail["status"], string>> = {
+    sending: "It is being sent to the printer.",
+    printing: "It is printing right now.",
+    printed: "It has already been printed.",
+    cancelled: "It was taken apart, and its copies went back to waiting.",
+  };
   return (
-    <Page title="Plate builder" scene="plates">
-      <EmptyState art="loading" title="This screen is being rebuilt">
-        It will be back in a moment.
+    <Shell title={`Edit ${plate.code}`} scene>
+      <EmptyState
+        art="error"
+        size="l"
+        title="This plate can't be changed"
+        action={
+          <ButtonLink to={`/plates/${plate.code}`} icon="plate">
+            Back to {plate.code}
+          </ButtonLink>
+        }
+      >
+        {why[plate.status] ?? `It is ${PLATE_LABEL[plate.status].toLowerCase()}.`} Plates can only be edited until printing starts.
       </EmptyState>
+    </Shell>
+  );
+}
+
+/* ---------- waiting and failing ---------- */
+
+function Shell({ title, scene, children }: { title: string; scene?: boolean; children: ReactNode }) {
+  return (
+    <Page title={title} mono={/[A-Z]-[0-9A-Z]{4,}/.test(title)} scene={scene ? "plates" : undefined}>
+      {children}
     </Page>
+  );
+}
+
+function Loading({ title }: { title: string }) {
+  return (
+    <Shell title={title}>
+      <EmptyState art="loading" size="l" title="Getting a clean bed" />
+    </Shell>
+  );
+}
+
+function Broken({ title, error, onRetry }: { title: string; error: Error; onRetry: () => void }) {
+  const slicer = /slicer/i.test(error.message);
+  return (
+    <Shell title={title} scene>
+      <EmptyState
+        art="error"
+        size="l"
+        title={slicer ? "The slicer is not answering" : "Could not open the plate builder"}
+        action={
+          <Button kind="main" icon="refresh" onClick={onRetry}>
+            Try again
+          </Button>
+        }
+      >
+        {error.message}
+      </EmptyState>
+    </Shell>
   );
 }
