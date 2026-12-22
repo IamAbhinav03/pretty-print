@@ -9,6 +9,7 @@ import { Swatch } from "@client/ui/select";
 import { accentCss } from "@client/ui/scene/ink";
 import { useToast } from "@client/ui/toast";
 import type { PrinterView } from "@shared/api";
+import { mm } from "@shared/nozzles";
 import { toolheadBlocked } from "@shared/printer-controls";
 import type { ToolheadReading } from "@shared/printer-state";
 
@@ -82,10 +83,17 @@ export function Toolheads({
                 <span className="truncate text-[0.78rem] text-quiet">
                   {t.filament?.name ?? "\u00a0"}
                 </span>
-                <span className="tnum font-mono text-[0.78rem] text-quiet">
-                  {t.temp != null
-                    ? `${Math.round(t.temp)}° / ${Math.round(t.target ?? 0)}°`
-                    : "\u00a0"}
+                <span className="tnum flex items-baseline justify-between gap-1 font-mono text-[0.78rem] text-quiet">
+                  <span>
+                    {t.temp != null
+                      ? `${Math.round(t.temp)}° / ${Math.round(t.target ?? 0)}°`
+                      : "\u00a0"}
+                  </span>
+                  {t.nozzle != null && (
+                    <span className="text-faint" title="Nozzle size">
+                      {mm(t.nozzle)}
+                    </span>
+                  )}
                 </span>
                 {t.feed && t.feed !== "load_finish" ? (
                   <span className="text-[0.74rem] text-faint">

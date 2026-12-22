@@ -7,6 +7,7 @@ import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
 import { Tabs } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
 import type { PrinterView } from "@shared/api";
+import { nozzleCount, nozzleLabel } from "@shared/nozzles";
 import {
   EXTRUDE_MM,
   controlProblem,
@@ -63,9 +64,12 @@ function Panel({ printer }: { printer: PrinterView }) {
 
   const blocked = toolheadBlocked(printer);
   const problem = (input: ToolheadInput) => toolheadProblem(input, printer);
-  const twoNozzles = (live?.nozzles?.length ?? 0) >= 2;
-  const side = twoNozzles && live?.activeNozzle != null ? (live.activeNozzle === 1 ? "left" : "right") : null;
-  const nozzle = side ? `${side} nozzle` : "nozzle";
+  // The one in use, by name: "left nozzle" on an H2, "T2" on a toolchanger.
+  const many = nozzleCount(printer, live) >= 2;
+  const activeIndex = live?.toolheads?.find((t) => t.active)?.index ?? live?.activeNozzle ?? null;
+  const side = many && activeIndex != null ? nozzleLabel(printer, activeIndex, 2) : null;
+  const nozzle = side ? (printer.link === "bambu" ? side.toLowerCase() : side) : "nozzle";
+  const theNozzle = printer.link === "bambu" || !side ? `the ${nozzle}` : nozzle;
   const busy = toolhead.isPending ? toolhead.variables?.input : null;
 
   const run = async (input: ToolheadInput, done?: string) => {
@@ -98,7 +102,7 @@ function Panel({ printer }: { printer: PrinterView }) {
   const heater = (which: Heater, label: string) => {
     const temp = temps[which];
     const why = problem({ kind: which, temp });
-    const name = which === "bed" ? "bed" : nozzle;
+    const name = which === "bed" ? "bed" : printer.link === "bambu" || !side ? nozzle : `${side} nozzle`;
     return {
       why,
       row: (
@@ -179,7 +183,7 @@ function Panel({ printer }: { printer: PrinterView }) {
         {!blocked && xyWhy && <Why>{xyWhy} Press Home in the middle.</Why>}
       </Group>
 
-      <Group title="Heat" aside={side ? <span className="text-[0.8rem] text-quiet">Sets the {side} nozzle, the one in use</span> : undefined}>
+      <Group title="Heat" aside={side ? <span className="text-[0.8rem] text-quiet">Sets {theNozzle}, the one in use</span> : undefined}>
         <div className="flex flex-col gap-2">
           {nozzleRow.row}
           {bedRow.row}
@@ -187,7 +191,7 @@ function Panel({ printer }: { printer: PrinterView }) {
         {!blocked && heatWhy && <Why>{heatWhy}</Why>}
       </Group>
 
-      <Group title="Filament" aside={side ? <span className="text-[0.8rem] text-quiet">Through the {nozzle}</span> : undefined}>
+      <Group title="Filament" aside={side ? <span className="text-[0.8rem] text-quiet">Through {theNozzle}</span> : undefined}>
         <div className="grid grid-cols-2 gap-2">
           <Button
             size="s"

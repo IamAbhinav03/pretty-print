@@ -7,13 +7,15 @@ import { cheerBuddy, sadBuddy } from "@client/ui/creature";
 import { Dialog } from "@client/ui/overlay";
 import { FilamentChip } from "@client/ui/part-thumb";
 import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
-import { Select, Swatch } from "@client/ui/select";
+import { Swatch } from "@client/ui/select";
 import { useToast } from "@client/ui/toast";
 import type { PlateView, PrinterView, SendInput } from "@shared/api";
-import { bestTray, trayWarning } from "@shared/tray-match";
+import { nozzleCount, sendProblem } from "@shared/nozzles";
+import { family } from "@shared/tray-match";
 
 import { ensurePrinterPicture } from "../plates/printer-picture";
-import { printerProblem, slotName } from "./words";
+import { bestRow, rowWarning, rowWords, sendGroups, sendOptionsFor, type SendRow } from "./send-rows";
+import { printerProblem } from "./words";
 
 export type SendFor = {
   /** What is being sent, shown before "needs": the plate's code, or its name before it has one. */
@@ -21,14 +23,23 @@ export type SendFor = {
   filament: string;
   colourName: string;
   colourHex: string;
+  /** The saved plate's code. */
+  code?: string;
+  /** The nozzle or toolhead it is sliced for (null: none chosen). Undefined for a plate not saved yet. */
+  extruder?: number | null;
 };
 
 /**
- * How a print starts, asked just before it goes: which spool, and a few
- * start-up checks. Used for a ready plate (send it now) and for "Send to
- * print" on one not sliced yet (slice it, then send it). The caller does
- * the sending; `error` is what the server said, shown in the box.
+ * How a print starts, asked just before it goes: which spool or toolhead
+ * (by the nozzle it feeds), and a few start-up checks. Used for a ready
+ * plate (send it now) and for "Send to print" on one not sliced yet (slice
+ * it, then send it). Only filament of the plate's kind can be picked; one
+ * on another nozzle means slicing it again for that nozzle first, which the
+ * server does when `extruder` differs from the plate's. The caller does the
+ * sending; `error` is what the server said, shown in the box.
  */
+const familyOf = (type: string) => family(type) ?? type;
+
 export function SendOptionsDialog({
   open,
   onClose,
@@ -58,7 +69,7 @@ export function SendOptionsDialog({
   onSend: (options: SendInput) => void;
 }) {
   // Null until someone picks: the best match stands, even as spools change.
-  const [picked, setPicked] = useState<number | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
   const [bedLevelling, setBedLevelling] = useState(true);
   const [flowCali, setFlowCali] = useState(false);
   const [timelapse, setTimelapse] = useState(false);
@@ -68,10 +79,22 @@ export function SendOptionsDialog({
   }, [open]);
 
   const live = printer?.live?.connection === "online" ? printer.live : null;
-  const trays = live?.trays ?? [];
-  const best = bestTray(trays, plate.filament, plate.colourHex);
-  const tray = trays.find((t) => t.index === picked) ?? best;
-  const warning = !tray && trays.length ? `No ${plate.filament} is loaded. Load some, or pick a spool anyway.` : trayWarning(tray, plate.filament, plate.colourHex);
+  const groups = printer && live ? sendGroups(printer, live, { filament: plate.filament, extruder: plate.extruder }) : [];
+  const many = printer ? nozzleCount(printer, live) >= 2 : false;
+  const rows = groups.flatMap((g) => g.rows);
+  const chosen = rows.find((r) => r.source.key === picked && !r.reason) ?? bestRow(groups, plate.colourHex);
+  const usable = rows.some((r) => !r.reason);
+  const bambu = printer?.link === "bambu";
+  const options = sendOptionsFor(chosen, { bedLevelling, flowCali, timelapse }, plate.extruder, many);
+  const warning =
+    rows.length > 0 && !usable
+      ? `No ${familyOf(plate.filament)} is loaded${many ? " on a nozzle that fits" : ""}. Load some, then try again.`
+      : rowWarning(chosen, plate.filament, plate.colourHex);
+  // The server's own check, word for word, for the nozzle it will print with.
+  const blocker =
+    printer && plate.extruder !== undefined && !chosen?.reslice
+      ? sendProblem(printer, { extruder: options.extruder ?? plate.extruder }, chosen?.source.tray ?? null, live)
+      : null;
 
   return (
     <Dialog
@@ -81,8 +104,15 @@ export function SendOptionsDialog({
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button kind="main" icon={icon} busy={busy} onClick={() => onSend({ amsTray: tray?.index ?? null, bedLevelling, flowCali, timelapse })}>
-            {confirm}
+          <Button
+            kind="main"
+            icon={chosen?.reslice ? "layers" : icon}
+            busy={busy}
+            disabled={Boolean(blocker) || (rows.length > 0 && !usable)}
+            title={blocker ?? undefined}
+            onClick={() => onSend(options)}
+          >
+            {chosen?.reslice ? "Slice and send" : confirm}
           </Button>
         </>
       }
@@ -94,23 +124,20 @@ export function SendOptionsDialog({
           <FilamentChip material={plate.filament} colourName={plate.colourName} colourHex={plate.colourHex} />
         </p>
 
-        {trays.length > 0 ? (
-          <Select
-            label="Print from"
-            placeholder="Pick a spool"
-            value={tray ? String(tray.index) : null}
-            onChange={(v) => setPicked(Number(v))}
-            options={trays.map((t) => ({
-              value: String(t.index),
-              label: t.type ? `${t.type} in ${slotName(t, trays)}` : `Nothing in ${slotName(t, trays)}`,
-              hint: t.remain != null ? `${t.remain}% left` : undefined,
-              lead: <Swatch hex={t.colour} />,
-              disabled: !t.type,
-            }))}
-            hint={warning ? <span className="font-semibold text-back-deep">{warning}</span> : undefined}
-          />
-        ) : (
-          live && <p className="text-[0.92rem] text-quiet">It prints from the spool on the outside of the printer.</p>
+        {rows.length > 0 && (
+          <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
+            <legend className="mb-2 text-[0.86rem] font-semibold">{bambu ? "Print from" : "Print with"}</legend>
+            {groups.map((group) => (
+              <div key={group.choice.index} role="radiogroup" aria-label={group.header ?? "Spools"} className="flex min-w-0 flex-col gap-1.5">
+                {/* A toolhead holds one filament: its name goes in its row; a Bambu nozzle heads its spools. */}
+                {group.header && bambu && <div className="font-mono text-[0.76rem] font-semibold text-faint">{group.header}</div>}
+                {group.rows.map((row) => (
+                  <SourceRow key={row.source.key} row={row} tag={bambu ? null : group.header} on={chosen?.source.key === row.source.key} onPick={() => setPicked(row.source.key)} />
+                ))}
+              </div>
+            ))}
+            {warning && <p className="m-0 text-[0.86rem] font-semibold text-back-deep">{warning}</p>}
+          </fieldset>
         )}
 
         <fieldset className="m-0 flex flex-col gap-2.5 border-0 p-0">
@@ -124,8 +151,12 @@ export function SendOptionsDialog({
           <Notice tone="back" title="It was not sent">
             {error.message}
           </Notice>
+        ) : blocker ? (
+          <Notice tone="back">{blocker}</Notice>
         ) : problem ? (
           <Notice tone="run">{problem}</Notice>
+        ) : chosen?.reslice ? (
+          <p className="text-[0.92rem] text-quiet">{chosen.note} Then it starts by itself. Check that the bed is empty.</p>
         ) : (
           footnote && <p className="text-[0.92rem] text-quiet">{footnote}</p>
         )}
@@ -134,9 +165,38 @@ export function SendOptionsDialog({
   );
 }
 
+/** One spool or toolhead to print from: a radio row, or a greyed one with the reason. */
+function SourceRow({ row, tag, on, onPick }: { row: SendRow; /** "T3 · 0.4 mm", for a toolhead. */ tag: string | null; on: boolean; onPick: () => void }) {
+  const { title, detail } = rowWords(row.source, row.unknown);
+  const off = Boolean(row.reason);
+  // An empty one says so in its title.
+  const words = off ? (row.source.loaded ? row.reason : null) : row.note;
+  return (
+    <label
+      className={`px flex min-w-0 items-start gap-2.5 p-2.5 ${off ? "cursor-not-allowed" : "cursor-pointer"} ${on ? "bg-card [--px-b:2px] [--px-c:var(--color-text)]" : off ? "bg-well/60 [--px-c:var(--color-rule)]" : "bg-well [--px-c:var(--color-rule)] hover:bg-card"}`}
+    >
+      <input type="radio" name="send-source" className="sr-only" checked={on} disabled={off} onChange={onPick} />
+      <span aria-hidden className={`mt-[3px] grid size-4 flex-none place-items-center rounded-full border-2 ${off ? "border-rule" : "border-text"}`}>
+        {on && <span className="size-2 rounded-full bg-text" />}
+      </span>
+      <Swatch hex={row.source.loaded ? row.source.colour : null} size={16} className={`mt-[2px] flex-none ${off ? "opacity-50" : ""}`} />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className={`flex flex-wrap items-baseline gap-x-2 text-[0.92rem] font-semibold leading-snug ${off ? "text-quiet" : ""}`}>
+          {tag && <span className="font-mono text-[0.78rem] text-quiet">{tag}</span>}
+          {title}
+          {detail && <span className="text-[0.8rem] font-normal text-quiet">{detail}</span>}
+        </span>
+        {words && <span className="text-[0.8rem] leading-snug text-quiet">{words}</span>}
+      </span>
+    </label>
+  );
+}
+
 /** What a plate's send dialog shows about it. */
-export const sendFor = (plate: Pick<PlateView, "code" | "filament" | "colourName" | "colourHex" | "printer">): SendFor => ({
+export const sendFor = (plate: Pick<PlateView, "code" | "filament" | "colourName" | "colourHex" | "printer" | "extruder">): SendFor => ({
   what: <span className="font-mono text-[0.9rem]">{plate.code}</span>,
+  code: plate.code,
+  extruder: plate.extruder,
   filament: plate.filament,
   colourName: plate.colourName,
   colourHex: plate.colourHex,

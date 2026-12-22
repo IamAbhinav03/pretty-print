@@ -26,6 +26,7 @@ import { Tabs, Tip } from "@client/ui/tabs";
 import { ThemeCards } from "@client/ui/theme/theme-picker";
 import { useToast } from "@client/ui/toast";
 import { WOBBLE_URL } from "@client/ui/wobble";
+import { SendSamples } from "./kit-send";
 import { ArtFloor, PrinterArt, type Spool } from "./printers/art";
 import type { Doing } from "./printers/words";
 
@@ -763,6 +764,10 @@ export default function Kit() {
             <Button onClick={() => cheerBuddy()}>Buddy: cheer</Button>
             <Button onClick={() => sadBuddy()}>Buddy: sad</Button>
           </Card>
+        </Block>
+
+        <Block title="Send dialog" note="Made-up printers: spools by nozzle, and why some cannot be used">
+          <SendSamples />
         </Block>
 
         <Block title="Creatures" note="Made from each person's ID. Click a pose.">

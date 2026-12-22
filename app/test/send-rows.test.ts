@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vitest";
+
+import { bestRow, groupHeader, rowWarning, rowWords, sendGroups, sendOptionsFor, slicedNozzle } from "@client/pages/plate/send-rows";
+import { nozzleMismatch, readingsOf } from "@client/pages/printers/nozzle-words";
+import type { AmsTray, PrinterState } from "@shared/printer-state";
+
+const tray = (index: number, extruder: number, type: string | null, colour: string | null, unit = Math.floor(index / 4)): AmsTray => ({ index, unit, slot: index % 4, extruder, type, colour, infoIdx: null, remain: 80, name: type ? "Basic" : null });
+const live = (over: Partial<PrinterState>): PrinterState => ({ connection: "online", error: null, lastReportAt: 1, gcodeState: "IDLE", percent: null, remainingMinutes: null, layer: null, totalLayers: null, subtask: null, printError: null, nozzleTemp: null, bedTemp: null, trays: [], trayNow: null, commandsAllowed: true, ...over });
+const h2 = { look: { base: "bambu-h2", extruders: 2, ams: true, spools: 0 }, link: "bambu", name: "H2C", nozzle: "0.4" } as const;
+const p2s = { look: { base: "bambu-p2", extruders: 1, ams: true, spools: 0 }, link: "bambu", name: "P2S", nozzle: "0.4" } as const;
+const u1 = { look: { base: "snapmaker", extruders: 1, ams: false, spools: 4 }, link: "moonraker", name: "U1", nozzle: "0.4" } as const;
+const core = { look: { base: "prusa", extruders: 1, ams: false, spools: 1 }, link: "prusalink", name: "Core One", nozzle: "0.4" } as const;
+const head = (index: number, type: string | null, colour: string | null, nozzle = 0.4, active = false) => ({ index, temp: 20 + index, target: 0, active, filament: type ? { type, colour, name: "Generic" } : null, loaded: Boolean(type), nozzle });
+
+const h2State = live({
+  nozzles: [{ id: 0, temp: 30, target: 0, diameter: 0.4 }, { id: 1, temp: 31, target: 0, diameter: 0.4 }],
+  trays: [tray(0, 0, "PLA", "#FF0000"), tray(1, 0, null, null), tray(4, 1, "PLA", "#00FF00"), tray(255, 0, "PETG", "#0000FF", -1)],
+});
+const pla = (extruder: number | null | undefined) => ({ filament: "PLA", extruder });
+const checks = { bedLevelling: true, flowCali: false, timelapse: false };
+
+describe("the send dialog's rows", () => {
+  it("groups an H2C's spools by nozzle, with the size in the header", () => {
+    const g = sendGroups(h2, h2State, pla(0));
+    expect(g.map((x) => x.header)).toEqual(["Right nozzle · 0.4 mm", "Left nozzle · 0.4 mm"]);
+    expect(g[0]!.rows.map((r) => r.reason)).toEqual([null, "Empty.", "Holds PETG. This plate is PLA."]);
+  });
+  it("lets a spool on the other nozzle be picked: the plate is sliced again for it", () => {
+    const left = sendGroups(h2, h2State, pla(0))[1]!.rows[0]!;
+    expect(left).toMatchObject({ reason: null, reslice: true, note: "It will be sliced again for the left nozzle first." });
+    expect(sendOptionsFor(left, checks, 0, true)).toEqual({ amsTray: 4, extruder: 1, ...checks });
+    const right = sendGroups(h2, h2State, pla(0))[0]!.rows[0]!;
+    expect(right.reslice).toBe(false);
+    expect(sendOptionsFor(right, checks, 0, true)).toEqual({ amsTray: 0, extruder: 0, ...checks });
+  });
+  it("slices an H2 plate left to the slicer again for the nozzle its spool feeds", () => {
+    expect(sendGroups(h2, h2State, pla(null)).flatMap((g) => g.rows).filter((r) => !r.reason).every((r) => r.reslice)).toBe(true);
+  });
+  it("never slices again a plate not saved yet: it is sliced with the chosen nozzle anyway", () => {
+    const rows = sendGroups(h2, h2State, pla(undefined)).flatMap((g) => g.rows);
+    expect(rows.some((r) => r.reslice)).toBe(false);
+    expect(sendOptionsFor(rows[3]!, checks, undefined, true).extruder).toBe(1);
+  });
+  it("takes any PLA for a PLA plate", () => {
+    const s = live({ trays: [tray(0, 0, "PLA-CF", "#111111"), tray(1, 0, "ABS", "#111111")] });
+    expect(sendGroups(p2s, s, { filament: "PLA", extruder: null })[0]!.rows.map((r) => r.reason)).toEqual([null, "Holds ABS. This plate is PLA."]);
+  });
+  it("greys a nozzle of another size", () => {
+    const wrong = live({ ...h2State, nozzles: [{ id: 0, temp: 1, target: 0, diameter: 0.4 }, { id: 1, temp: 1, target: 0, diameter: 0.6 }] });
+    const left = sendGroups(h2, wrong, pla(0))[1]!;
+    expect(left.header).toBe("Left nozzle · 0.6 mm");
+    expect(left.rows[0]).toMatchObject({ reason: "0.6 mm nozzle; this printer slices for 0.4 mm.", reslice: false });
+  });
+  it("has no header on a one-nozzle printer, and never slices again there", () => {
+    const g = sendGroups(p2s, live({ trays: [tray(0, 0, "PLA", "#fff")] }), pla(null));
+    expect(g[0]!.header).toBeNull();
+    expect(g[0]!.rows[0]!.reslice).toBe(false);
+    expect(sendOptionsFor(g[0]!.rows[0]!, checks, null, false)).toEqual({ amsTray: 0, extruder: null, ...checks });
+  });
+  it("lists nothing for a printer that knows nothing of its filament", () => {
+    expect(sendGroups(core, live({}), pla(null))).toEqual([]);
+  });
+  it("lets the U1 print with any PLA toolhead, slicing again when it is not the plate's", () => {
+    const s = live({ toolheads: [head(0, "PLA", "#F00"), head(1, null, null), head(2, "PLA", "#0F0"), head(3, "ABS", "#00F")] });
+    expect(slicedNozzle(u1, null, 4)).toBe(0);
+    const rows = sendGroups(u1, s, pla(2)).flatMap((g) => g.rows);
+    expect(rows.map((r) => r.reason)).toEqual([null, "No filament loaded.", null, "Holds ABS. This plate is PLA."]);
+    expect(rows[0]).toMatchObject({ reslice: true, note: "It will be sliced again for T1 first." });
+    expect(rows[2]!.reslice).toBe(false);
+    expect(sendOptionsFor(rows[0]!, checks, 2, true)).toEqual({ amsTray: null, extruder: 0, ...checks });
+    // A plate with no toolhead prints with T1: T1 needs no new slice, and keeps its null.
+    const t1 = sendGroups(u1, s, pla(null)).flatMap((g) => g.rows)[0]!;
+    expect(t1.reslice).toBe(false);
+    expect(sendOptionsFor(t1, checks, null, true).extruder).toBeNull();
+  });
+  it("allows a toolhead the printer says nothing about, with a note", () => {
+    const quiet = { ...head(1, null, null), loaded: null };
+    const rows = sendGroups(u1, live({ toolheads: [head(0, "PLA", "#F00"), quiet] }), pla(1)).flatMap((g) => g.rows);
+    expect(rows[1]).toMatchObject({ reason: null, unknown: true, note: "The printer doesn't say what's loaded here." });
+    expect(rowWords(rows[1]!.source, true).title).toBe("Filament not reported");
+  });
+  it("starts on the nearest colour, a little in favour of the plate's own nozzle", () => {
+    const g = sendGroups(h2, h2State, pla(1));
+    expect(bestRow(g, "#00FF00")?.source.tray).toBe(4);
+    expect(bestRow(g, "#FF0000")?.source.tray).toBe(0);
+    const u = sendGroups(u1, live({ toolheads: [head(0, "PLA", "#FFFF00"), head(1, "PLA", "#FFF000")] }), pla(0));
+    expect(bestRow(u, "#FFF000")?.nozzle).toBe(0);
+    expect(bestRow(sendGroups(p2s, live({ trays: [tray(0, 0, "ABS", "#fff")] }), pla(null)), "#fff")).toBeNull();
+  });
+  it("words a row, and warns about a far colour", () => {
+    const row = sendGroups(h2, h2State, pla(0))[0]!.rows[0]!;
+    expect(rowWords(row.source)).toEqual({ title: "PLA Basic", detail: "AMS 1 · slot 1 · 80% left" });
+    expect(rowWords({ ...row.source, name: "PLA Basic" }).title).toBe("PLA Basic");
+    expect(rowWords({ ...row.source, loaded: false }).title).toBe("Empty slot");
+    expect(rowWords({ ...row.source, tray: null, name: "Generic" }).title).toBe("PLA Generic");
+    expect(groupHeader({ label: "T1", diameter: null })).toBe("T1");
+    expect(rowWarning(row, "PLA", "#000000")).toBe("That tray's colour is quite different from the plate's.");
+    expect(sendOptionsFor(null, checks, undefined, false)).toEqual({ amsTray: null, ...checks });
+  });
+});
+
+describe("nozzle sizes on the printer page", () => {
+  it("labels a toolchanger's temperatures T1 to T4, with sizes", () => {
+    const s = live({ bedTemp: 50, nozzles: [0, 1, 2, 3].map((id) => ({ id, temp: 20, target: 0 })), toolheads: [head(0, "PLA", "#F00", 0.4, true), head(1, "PLA", "#F00"), head(2, null, null, 0.6), head(3, null, null)] });
+    const r = readingsOf(s, "Snapmaker U1");
+    expect(r.map((x) => x.label)).toEqual(["T1", "T2", "T3", "T4", "Bed"]);
+    expect(r[0]).toMatchObject({ inUse: true, size: 0.4 });
+    expect(r[2]!.size).toBe(0.6);
+    expect(readingsOf(s, "Snapmaker U1", { nozzles: false }).map((x) => x.label)).toEqual(["Bed"]);
+  });
+  it("keeps Left and Right for an H2, with each size", () => {
+    const r = readingsOf(live({ ...h2State, nozzles: [{ id: 0, temp: 30, target: 0, diameter: 0.4 }, { id: 1, temp: 31, target: 0, diameter: 0.6 }] }), "H2C");
+    expect(r.map((x) => [x.label, x.size])).toEqual([["Left nozzle", 0.6], ["Right nozzle", 0.4]]);
+  });
+  it("says when the nozzle on is not the one it is set up for", () => {
+    expect(nozzleMismatch(p2s, live({ nozzles: [{ id: 0, temp: 1, target: 0, diameter: 0.6 }] }))).toEqual({ diameter: 0.6, message: "The printer has a 0.6 mm nozzle on, but it is set up for 0.4 mm." });
+    expect(nozzleMismatch(p2s, live({ nozzles: [{ id: 0, temp: 1, target: 0, diameter: 0.4 }] }))).toBeNull();
+    expect(nozzleMismatch(p2s, live({}))).toBeNull();
+    const one = live({ nozzles: [{ id: 0, temp: 1, target: 0, diameter: 0.4 }, { id: 1, temp: 1, target: 0, diameter: 0.6 }] });
+    expect(nozzleMismatch(h2, one)?.message).toBe("The left nozzle is 0.6 mm, but the printer is set up for 0.4 mm.");
+    const both = live({ nozzles: [{ id: 0, temp: 1, target: 0, diameter: 0.6 }, { id: 1, temp: 1, target: 0, diameter: 0.6 }] });
+    expect(nozzleMismatch(h2, both)?.message).toBe("Both nozzles are 0.6 mm, but the printer is set up for 0.4 mm.");
+    expect(nozzleMismatch(u1, live({ toolheads: [head(0, "PLA", "#F00"), head(1, "PLA", "#F00", 0.6)] }))?.message).toBe("T2 is 0.6 mm, but the printer is set up for 0.4 mm.");
+  });
+});
+
+describe("sameFamily", () => {
+  it("matches any PLA with any PLA, and nothing unknown", async () => {
+    const { sameFamily } = await import("@shared/tray-match");
+    expect(sameFamily("PLA-CF", "pla")).toBe(true);
+    expect(sameFamily("PETG", "PLA")).toBe(false);
+    expect(sameFamily(null, "PLA")).toBe(false);
+  });
+});

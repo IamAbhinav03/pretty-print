@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { Link, useParams } from "react-router";
 
-import { usePrinters, useSavePrinter } from "@client/lib/api";
+import { usePrinters, useSavePrinter, useUpdatePrinter } from "@client/lib/api";
 import { IdChip } from "@client/ui/badge";
 import { Button, ButtonLink } from "@client/ui/button";
 import { TextArea } from "@client/ui/fields";
@@ -9,14 +9,17 @@ import { EmptyState } from "@client/ui/scene";
 import { Page } from "@client/ui/shell";
 import { Switch } from "@client/ui/checkbox";
 import { Fact, Skeleton } from "@client/ui/surface";
+import { useToast } from "@client/ui/toast";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import type { PrinterView } from "@shared/api";
 import { relativeTime } from "@shared/format";
+import { mm } from "@shared/nozzles";
 
 import { ArtFloor, PrinterArt } from "../printers/art";
 import { LiveCamera } from "../printers/camera";
 import { PrinterControls } from "../printers/controls";
 import { Help } from "../printers/help";
+import { nozzleMismatch } from "../printers/nozzle-words";
 import { JobSection } from "../printers/job";
 import { useMaintenance, usePrinterMenu } from "../printers/printer-menu";
 import { SetUp, SetUpForm } from "../printers/set-up";
@@ -99,6 +102,7 @@ function Printer({ printer }: { printer: PrinterView }) {
 
           {printer.maintenance.on && <MaintenanceBanner printer={printer} />}
           <Help printer={printer} />
+          <NozzleMismatch printer={printer} />
 
           <JobSection printer={printer} />
 
@@ -155,9 +159,40 @@ function Filament({ printer }: { printer: PrinterView }) {
   return (
     <section aria-label="Temperatures and filament" className="flex flex-col gap-4 border-t border-rule pt-4">
       <Heading>Temperatures</Heading>
-      <Temperatures live={online} model={printer.model} className="-mt-2" />
+      {/* A toolchanger's cards show each toolhead's heat and size: the line keeps the bed and chamber. */}
+      <Temperatures live={online} model={printer.model} sizes nozzles={toolheads.length === 0} className="-mt-2" />
       {toolheads.length > 0 ? <Toolheads printer={printer} toolheads={toolheads} /> : online.trays.length > 0 ? <Trays trays={online.trays} using={online.trayNow} /> : null}
     </section>
+  );
+}
+
+/** The printer has a different nozzle on than it is set up for: offer the profile for the one it has. */
+function NozzleMismatch({ printer }: { printer: PrinterView }) {
+  const toast = useToast();
+  const update = useUpdatePrinter();
+  const off = nozzleMismatch(printer, onlineOf(printer.live));
+  if (!off) return null;
+  const size = String(off.diameter);
+  const use = () =>
+    update.mutate(
+      { code: printer.code, nozzle: size },
+      {
+        onSuccess: () => toast.say(`The ${printer.name} now slices for a ${mm(size)} nozzle.`),
+        onError: (error) => toast.oops(error),
+      },
+    );
+  return (
+    <div role="status" className="px flex flex-wrap items-start gap-3 bg-run-wash p-4 text-run-deep [--px-c:color-mix(in_srgb,var(--color-part)_50%,var(--color-run-wash))]">
+      <PixelIcon name="nozzle" size={20} className="mt-px flex-none" />
+      <div className="min-w-0 flex-1">
+        <div className="font-bold">The nozzle does not match</div>
+        <p className="m-0 mt-0.5 text-[0.9rem] text-text/80">{off.message}</p>
+        {update.error && <p className="m-0 mt-1.5 text-[0.88rem] font-semibold text-back-deep">{update.error.message}</p>}
+      </div>
+      <Button size="s" icon="refresh" busy={update.isPending && "Switching"} onClick={use}>
+        Use the {mm(size)} profile
+      </Button>
+    </div>
   );
 }
 
