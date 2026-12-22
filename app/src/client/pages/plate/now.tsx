@@ -105,15 +105,9 @@ function Headline({ icon, tone, title, aside, children }: { icon: IconName; tone
   );
 }
 
-/** Something is under way with no telling how far: blocks that march. */
+/** Something is under way with no telling how far: an inked tube of crawling hatching. */
 function Marching({ tone, label }: { tone: "plan" | "run"; label: string }) {
-  return (
-    <span
-      role="progressbar"
-      aria-label={label}
-      className={`block h-[8px] bg-[repeating-linear-gradient(90deg,transparent_0_6px,rgb(255_255_255/0.8)_6px_8px)] bg-[length:8px_100%] motion-safe:animate-[px-march_600ms_steps(4,end)_infinite] ${tone === "plan" ? "bg-plan/60" : "bg-run"}`}
-    />
-  );
+  return <span role="progressbar" aria-label={label} className={`hatch crawl block h-[12px] rounded-full border-[1.5px] border-ink ${tone === "plan" ? "bg-plan" : "bg-run"}`} />;
 }
 
 function Ready({ plate, printer, printersLoading }: { plate: PlateDetail; printer: PrinterView | undefined; printersLoading: boolean }) {
@@ -122,11 +116,11 @@ function Ready({ plate, printer, printersLoading }: { plate: PlateDetail; printe
   const problem = printersLoading ? null : printerProblem(printer, name);
   return (
     <div className="flex flex-col gap-4">
-      <Headline icon="plate" tone="plan" title="Ready to print">
+      <Headline icon="plate" tone="plan" title={plate.demo ? (plate.hasFile ? "Sliced for a preview" : "A demo plate") : "Ready to print"}>
         {plate.demo
           ? plate.hasFile
-            ? "A demo plate, sliced for a preview only: the printer will turn it away."
-            : "A demo plate: it was never really sliced, so the printer will turn it away."
+            ? "Look through its layers on the left. A demo plate is never sent to a printer."
+            : "It was never really sliced. Use Slice it for a preview on the left to see its layers. A demo plate is never sent to a printer."
           : plate.hasFile
             ? `Send it to the ${name}, or download the file and print it from a USB stick.`
             : `Send it to the ${name} when the bed is clear.`}
@@ -137,10 +131,14 @@ function Ready({ plate, printer, printersLoading }: { plate: PlateDetail; printe
           {problem}
         </p>
       )}
-      <Button kind="main" size="l" icon="send" onClick={() => setSending(true)} className="self-start max-sm:w-full">
-        Send to the {name}
-      </Button>
-      <SendDialog plate={plate} printer={printer} open={sending} onClose={() => setSending(false)} />
+      {!plate.demo && (
+        <>
+          <Button kind="main" size="l" icon="send" onClick={() => setSending(true)} className="self-start max-sm:w-full">
+            Send to the {name}
+          </Button>
+          <SendDialog plate={plate} printer={printer} open={sending} onClose={() => setSending(false)} />
+        </>
+      )}
     </div>
   );
 }
@@ -161,7 +159,7 @@ function Printing({ plate, printer }: { plate: PlateDetail; printer: PrinterView
         icon={paused ? "pause" : "printer"}
         tone="run"
         title={paused ? `Paused on the ${name}` : `Printing on the ${name}`}
-        aside={percent != null && <span className="tnum font-pixel text-[2rem] leading-none">{Math.round(percent)}%</span>}
+        aside={percent != null && <span className="tnum font-hand text-[2rem] leading-none">{Math.round(percent)}%</span>}
       >
         {progress ? null : plate.taskName ? "Waiting for news from the printer." : "Marked as printing by hand. Change the status when it is done."}
       </Headline>

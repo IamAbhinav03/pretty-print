@@ -159,7 +159,7 @@ function StatusMenu({ plate }: { plate: PlateDetail }) {
   const change = usePlateStatus();
   if (plate.status === "cancelled") return null;
 
-  const dot = (status: SettablePlateStatus) => <span aria-hidden className={`size-[8px] flex-none ${TONE_CLASS[PLATE_TONE[status]].dot}`} />;
+  const dot = (status: SettablePlateStatus) => <span aria-hidden className={`size-[10px] flex-none rounded-full border-[1.5px] border-ink ${TONE_CLASS[PLATE_TONE[status]].dot}`} />;
   const sliced = plate.hasFile || plate.demo;
   const options: Option<SettablePlateStatus>[] = [
     { value: "ready" as const, label: PLATE_LABEL.ready, hint: sliced ? "Ready to send again" : "It has not been sliced yet", disabled: !sliced },
