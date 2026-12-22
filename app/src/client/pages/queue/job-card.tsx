@@ -82,7 +82,7 @@ function Plated({ job }: { job: JobView }) {
       {on.map((p, i) => (
         <span key={p.id}>
           {i > 0 && ", "}
-          <Link to={`/plates/${p.id}`} className="code text-ink underline decoration-2 underline-offset-4">
+          <Link to={`/plates/${p.id}`} className="code -mx-1.5 -my-2.5 inline-block px-1.5 py-2.5 text-ink underline decoration-2 underline-offset-4">
             {p.ref}
           </Link>
         </span>
