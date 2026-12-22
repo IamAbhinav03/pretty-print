@@ -9,7 +9,6 @@ import { EmptyState } from "@client/ui/scene";
 import { Page } from "@client/ui/shell";
 import { Switch } from "@client/ui/checkbox";
 import { Fact, Skeleton } from "@client/ui/surface";
-import { Tip } from "@client/ui/tabs";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import type { PrinterView } from "@shared/api";
 import { relativeTime } from "@shared/format";
@@ -117,32 +116,14 @@ function Printer({ printer }: { printer: PrinterView }) {
 }
 
 /** The big drawing, or the camera in its place once someone asks for it. */
+/** The drawing, with the "Watch live" camera button over it, as on the old cards. */
 function Left({ printer }: { printer: PrinterView }) {
-  const [mode, setMode] = useState<"drawing" | "camera">("drawing");
-  const camera = printer.configured;
-  const cameraButton = (
-    <Button size="s" kind={mode === "camera" ? "main" : "plain"} icon="eye" disabled={!camera} onClick={() => setMode("camera")}>
-      Camera
-    </Button>
-  );
   return (
-    <div className="flex flex-col gap-3 lg:sticky lg:top-6">
+    <div className="lg:sticky lg:top-6">
       <div className="ground px relative flex h-[320px] items-end justify-center overflow-hidden sm:h-[400px] lg:h-[430px]">
         <ArtFloor className="absolute inset-x-0 bottom-0 h-[24px] w-full" />
         <PrinterArt {...drawingOf(printer)} className="relative mb-[24px] !h-[260px] !w-[336px] sm:!h-[325px] sm:!w-[420px] lg:!h-[351px] lg:!w-[454px]" />
-        {mode === "camera" && camera && <LiveCamera key={`${printer.code}-${printer.host}`} printer={printer} request={1} />}
-      </div>
-      <div className="flex items-center gap-2">
-        <Button size="s" kind={mode === "drawing" ? "main" : "plain"} icon="printer" onClick={() => setMode("drawing")}>
-          Drawing
-        </Button>
-        {camera ? (
-          cameraButton
-        ) : (
-          <Tip text="Set up the printer's connection to watch it.">
-            <span tabIndex={0}>{cameraButton}</span>
-          </Tip>
-        )}
+        {printer.configured && <LiveCamera key={`${printer.code}-${printer.host}`} printer={printer} />}
       </div>
     </div>
   );
