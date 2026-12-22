@@ -397,7 +397,8 @@ export const plateRoutes = new Hono()
     if (!link || link.state.connection !== "online") throw new HttpError(409, "The printer is not answering right now.");
     if (link.state.subtask !== plate.taskName) throw new HttpError(409, "The printer is running something else. Use its own screen.");
     try {
-      await sendCommand(link, action);
+      if (link.kind === "bambu") await sendCommand(link, action);
+      else await link.control(action);
     } catch (error) {
       throw new HttpError(502, (error as Error).message);
     }

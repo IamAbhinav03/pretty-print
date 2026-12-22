@@ -95,6 +95,7 @@ const nextSequence = () => {
 export type Ack = { result: string; reason?: string; errCode?: number };
 
 export class PrinterLink {
+  readonly kind = "bambu" as const;
   private client: MqttClient | null = null;
   private report: Json = {};
   private pushTimer: ReturnType<typeof setInterval> | null = null;

@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+
 import { and, eq, isNotNull } from "drizzle-orm";
 
 import { getLink } from "@server/bambu/monitor";
@@ -6,8 +9,10 @@ import { db } from "@server/db";
 import { plates } from "@server/db/schema";
 import { announce } from "@server/events";
 import { HttpError } from "@server/http";
+import { extractGcode } from "@server/links/gcode-file";
+import type { OtherLink } from "@server/links/monitor";
 import { getPlateById, type PlateRow } from "@server/plates";
-import { dataPath } from "@server/storage";
+import { DATA_DIR, dataPath } from "@server/storage";
 import type { SendInput } from "@shared/api";
 
 /** What a printer reports while it has nothing on: free to start a print. */
@@ -29,8 +34,11 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<vo
   const { printer } = plate;
   if (printer.maintenance) throw new HttpError(409, `${printer.name} is under maintenance.`);
   if (printer.archivedAt) throw new HttpError(409, `${printer.name} was removed.`);
-  if (printer.link !== "bambu") throw new HttpError(409, `Sending to ${printer.name} is not ready yet. Download the G-code from the plate page.`);
-  if (!printer.host || !printer.accessCode || !printer.serial) throw new HttpError(409, `The ${printer.name} is not set up yet. Add its details on the Printers page.`);
+  if (printer.link === "none" || !["bambu", "moonraker", "prusalink"].includes(printer.link)) {
+    throw new HttpError(409, `${printer.name} is not connected. Download the G-code from the plate page and print it from a card.`);
+  }
+  if (printer.link === "bambu" && (!printer.host || !printer.accessCode || !printer.serial)) throw new HttpError(409, `The ${printer.name} is not set up yet. Add its details on the Printers page.`);
+  if (printer.link !== "bambu" && (!printer.host || (printer.link === "prusalink" && !printer.apiKey))) throw new HttpError(409, `The ${printer.name} is not set up yet. Add its details on the Printers page.`);
   const link = getLink(printer.id);
   if (!link || link.state.connection !== "online") throw new HttpError(409, `The ${printer.name} is not answering right now.`);
   if (!IDLE.has(link.state.gcodeState ?? "IDLE")) throw new HttpError(409, `The ${printer.name} is busy with another print.`);
@@ -43,9 +51,13 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<vo
   if (claimed.length === 0) throw new HttpError(409, "Someone else is already sending this plate.");
   announce("plates", "queue");
   try {
+    if (link.kind !== "bambu") {
+      await sendGcode(link, plate.outputPath, plate.code);
+      return;
+    }
     await uploadAndPrint(link, {
-      host: printer.host,
-      accessCode: printer.accessCode,
+      host: printer.host!,
+      accessCode: printer.accessCode!,
       localFile: dataPath(plate.outputPath),
       taskName: plate.code,
       bedType: plate.bedType,
@@ -60,6 +72,27 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<vo
       .where(and(eq(plates.id, plate.id), eq(plates.status, "sending")));
     announce("plates", "queue");
     throw new HttpError(502, (error as Error).message || "Sending failed.");
+  }
+}
+
+/**
+ * Klipper and Prusa printers take plain G-code: pull plate 1's out of the
+ * sliced 3MF into a file named for the task, hand it over, and tidy up. The
+ * file name is what the printer later reports as its job, which is how the
+ * tracker finds the plate again. The Bambu-only choices (AMS tray, levelling
+ * and so on) do not apply here.
+ */
+async function sendGcode(link: OtherLink, outputPath: string, taskName: string) {
+  const work = path.join(DATA_DIR, "work");
+  fs.mkdirSync(work, { recursive: true });
+  // Its own folder, so two sends never share a file name.
+  const dir = fs.mkdtempSync(path.join(work, "send-"));
+  const file = path.join(dir, `${taskName}.gcode`);
+  try {
+    extractGcode(dataPath(outputPath), file, 1);
+    await link.printFile(file, `${taskName}.gcode`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 

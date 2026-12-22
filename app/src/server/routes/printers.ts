@@ -5,12 +5,13 @@ import { z } from "zod";
 import { CameraError, mjpegResponse, openCamera, type CameraTarget } from "@server/bambu/camera";
 import { cameraKindOf, rtspUrlOf } from "@server/bambu/camera-frames";
 import { markStoppedPlate } from "@server/bambu/controls";
-import { getLink, syncPrinterLinks } from "@server/bambu/monitor";
+import { getBambuLink, getLink, syncPrinterLinks, type OtherLink } from "@server/bambu/monitor";
 import { sendCommand } from "@server/bambu/send";
 import { ToolheadBody, goHome, moveToolhead } from "@server/bambu/toolhead";
 import { db } from "@server/db";
 import { plates, printers, type Printer } from "@server/db/schema";
 import { announce } from "@server/events";
+import { linkConfigured, linkKindOf } from "@server/links/config";
 import { withCode } from "@server/ids";
 import { HttpError, adminOnly, body, notFound } from "@server/http";
 import { normaliseCode } from "@server/ids";
@@ -22,23 +23,10 @@ import { FILAMENT_IDS } from "@shared/filaments";
 import { BED_TYPES } from "@shared/print-settings";
 import { ACCENTS, lookOf, nextAccent, type Accent, type PrinterLook } from "@shared/printer-look";
 import { PRINTER_NAME_MAX, tidyPrinterName, uniquePrinterName } from "@shared/printer-name";
-import { PRINTER_ACTIONS, controlProblem, toolheadProblem, type PrinterControlInput } from "@shared/printer-controls";
+import { EXTRUDE_MM, PRINTER_ACTIONS, controlProblem, toolheadProblem, type PrinterControlInput, type ToolheadInput } from "@shared/printer-controls";
 
-const kindOf = (p: Printer): PrinterLinkKind => (["bambu", "moonraker", "prusalink"].includes(p.link) ? (p.link as PrinterLinkKind) : "none");
-
-/** Has what its link needs to be reached. */
-function isConfigured(p: Printer): boolean {
-  switch (kindOf(p)) {
-    case "bambu":
-      return Boolean(p.host && p.serial && p.accessCode);
-    case "moonraker":
-      return Boolean(p.host);
-    case "prusalink":
-      return Boolean(p.host && p.apiKey);
-    default:
-      return false;
-  }
-}
+const kindOf = (p: Printer): PrinterLinkKind => linkKindOf(p);
+const isConfigured = (p: Printer) => linkConfigured(p);
 
 /** The access code and the key are write-only: screens learn whether one is saved, never what it is. */
 function toView(p: Printer, job: PrinterJobView | null): PrinterView {
@@ -143,9 +131,8 @@ const LIVEVIEW_OFF = "Its camera is off for the network. On the printer's screen
 
 /** How to reach a printer's camera, or why it can't be. */
 function cameraOf(p: Printer): CameraTarget {
-  if (p.link !== "bambu") throw new HttpError(409, "The camera is only shown for Bambu printers so far.");
   if (!p.host || !p.accessCode) throw new HttpError(409, "Add the printer's address and access code first.");
-  const link = getLink(p.id);
+  const link = getBambuLink(p.id);
   if (link?.state.connection === "offline") throw new HttpError(502, "The printer is not answering, so its camera can't be reached.");
   if (link?.state.connection === "error") throw new HttpError(502, link.state.error ?? "Can't connect to the printer.");
   const kind = cameraKindOf(p.model);
@@ -153,6 +140,57 @@ function cameraOf(p: Printer): CameraTarget {
   const url = rtspUrlOf(link?.liveviewUrl, p.host, p.accessCode);
   if (!url) throw new HttpError(409, LIVEVIEW_OFF);
   return { id: p.id, kind, host: p.host, accessCode: p.accessCode, url };
+}
+
+/** A toolhead move on a Klipper or Prusa printer, or a 409 when its link cannot do it. */
+async function moveOther(link: OtherLink, input: ToolheadInput, name: string) {
+  const cannot = (what: string) => new HttpError(409, `${name} cannot ${what} from here.`);
+  switch (input.kind) {
+    case "jog":
+      if (!link.jog) throw cannot("be moved");
+      return link.jog(input.axis, input.step * input.dir);
+    case "extrude":
+      if (!link.extrude) throw cannot("extrude or retract");
+      return link.extrude(input.dir * EXTRUDE_MM);
+    default:
+      if (!link.setTemp) throw cannot("have its temperatures set");
+      return link.setTemp(input.kind, input.temp);
+  }
+}
+
+const NO_CAMERA = (p: Printer) => `${p.name} has no camera set up. Add its stream address under LAN details.`;
+
+/** The live link of a Klipper or Prusa printer, if it has one. */
+function getOtherLink(id: string): OtherLink | null {
+  const link = getLink(id);
+  return link && link.kind !== "bambu" ? link : null;
+}
+
+/** Where a Klipper or Prusa printer's camera is: the address saved on the printer wins, else whatever the link knows. */
+async function otherCameraOf(p: Printer, link: OtherLink | null): Promise<{ kind: "mjpeg" | "rtsp"; url: string }> {
+  if (p.cameraUrl) return { kind: /^https?:\/\//i.test(p.cameraUrl) ? "mjpeg" : "rtsp", url: p.cameraUrl };
+  const found = link ? await link.camera().catch(() => null) : null;
+  if (!found) throw new HttpError(409, NO_CAMERA(p));
+  return found;
+}
+
+/** The printer's own MJPEG stream passed straight on, or, with ?check, one look to see that it answers. */
+async function proxyMjpeg(p: Printer, url: string, check: boolean, signal: AbortSignal): Promise<Response> {
+  let upstream: Response;
+  try {
+    upstream = await fetch(url, { signal: check ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : signal });
+  } catch {
+    throw new HttpError(502, `${p.name}'s camera did not answer. Check it is switched on and the address under LAN details is right.`);
+  }
+  if (!upstream.ok || !upstream.body) {
+    void upstream.body?.cancel();
+    throw new HttpError(502, `${p.name}'s camera refused the request (${upstream.status}).`);
+  }
+  if (check) {
+    void upstream.body.cancel();
+    return Response.json({ ok: true });
+  }
+  return new Response(upstream.body, { headers: { "content-type": upstream.headers.get("content-type") ?? "multipart/x-mixed-replace", "cache-control": "no-store" } });
 }
 
 /** What each printer can print with, from the slicer's profiles for its machine. Asked for once; cleared when printers change. */
@@ -317,10 +355,19 @@ export const printerRoutes = new Hono()
     const [printer] = await db.select().from(printers).where(eq(printers.code, normaliseCode(c.req.param("code")))).limit(1);
     if (!printer) throw notFound();
     const signal = c.req.raw.signal;
-    const session = await openCamera(cameraOf(printer), signal).catch((error) => {
+    const check = c.req.query("check") !== undefined;
+    let target: CameraTarget;
+    if (printer.link === "bambu") target = cameraOf(printer);
+    else {
+      const found = await otherCameraOf(printer, getOtherLink(printer.id));
+      if (found.kind === "mjpeg") return proxyMjpeg(printer, found.url, check, signal);
+      // Any RTSP stream goes through ffmpeg like Bambu's; its login, if any, is in the address.
+      target = { id: printer.id, kind: "rtsps", host: printer.host ?? "", accessCode: "", url: found.url };
+    }
+    const session = await openCamera(target, signal).catch((error) => {
       throw error instanceof CameraError ? new HttpError(502, error.message) : error;
     });
-    if (c.req.query("check") !== undefined) {
+    if (check) {
       session.close();
       return c.json({ ok: true });
     }
@@ -336,13 +383,19 @@ export const printerRoutes = new Hono()
     const [printer] = await db.select().from(printers).where(eq(printers.code, normaliseCode(c.req.param("code")))).limit(1);
     if (!printer) throw notFound();
     const link = getLink(printer.id);
-    const problem = controlProblem(action, { configured: printer.link === "bambu" && isConfigured(printer), live: link?.state ?? null });
+    const problem = controlProblem(action, { configured: isConfigured(printer), live: link?.state ?? null });
     if (problem || !link) throw new HttpError(409, problem ?? "The printer is not connected right now.");
     const subtask = link.state.subtask;
     try {
-      if (action === "home") await goHome(link);
-      else await sendCommand(link, action);
+      if (link.kind === "bambu") {
+        if (action === "home") await goHome(link);
+        else await sendCommand(link, action);
+      } else if (action === "home") {
+        if (!link.home) throw new HttpError(409, `${printer.name} cannot be homed from here.`);
+        await link.home();
+      } else await link.control(action);
     } catch (error) {
+      if (error instanceof HttpError) throw error;
       throw new HttpError(502, (error as Error).message);
     }
     const plate = action === "stop" ? await markStoppedPlate(printer.id, subtask) : null;
@@ -358,11 +411,13 @@ export const printerRoutes = new Hono()
     const [printer] = await db.select().from(printers).where(eq(printers.code, normaliseCode(c.req.param("code")))).limit(1);
     if (!printer) throw notFound();
     const link = getLink(printer.id);
-    const problem = toolheadProblem(input, { configured: printer.link === "bambu" && isConfigured(printer), live: link?.state ?? null, model: printer.model });
+    const problem = toolheadProblem(input, { configured: isConfigured(printer), live: link?.state ?? null, model: printer.model });
     if (problem || !link) throw new HttpError(409, problem ?? "The printer is not connected right now.");
     try {
-      await moveToolhead(link, input, printer.model);
+      if (link.kind === "bambu") await moveToolhead(link, input, printer.model);
+      else await moveOther(link, input, printer.name);
     } catch (error) {
+      if (error instanceof HttpError) throw error;
       throw new HttpError(502, (error as Error).message);
     }
     return c.json({ ok: true });
