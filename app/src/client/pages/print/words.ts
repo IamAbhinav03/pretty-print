@@ -15,10 +15,10 @@ export const formatOf = (name: string): ModelFormat | null => (/\.stl$/i.test(na
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** Still on its way, or waiting on its owner: everything that is not done or withdrawn. */
-export const isFinished = (job: Pick<JobView, "status">) => job.status === "done" || job.status === "withdrawn";
+/** Nothing more will happen to it: done, rejected or cancelled ("withdrawn" in the API). */
+export const isFinished = (job: Pick<JobView, "status">) => job.status === "done" || job.status === "rejected" || job.status === "withdrawn";
 
-/** The owner may take it out while it is in review or in the queue and none of it is on a plate. The server checks too. */
+/** The owner may cancel it while it is in review or in the queue and none of it is on a plate. The server checks too. */
 export const canWithdraw = (job: JobView) => (job.state === "review" || job.state === "active") && job.counts.planned + job.counts.printing + job.counts.printed === 0;
 
 /** Some copies printing or printed, not all printed: worth a progress bar. */
@@ -34,8 +34,8 @@ export const hidePlates = (copies: CopyView[]): CopyView[] => copies.map((c) => 
 /** Files an admin would not print, unless every one was (the status says that). */
 export const rejectedFiles = (job: JobView) => (job.status === "rejected" ? 0 : job.parts.filter((p) => p.rejected).length);
 
-/** Copies that will be printed: a rejected file's do not count. */
-export const copiesOf = (job: JobView) => job.parts.reduce((n, p) => n + (p.rejected ? 0 : p.quantity), 0);
+/** Copies that will be printed: a rejected file's do not count, unless the whole print was rejected (then it is what was asked for). */
+export const copiesOf = (job: JobView) => job.parts.reduce((n, p) => n + (p.rejected && job.status !== "rejected" ? 0 : p.quantity), 0);
 
 /** A part as the picture components want it. */
 export const thumbOf = (part: PartView) => ({ id: part.id, title: part.modelName, pictureUrl: part.pictureUrl, colourHex: part.colourHex });

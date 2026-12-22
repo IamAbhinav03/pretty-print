@@ -11,13 +11,14 @@ import { useToast } from "@client/ui/toast";
 import { plural } from "./rules";
 
 /*
- * Nothing goes back without a word about why. One note for one print, or
- * the same note for every print picked in the table.
+ * Reject a whole print: it will not be printed. A reason is optional; if
+ * given, its owner sees it. One reason for one print, or the same reason for
+ * every print picked in the table.
  */
 
-export type SendBackTarget = { code: string; title: string; owner: string };
+export type RejectTarget = { code: string; title: string; owner: string };
 
-export function SendBackDialog({ jobs, onClose, onSent }: { jobs: SendBackTarget[] | null; onClose: () => void; onSent?: (codes: string[]) => void }) {
+export function RejectDialog({ jobs, onClose, onRejected }: { jobs: RejectTarget[] | null; onClose: () => void; onRejected?: (codes: string[]) => void }) {
   const toast = useToast();
   const update = useUpdateJob();
   const [remarks, setRemarks] = useState("");
@@ -25,7 +26,7 @@ export function SendBackDialog({ jobs, onClose, onSent }: { jobs: SendBackTarget
   const [busy, setBusy] = useState(false);
   const open = Boolean(jobs?.length);
   // Keep the last list while the box animates away.
-  const last = useRef<SendBackTarget[]>([]);
+  const last = useRef<RejectTarget[]>([]);
   if (jobs?.length) last.current = jobs;
   const list = last.current;
   const one = list.length === 1 ? list[0]! : null;
@@ -37,18 +38,15 @@ export function SendBackDialog({ jobs, onClose, onSent }: { jobs: SendBackTarget
     }
   }, [open]);
 
-  async function send() {
-    if (remarks.trim().length < 4) {
-      setError("Say what needs fixing. It is all they will see.");
-      return;
-    }
+  async function reject() {
+    const why = remarks.trim();
     setBusy(true);
-    const sent: string[] = [];
+    const done: string[] = [];
     const failed: Array<[string, unknown]> = [];
     for (const job of list) {
       try {
-        await update.mutateAsync({ code: job.code, state: "sent_back", remarks: remarks.trim() });
-        sent.push(job.code);
+        await update.mutateAsync({ code: job.code, state: "rejected", ...(why ? { remarks: why } : {}) });
+        done.push(job.code);
       } catch (e) {
         if (one && e instanceof RequestError && e.fields.remarks) {
           setError(e.fields.remarks);
@@ -59,9 +57,10 @@ export function SendBackDialog({ jobs, onClose, onSent }: { jobs: SendBackTarget
       }
     }
     setBusy(false);
-    if (sent.length) {
-      toast.say(one ? `${one.code} went back to ${one.owner}.` : `${plural(sent.length, "print")} went back to their owners.`);
-      onSent?.(sent);
+    if (done.length) {
+      sadBuddy();
+      toast.say(done.length === 1 ? `${done[0]} is rejected.` : `${done.length} prints are rejected.`);
+      onRejected?.(done);
     }
     if (failed.length) {
       sadBuddy();
@@ -74,14 +73,14 @@ export function SendBackDialog({ jobs, onClose, onSent }: { jobs: SendBackTarget
     <Dialog
       open={open}
       onClose={() => !busy && onClose()}
-      title={one ? `Send back ${one.title}?` : `Send back ${plural(list.length, "print")}?`}
+      title={one ? "Reject this print?" : `Reject ${plural(list.length, "print")}?`}
       footer={
         <>
           <Button onClick={onClose} disabled={busy}>
             Keep {one ? "it" : "them"}
           </Button>
-          <Button kind="danger" icon="back" onClick={() => void send()} busy={busy && "Sending back"}>
-            Send back
+          <Button kind="danger" icon="x" onClick={() => void reject()} busy={busy && "Rejecting"}>
+            {one ? "Reject print" : `Reject ${plural(list.length, "print")}`}
           </Button>
         </>
       }
@@ -90,31 +89,22 @@ export function SendBackDialog({ jobs, onClose, onSent }: { jobs: SendBackTarget
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
-          void send();
+          void reject();
         }}
       >
-        <p className="text-quiet">
-          {one ? (
-            <>
-              Say what needs fixing. <b className="text-text">{one.owner}</b> sees this note, and the print leaves the queue until they change it.
-            </>
-          ) : (
-            <>The whole of each print goes back, and every owner sees the same note.</>
-          )}
-        </p>
-        {!one && (
-          <ul className="flex max-h-[9.5rem] flex-col gap-1 overflow-y-auto bg-well px-3 py-2 text-[0.88rem]">
-            {list.map((j) => (
-              <li key={j.code} className="flex min-w-0 items-center gap-2">
-                <IdChip code={j.code} copy={false} />
-                <span className="truncate font-semibold">{j.title}</span>
-                <span className="ml-auto flex-none text-quiet">{j.owner}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        <ul className="flex max-h-[9.5rem] flex-col gap-1 overflow-y-auto bg-well px-3 py-2 text-[0.88rem]">
+          {list.map((j) => (
+            <li key={j.code} className="flex min-w-0 items-center gap-2">
+              <IdChip code={j.code} copy={false} />
+              <span className="truncate font-semibold">{j.title}</span>
+              <span className="ml-auto flex-none text-quiet">{j.owner}</span>
+            </li>
+          ))}
+        </ul>
         <TextArea
-          label="What needs fixing"
+          label="Why it can't be printed"
+          optional
+          hint={one ? <><b className="text-text">{one.owner}</b> sees it if you give one.</> : "If you give one, every owner sees the same reason."}
           autoFocus
           rows={4}
           maxLength={2000}
@@ -126,6 +116,7 @@ export function SendBackDialog({ jobs, onClose, onSent }: { jobs: SendBackTarget
             setError(null);
           }}
         />
+        <p className="m-0 text-[0.88rem] text-quiet">{one ? "It will not be printed." : "None of these prints will be printed."}</p>
       </form>
     </Dialog>
   );

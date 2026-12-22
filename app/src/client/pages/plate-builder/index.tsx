@@ -113,7 +113,7 @@ function StartNew({ wanted, jobs, options, live, onReload }: { wanted: string[];
             </ButtonLink>
           }
         >
-          Every copy of {wanted.length === 1 ? "that part" : "those parts"} is already on a plate, printed, or sent back.
+          Every copy of {wanted.length === 1 ? "that part" : "those parts"} is already on a plate, printed, rejected or cancelled.
         </EmptyState>
       </Shell>
     );

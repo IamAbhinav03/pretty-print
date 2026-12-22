@@ -88,7 +88,7 @@ export const jobs = pgTable(
      * Postgres cannot use a new enum value in the migration that adds it.
      */
     state: jobState("state").notNull().default("active"),
-    /** Why it was sent back, for the owner to read. */
+    /** Why an admin rejected the whole print, for the owner to read, if they said. */
     remarks: text("remarks"),
     stateChangedAt: timestamp("state_changed_at", { withTimezone: true }),
     demo: boolean("demo").notNull().default(false),

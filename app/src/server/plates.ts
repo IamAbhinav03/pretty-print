@@ -151,10 +151,10 @@ export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const STATE_WORDS: Record<JobState, string> = {
   review: "still in review (approve it first)",
   active: "in the queue",
-  sent_back: "sent back",
+  sent_back: "rejected",
   rejected: "rejected",
   done: "done",
-  withdrawn: "withdrawn",
+  withdrawn: "cancelled",
 };
 
 /**

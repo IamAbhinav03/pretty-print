@@ -41,22 +41,26 @@ const NewJob = z.object({
   parts: z.array(NewPart).min(1, "Add at least one file.").max(20, "20 files at most in one print."),
 }) satisfies z.ZodType<NewJobInput, unknown>;
 
-const Update = z
-  .object({
-    state: z.enum(SETTABLE_JOB_STATES),
-    remarks: z.string().trim().max(2000, "Keep the note under 2000 letters.").optional(),
-  })
-  .refine((s) => s.state !== "sent_back" || (s.remarks?.length ?? 0) >= 4, {
-    path: ["remarks"],
-    message: "Say what needs fixing. It is all they will see.",
-  }) satisfies z.ZodType<JobUpdate, unknown>;
+/** Remarks are only for rejecting, and even then saying why is up to the admin. */
+const Update = z.object({
+  state: z.enum(SETTABLE_JOB_STATES),
+  remarks: z.string().trim().max(2000, "Keep the note under 2000 letters.").optional(),
+}) satisfies z.ZodType<JobUpdate, unknown>;
 
-const Rejection = z.object({
-  reason: z.string().trim().min(4, "Say what is wrong with it. It is all they will see.").max(500, "Keep it under 500 letters."),
-}) satisfies z.ZodType<PartRejection, unknown>;
+/** Saying why is up to the admin: no body, {} and an empty reason all reject with none. */
+const Rejection = z.preprocess(
+  (v) => v ?? {},
+  z.object({ reason: z.string().trim().max(500, "Keep it under 500 letters.").optional() }),
+) satisfies z.ZodType<PartRejection, unknown>;
 
-/** Jobs whose files can no longer change: they are finished with. */
-const SETTLED: readonly JobState[] = ["done", "withdrawn"];
+/** Jobs whose files can no longer change, as they are finished with, and what to call them in a message. */
+const SETTLED: Partial<Record<JobState, string>> = { done: "done", withdrawn: "cancelled" };
+
+/** Refuse a change to the files of a job that is finished with. */
+function refuseIfSettled(job: { code: string; state: JobState }) {
+  const word = SETTLED[job.state];
+  if (word) throw new HttpError(409, `${job.code} is ${word}, so its files cannot change now.`);
+}
 
 const PartChange = z
   .object({ quantity: Quantity.optional(), material: z.enum(FILAMENT_IDS).optional(), colourName: z.string().min(1).optional() })
@@ -138,9 +142,10 @@ export const jobRoutes = new Hono()
   })
 
   /**
-   * Change what a job is. Admins: approve it (into the queue), send it back
-   * (with words for the owner), put it back in the queue, mark it done, or
-   * withdraw it. Owners: withdraw their own while none of it is on a plate.
+   * Change what a job is. Admins: approve it (into the queue), put it back in
+   * review or in the queue, reject it (with words for the owner, if they
+   * like), mark it done, or cancel it ("withdrawn"). Owners: cancel their own
+   * while none of it is on a plate or printed.
    */
   .patch("/:code", async (c) => {
     const who = await viewer(c);
@@ -152,26 +157,31 @@ export const jobRoutes = new Hono()
 
     if (who.role !== "admin") {
       if (state !== "withdrawn") throw notFound();
-      if (!(WITHDRAWABLE_JOB_STATES as readonly JobState[]).includes(loaded.job.state)) throw new HttpError(409, "It is already out of the queue.");
-      if (onPlates + view.counts.printed > 0) throw new HttpError(409, "Some of it is already on a plate, so ask an admin to stop it.");
-    } else if ((state === "sent_back" || state === "withdrawn") && onPlates > 0) {
+      if (!(WITHDRAWABLE_JOB_STATES as readonly JobState[]).includes(loaded.job.state)) throw new HttpError(409, "It is already out of the queue, so there is nothing to cancel.");
+      if (onPlates + view.counts.printed > 0) throw new HttpError(409, "Some of it is already on a plate, so ask an admin to cancel it.");
+    } else if (state === "rejected" && loaded.job.state === "rejected") {
+      throw new HttpError(409, "It is already rejected.");
+    } else if ((state === "rejected" || state === "withdrawn" || state === "review") && onPlates > 0) {
+      // Plates only hold copies of approved jobs.
       throw new HttpError(409, `${onPlates === 1 ? "A copy is" : `${onPlates} copies are`} on a plate. Take ${onPlates === 1 ? "it" : "them"} off first.`);
-    } else if (state === "active" && loaded.parts.every((p) => p.rejectedAt)) {
+    } else if ((state === "review" || state === "active") && loaded.parts.every((p) => p.rejectedAt)) {
       throw new HttpError(409, "Every file in it was rejected, so there is nothing to print. Put one back first.");
     }
 
     await db
       .update(jobs)
-      .set({ state, remarks: state === "sent_back" ? remarks : null, stateChangedAt: new Date() })
+      // Remarks say why it was rejected, so they go when it is anything else.
+      .set({ state, remarks: state === "rejected" ? remarks || null : null, stateChangedAt: new Date() })
       .where(eq(jobs.id, loaded.job.id));
     announce("jobs", "queue");
     return c.json(await viewJobByCode(loaded.job.code, who));
   })
 
   /**
-   * An admin rejects one file: it will not be printed, and its owner sees why.
-   * The rest of the job carries on. Rejecting the last file still in play
-   * rejects the whole job. Not while any of its copies are on a plate.
+   * An admin rejects one file: it will not be printed, and its owner sees why
+   * if the admin said. The rest of the job carries on. Rejecting the last
+   * file still in play rejects the whole job. Not while any of its copies are
+   * on a plate.
    */
   .put("/:code/parts/:n/rejection", async (c) => {
     const who = await viewer(c);
@@ -181,7 +191,7 @@ export const jobRoutes = new Hono()
     const part = loaded?.parts.find((p) => p.n === n);
     if (!loaded || !part) throw notFound();
     const { reason } = await body(c, Rejection);
-    if (SETTLED.includes(loaded.job.state)) throw new HttpError(409, `${loaded.job.code} is ${loaded.job.state}, so its files cannot change now.`);
+    refuseIfSettled(loaded.job);
     const held = part.objects.filter((o) => PLATE_COUNTS_AS[o.plateStatus]).length;
     if (held > 0) throw new HttpError(409, `${held === 1 ? "A copy of it is" : `${held} copies of it are`} on a plate. Take ${held === 1 ? "it" : "them"} off first.`);
 
@@ -189,7 +199,7 @@ export const jobRoutes = new Hono()
     await db.transaction(async (tx) => {
       await tx
         .update(jobParts)
-        .set({ rejectedAt: part.rejectedAt ?? new Date(), rejectReason: reason })
+        .set({ rejectedAt: part.rejectedAt ?? new Date(), rejectReason: reason || null })
         .where(eq(jobParts.id, part.id));
       if (everyFile && loaded.job.state !== "rejected") {
         await tx.update(jobs).set({ state: "rejected", remarks: null, stateChangedAt: new Date() }).where(eq(jobs.id, loaded.job.id));
@@ -199,7 +209,10 @@ export const jobRoutes = new Hono()
     return c.json(await viewJobByCode(loaded.job.code, who));
   })
 
-  /** An admin takes a rejection back. A rejected job goes back to review. */
+  /**
+   * An admin takes a rejection back. A rejected job goes back to review, its
+   * remarks cleared: this file can be printed again.
+   */
   .delete("/:code/parts/:n/rejection", async (c) => {
     const who = await viewer(c);
     if (who.role !== "admin") throw notFound();
@@ -207,11 +220,11 @@ export const jobRoutes = new Hono()
     const n = Number(c.req.param("n"));
     const part = loaded?.parts.find((p) => p.n === n);
     if (!loaded || !part) throw notFound();
-    if (SETTLED.includes(loaded.job.state)) throw new HttpError(409, `${loaded.job.code} is ${loaded.job.state}, so its files cannot change now.`);
+    refuseIfSettled(loaded.job);
     if (part.rejectedAt) {
       await db.transaction(async (tx) => {
         await tx.update(jobParts).set({ rejectedAt: null, rejectReason: null }).where(eq(jobParts.id, part.id));
-        if (loaded.job.state === "rejected") await tx.update(jobs).set({ state: "review", stateChangedAt: new Date() }).where(eq(jobs.id, loaded.job.id));
+        if (loaded.job.state === "rejected") await tx.update(jobs).set({ state: "review", remarks: null, stateChangedAt: new Date() }).where(eq(jobs.id, loaded.job.id));
       });
       announce("jobs", "queue", "plates");
     }

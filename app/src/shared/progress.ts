@@ -59,7 +59,7 @@ export function addCounts(list: readonly Counts[]): Counts {
   );
 }
 
-export const JOB_STATUSES = ["in_review", "queued", "partly_planned", "planned", "printing", "partly_printed", "done", "sent_back", "rejected", "withdrawn"] as const;
+export const JOB_STATUSES = ["in_review", "queued", "partly_planned", "planned", "printing", "partly_printed", "done", "rejected", "withdrawn"] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
 /**
@@ -75,9 +75,8 @@ export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   printing: "Printing",
   partly_printed: "Partly printed",
   done: "Done",
-  sent_back: "Sent back",
   rejected: "Rejected",
-  withdrawn: "Withdrawn",
+  withdrawn: "Cancelled",
 };
 
 /** One line on what each status means for the person waiting. */
@@ -89,17 +88,16 @@ export const JOB_STATUS_HINT: Record<JobStatus, string> = {
   printing: "On a printer right now",
   partly_printed: "Some copies are done, the rest are on their way",
   done: "Come and pick it up",
-  sent_back: "Needs a fix before it can print",
-  rejected: "An admin could not print any of its files",
-  withdrawn: "Taken out of the queue",
+  rejected: "An admin could not print it",
+  withdrawn: "Cancelled: it will not be printed",
 };
 
 /** A job's status from its state (what admins decided) and its parts' counts. */
 export function jobStatus(state: JobState, counts: Counts): JobStatus {
   if (state === "review") return "in_review";
-  if (state === "rejected") return "rejected";
+  // Sent back is the same as rejected now (old rows were moved; this is a safety net).
+  if (state === "rejected" || state === "sent_back") return "rejected";
   if (state === "withdrawn") return "withdrawn";
-  if (state === "sent_back") return "sent_back";
   if (state === "done") return "done";
   if (counts.total > 0 && counts.printed >= counts.total) return "done";
   if (counts.printing > 0) return "printing";
@@ -136,21 +134,18 @@ export function queuePlaces<J extends { id: string; code: string; state: JobStat
  * "waiting" is not a tab: it is what the plate builder lists, approved jobs
  * with copies nobody has put on a plate yet.
  */
-export const JOB_FILTERS = ["in_review", "in_queue", "printing", "partly_printed", "done", "sent_back", "rejected", "withdrawn", "all", "waiting"] as const;
+export const JOB_FILTERS = ["in_review", "in_queue", "printing", "done", "rejected", "all", "waiting"] as const;
 export type JobFilter = (typeof JOB_FILTERS)[number];
 
-/** The tabs on All prints, in order. */
-export const JOB_FILTER_TABS = ["in_review", "in_queue", "printing", "partly_printed", "done", "sent_back", "rejected", "withdrawn", "all"] as const satisfies readonly JobFilter[];
+/** The tabs on All prints, in order. Partly printed counts as printing; cancelled prints sit with the done ones. */
+export const JOB_FILTER_TABS = ["in_review", "in_queue", "printing", "done", "rejected", "all"] as const satisfies readonly JobFilter[];
 
 export const JOB_FILTER_LABEL: Record<JobFilter, string> = {
   in_review: "In review",
   in_queue: "In queue",
   printing: "Printing",
-  partly_printed: "Partly printed",
-  done: "Done",
-  sent_back: "Sent back",
+  done: "Done / cancelled",
   rejected: "Rejected",
-  withdrawn: "Withdrawn",
   all: "All",
   waiting: "Waiting for a plate",
 };
@@ -158,12 +153,9 @@ export const JOB_FILTER_LABEL: Record<JobFilter, string> = {
 const FILTER_STATUSES: Record<Exclude<JobFilter, "all">, readonly JobStatus[]> = {
   in_review: ["in_review"],
   in_queue: ["queued", "partly_planned", "planned"],
-  printing: ["printing"],
-  partly_printed: ["partly_printed"],
-  done: ["done"],
-  sent_back: ["sent_back"],
+  printing: ["printing", "partly_printed"],
+  done: ["done", "withdrawn"],
   rejected: ["rejected"],
-  withdrawn: ["withdrawn"],
   waiting: ["queued", "partly_planned"],
 };
 

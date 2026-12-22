@@ -13,7 +13,8 @@ import { asWaiting, copiesOf, isMoving, plural, rejectedFiles, thumbOf } from ".
 export function JobCard({ job, fresh, onOpen, draw }: { job: JobView; fresh?: boolean; onOpen: () => void; draw: (part: Thumbable) => void }) {
   const moving = isMoving(job);
   const out = rejectedFiles(job);
-  const why = job.parts.find((p) => p.rejected)?.rejected?.reason;
+  // Why it is not printing: the admin's reason for the whole print, else the first rejected file's. Admins may give none.
+  const why = job.remarks?.trim() || job.parts.map((p) => p.rejected?.reason.trim()).find(Boolean);
   return (
     <Card as="li" hover className={`relative flex gap-4 p-4 ${fresh ? "[--px-b:2px] [--px-c:var(--color-flame)]" : ""}`}>
       <ThumbStack parts={job.parts.map(thumbOf)} size={52} draw={draw} />
@@ -47,14 +48,13 @@ export function JobCard({ job, fresh, onOpen, draw }: { job: JobView; fresh?: bo
           <p className="m-0 flex items-start gap-1.5 text-[0.88rem] text-fail-deep">
             <PixelIcon name="warning" size={12} className="mt-[4px] flex-none" />
             <span className="line-clamp-2">
-              <span className="font-semibold">Not printing:</span> {why || JOB_STATUS_HINT.rejected}
-            </span>
-          </p>
-        ) : job.status === "sent_back" ? (
-          <p className="m-0 flex items-start gap-1.5 text-[0.88rem] text-back-deep">
-            <PixelIcon name="warning" size={12} className="mt-[4px] flex-none" />
-            <span className="line-clamp-2">
-              <span className="font-semibold">Needs a fix:</span> {job.remarks || JOB_STATUS_HINT.sent_back}
+              {why ? (
+                <>
+                  <span className="font-semibold">Not printing:</span> {why}
+                </>
+              ) : (
+                <span className="font-semibold">Not printing.</span>
+              )}
             </span>
           </p>
         ) : job.place != null || moving ? (

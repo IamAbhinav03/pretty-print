@@ -21,9 +21,10 @@ export function MyPrints({ fresh }: { fresh: string | null }) {
   const [open, setOpen] = useState<JobView | null>(null);
   const first = useJobs({ scope: "mine" });
 
+  // The "done" count holds cancelled prints too; with rejected ones, that is everything finished.
   const counts = first.data?.counts;
-  const finished = counts ? counts.done + counts.withdrawn : null;
-  const going = counts ? counts.all - counts.done - counts.withdrawn : null;
+  const finished = counts ? counts.done + counts.rejected : null;
+  const going = counts ? counts.all - counts.done - counts.rejected : null;
   const more = first.data ? pages * first.data.pageSize < first.data.total : false;
 
   // A new print lands on "In progress".
@@ -82,7 +83,7 @@ export function MyPrints({ fresh }: { fresh: string | null }) {
             </EmptyState>
           ) : (
             <EmptyState art="no-prints" size="s" title="Nothing finished yet">
-              Prints move here once they are done or withdrawn.
+              Prints move here once they are done, rejected or cancelled.
             </EmptyState>
           )}
         </Card>

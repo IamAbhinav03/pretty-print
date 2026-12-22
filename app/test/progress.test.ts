@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   HOLDING_PLATE_STATUSES,
+  JOB_FILTERS,
+  JOB_FILTER_TABS,
   JOB_STATUS_LABEL,
   addCounts,
   groupByFilament,
@@ -57,7 +59,7 @@ describe("job status", () => {
   });
   it("follows what the admins decided first", () => {
     const anything = c({ printed: 1, waiting: 1, total: 2 });
-    expect(jobStatus("sent_back", anything)).toBe("sent_back");
+    expect(jobStatus("rejected", anything)).toBe("rejected");
     expect(jobStatus("withdrawn", anything)).toBe("withdrawn");
     expect(jobStatus("done", anything)).toBe("done");
   });
@@ -65,8 +67,15 @@ describe("job status", () => {
     expect(jobStatus("review", partCounts(3, []))).toBe("in_review");
     expect(jobStatus("rejected", partCounts(0, []))).toBe("rejected");
   });
+  it("reads an old sent-back print as rejected", () => {
+    expect(jobStatus("sent_back", partCounts(2, []))).toBe("rejected");
+    expect(jobStatus("sent_back", c({ printed: 1, waiting: 1, total: 2 }))).toBe("rejected");
+  });
+  it("calls a withdrawn print cancelled", () => {
+    expect(JOB_STATUS_LABEL.withdrawn).toBe("Cancelled");
+  });
   it("never says a print is on a plate: anything not printing yet is in review or in the queue", () => {
-    expect(new Set(Object.values(JOB_STATUS_LABEL))).toEqual(new Set(["In review", "In queue", "Printing", "Partly printed", "Done", "Sent back", "Rejected", "Withdrawn"]));
+    expect(new Set(Object.values(JOB_STATUS_LABEL))).toEqual(new Set(["In review", "In queue", "Printing", "Partly printed", "Done", "Rejected", "Cancelled"]));
     expect(JOB_STATUS_LABEL.planned).toBe("In queue");
     expect(JOB_STATUS_LABEL.partly_planned).toBe("In queue");
   });
@@ -78,6 +87,20 @@ describe("job status", () => {
     expect(matchesFilter("rejected", "rejected")).toBe(true);
     expect(matchesFilter("withdrawn", "all")).toBe(true);
   });
+  it("counts partly printed as printing, and puts cancelled prints with the done ones", () => {
+    expect(matchesFilter("printing", "printing")).toBe(true);
+    expect(matchesFilter("partly_printed", "printing")).toBe(true);
+    expect(matchesFilter("done", "done")).toBe(true);
+    expect(matchesFilter("withdrawn", "done")).toBe(true);
+    expect(matchesFilter("withdrawn", "rejected")).toBe(false);
+    expect(matchesFilter("rejected", "done")).toBe(false);
+  });
+  it("has no tabs of its own for sent back, cancelled or partly printed", () => {
+    expect([...JOB_FILTER_TABS]).toEqual(["in_review", "in_queue", "printing", "done", "rejected", "all"]);
+    expect(JOB_FILTERS).not.toContain("sent_back");
+    expect(JOB_FILTERS).not.toContain("withdrawn");
+    expect(JOB_FILTERS).not.toContain("partly_printed");
+  });
   it("lists only jobs with copies to lay out for the plate builder", () => {
     expect(matchesFilter("queued", "waiting")).toBe(true);
     expect(matchesFilter("partly_planned", "waiting")).toBe(true);
@@ -87,7 +110,7 @@ describe("job status", () => {
 });
 
 describe("queue places", () => {
-  const job = (id: string, daysAgo: number, waiting: number, state: "active" | "sent_back" | "review" = "active", planned = 0) => ({
+  const job = (id: string, daysAgo: number, waiting: number, state: "active" | "rejected" | "review" = "active", planned = 0) => ({
     id,
     code: `J-${id}`,
     state,
@@ -103,7 +126,7 @@ describe("queue places", () => {
     ]);
   });
   it("leaves out jobs with nothing left to print, and jobs that are not approved", () => {
-    const places = queuePlaces([job("A", 3, 0), job("B", 2, 1, "sent_back"), job("D", 4, 2, "review"), job("C", 1, 1)]);
+    const places = queuePlaces([job("A", 3, 0), job("B", 2, 1, "rejected"), job("D", 4, 2, "review"), job("C", 1, 1)]);
     expect([...places]).toEqual([["C", 1]]);
   });
   it("keeps jobs laid out on a plate in the line, at the front", () => {

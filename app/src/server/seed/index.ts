@@ -13,7 +13,7 @@ import { PRINTER_BEDS } from "@shared/geometry/printers";
 import { DEFAULT_SETTINGS } from "@shared/print-settings";
 import type { JobState, PlateStatus } from "@shared/status";
 
-import { DEMO_ADMINS, DEMO_MEMBERS, FILE_NAMES, NOTES, PROJECTS, SENT_BACK_REMARKS, emailOf } from "./data";
+import { DEMO_ADMINS, DEMO_MEMBERS, FILE_NAMES, NOTES, PROJECTS, REJECT_REMARKS, emailOf } from "./data";
 import { DEMO_MODELS } from "./models";
 import { boundsOf, toStl, volumeOf } from "./stl";
 
@@ -225,9 +225,9 @@ function planJobs(roll: ReturnType<typeof dice>, models: Map<string, Model>, peo
     }
   }
 
-  // Some never make it: sent back with a reason, or withdrawn by their owner.
-  const sentBack = [9, 21, 33, 44, 52];
-  sentBack.forEach((i, k) => Object.assign(jobsList[i]!, { state: "sent_back", remarks: SENT_BACK_REMARKS[k % SENT_BACK_REMARKS.length], stateChangedAt: new Date(jobsList[i]!.createdAt.getTime() + 20 * HOUR), role: "special" }));
+  // Some never make it: rejected with a reason, or cancelled by their owner.
+  const rejected = [9, 21, 33, 44, 52];
+  rejected.forEach((i, k) => Object.assign(jobsList[i]!, { state: "rejected", remarks: REJECT_REMARKS[k % REJECT_REMARKS.length], stateChangedAt: new Date(jobsList[i]!.createdAt.getTime() + 20 * HOUR), role: "special" }));
   for (const i of [15, 38, 55]) Object.assign(jobsList[i]!, { state: "withdrawn", stateChangedAt: new Date(jobsList[i]!.createdAt.getTime() + 6 * HOUR), role: "special" });
 
   // The rest, oldest first: printed, then printing, then on plates, then waiting.
@@ -242,6 +242,8 @@ function planJobs(roll: ReturnType<typeof dice>, models: Map<string, Model>, peo
   for (const job of active.filter((j) => j.role === "done" && copiesOf(j) >= 2).slice(-2)) job.role = "partlyPrinted";
   const planned = active.filter((j) => j.role === "planned" && copiesOf(j) >= 2);
   if (planned[0]) planned[0].role = "partlyPlanned";
+  // The newest three that would wait in the queue are still in review. Waiting jobs get no plates.
+  for (const job of active.filter((j) => j.role === "waiting").slice(-3)) job.state = "review";
 
   /* The cases worth seeing on purpose. */
   const at = (daysAgo: number) => new Date(now - daysAgo * DAY);

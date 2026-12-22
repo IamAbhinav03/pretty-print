@@ -19,8 +19,8 @@ import { Tabs, Tip } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
 
 import { PartEditor } from "./part-editor";
-import { canPlate, plural, rejectLock, sendBackLock } from "./rules";
-import type { SendBackTarget } from "./send-back";
+import type { RejectTarget } from "./reject";
+import { canPlate, plural, rejectLock, rejectPrintLock } from "./rules";
 
 /* One 3D view at a time, and only once a drawer opens: three.js is heavy. */
 const ModelViewer = lazy(() => import("@client/ui/model-viewer"));
@@ -29,9 +29,10 @@ const ModelViewer = lazy(() => import("@client/ui/model-viewer"));
  * Everything about one print, for an admin: who sent it, what they said,
  * each part in 3D with its settings, where every copy is, and what to do.
  * A new print waits in review: look over each file, reject any that cannot
- * be printed (with a reason its owner sees), then approve it into the queue.
+ * be printed (its owner sees the reason, if one is given), then approve it
+ * into the queue, or reject the whole print.
  */
-export function JobDrawer({ code, seed, onClose, onSendBack }: { code: string | null; seed?: JobView; onClose: () => void; onSendBack: (job: SendBackTarget) => void }) {
+export function JobDrawer({ code, seed, onClose, onReject }: { code: string | null; seed?: JobView; onClose: () => void; onReject: (job: RejectTarget) => void }) {
   // Keep showing the last job while the drawer slides away.
   const last = useRef<string | null>(code);
   if (code) last.current = code;
@@ -53,7 +54,7 @@ export function JobDrawer({ code, seed, onClose, onSendBack }: { code: string | 
           </>
         )
       }
-      footer={job && <Actions job={job} onSendBack={onSendBack} />}
+      footer={job && <Actions job={job} onReject={onReject} />}
     >
       {job ? (
         <Body job={job} />
@@ -101,22 +102,21 @@ function Body({ job }: { job: JobView }) {
         </div>
       )}
 
-      {job.state === "rejected" && (
+      {job.status === "rejected" && (
         <div className="px flex gap-3 bg-fail-wash px-4 py-3 text-fail-deep [--px-c:transparent]">
           <PixelIcon name="x" size={18} className="mt-0.5" />
           <div>
             <div className="text-[0.78rem] font-semibold uppercase tracking-[0.06em]">Rejected</div>
-            <p className="mt-0.5 text-[0.94rem] text-text">Every file was rejected, and its owner sees each reason. Put a file back to review it again.</p>
-          </div>
-        </div>
-      )}
-
-      {job.remarks && job.state === "sent_back" && (
-        <div className="px flex gap-3 bg-back-wash px-4 py-3 text-back-deep [--px-c:transparent]">
-          <PixelIcon name="back" size={18} className="mt-0.5" />
-          <div>
-            <div className="text-[0.78rem] font-semibold uppercase tracking-[0.06em]">Sent back</div>
-            <p className="mt-0.5 whitespace-pre-line text-[0.94rem] text-text">{job.remarks}</p>
+            {job.remarks?.trim() ? (
+              <>
+                <p className="mt-0.5 whitespace-pre-line text-[0.94rem] text-text">{job.remarks}</p>
+                <p className="mt-1 text-[0.82rem] text-quiet">Its owner sees this. It will not be printed.</p>
+              </>
+            ) : everyFileOut(job) ? (
+              <p className="mt-0.5 text-[0.94rem] text-text">Every file was rejected. Put a file back to review it again.</p>
+            ) : (
+              <p className="mt-0.5 text-[0.94rem] text-text">No reason given. It will not be printed.</p>
+            )}
           </div>
         </div>
       )}
@@ -204,7 +204,7 @@ function PartPanel({ job, part }: { job: JobView; part: PartView }) {
             Edit
           </Button>
         )}
-        {!part.rejected && !rejecting && job.state !== "done" && job.state !== "withdrawn" &&
+        {!part.rejected && !rejecting && job.state !== "done" && job.state !== "withdrawn" && job.status !== "rejected" &&
           (lock ? (
             <Tip text={lock}>
               <span className="inline-flex" tabIndex={0} aria-label={`Reject file: ${lock}`}>
@@ -271,8 +271,14 @@ function Rejected({ job, part }: { job: JobView; part: PartView }) {
     <div className="flex flex-wrap items-start gap-3 rounded-[7px_4px_8px_5px/5px_8px_4px_7px] border-[1.5px] border-dashed border-fail-deep bg-fail-wash px-4 py-3">
       <div className="min-w-0 flex-1">
         <WarnTag>Rejected</WarnTag>
-        <p className="mt-1.5 whitespace-pre-line text-[0.94rem]">{part.rejected!.reason}</p>
-        <p className="mt-1 text-[0.82rem] text-quiet">Its owner sees this. None of its copies will be printed.</p>
+        {part.rejected!.reason?.trim() ? (
+          <>
+            <p className="mt-1.5 whitespace-pre-line text-[0.94rem]">{part.rejected!.reason}</p>
+            <p className="mt-1 text-[0.82rem] text-quiet">Its owner sees this. None of its copies will be printed.</p>
+          </>
+        ) : (
+          <p className="mt-1.5 text-[0.94rem]">No reason given. None of its copies will be printed.</p>
+        )}
       </div>
       {!settled && (
         <Button
@@ -293,7 +299,7 @@ function Rejected({ job, part }: { job: JobView; part: PartView }) {
   );
 }
 
-/** Say what is wrong with the file, for its owner, and reject just that file. */
+/** Reject just that file, saying what is wrong with it for its owner if you like. */
 function RejectForm({ job, part, onDone }: { job: JobView; part: PartView; onDone: () => void }) {
   const toast = useToast();
   const reject = useRejectPart();
@@ -305,9 +311,9 @@ function RejectForm({ job, part, onDone }: { job: JobView; part: PartView; onDon
       className="flex flex-col gap-3 rounded-[7px_4px_8px_5px/5px_8px_4px_7px] border-[1.5px] border-dashed border-fail-deep bg-fail-wash px-4 py-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (reason.trim().length < 4) return setError("Say what is wrong with it. It is all they will see.");
+        const why = reason.trim();
         reject.mutate(
-          { code: job.code, n: part.n, reason: reason.trim() },
+          { code: job.code, n: part.n, ...(why ? { reason: why } : {}) },
           {
             onSuccess: () => {
               sadBuddy();
@@ -321,6 +327,8 @@ function RejectForm({ job, part, onDone }: { job: JobView; part: PartView; onDon
     >
       <TextArea
         label={`Why can't ${part.modelName} be printed?`}
+        optional
+        hint="Its owner sees this if you give one."
         autoFocus
         rows={3}
         maxLength={500}
@@ -405,14 +413,39 @@ function PlateLink({ code }: { code: string }) {
 
 /* ---------- what an admin can do ---------- */
 
-function Actions({ job, onSendBack }: { job: JobView; onSendBack: (job: SendBackTarget) => void }) {
+/** Every file in it was rejected one by one: there is nothing left to review. */
+const everyFileOut = (job: JobView) => job.parts.length > 0 && job.parts.every((p) => p.rejected);
+
+/** Reject the whole print, or a greyed-out button with the reason it cannot be rejected yet. */
+function RejectPrintButton({ job, onReject }: { job: JobView; onReject: (job: RejectTarget) => void }) {
+  const lock = rejectPrintLock(job);
+  if (lock)
+    return (
+      <Tip text={lock}>
+        <span className="inline-flex" tabIndex={0} aria-label={`Reject print: ${lock}`}>
+          <Button kind="danger" icon="x" disabled tabIndex={-1}>
+            Reject print
+          </Button>
+        </span>
+      </Tip>
+    );
+  return (
+    <Button kind="danger" icon="x" onClick={() => onReject({ code: job.code, title: job.title, owner: job.owner.name })}>
+      Reject print
+    </Button>
+  );
+}
+
+type Move = "done" | "active" | "review";
+
+function Actions({ job, onReject }: { job: JobView; onReject: (job: RejectTarget) => void }) {
   const toast = useToast();
   const navigate = useNavigate();
   const update = useUpdateJob();
-  const [doing, setDoing] = useState<"done" | "active" | null>(null);
+  const [doing, setDoing] = useState<Move | null>(null);
   useEffect(() => setDoing(null), [job.code]);
 
-  const setState = (state: "done" | "active") => {
+  const setState = (state: Move) => {
     setDoing(state);
     update.mutate(
       { code: job.code, state },
@@ -421,7 +454,8 @@ function Actions({ job, onSendBack }: { job: JobView; onSendBack: (job: SendBack
           if (state === "done") {
             cheerBuddy();
             toast.say(`${job.code} is marked done.`);
-          } else if (job.state === "review") {
+          } else if (state === "review") toast.say(`${job.code} is back in review.`);
+          else if (job.state === "review") {
             cheerBuddy();
             toast.say(`${job.code} is approved and in the queue.`);
           } else toast.say(`${job.code} is back in the queue.`);
@@ -436,15 +470,10 @@ function Actions({ job, onSendBack }: { job: JobView; onSendBack: (job: SendBack
   };
 
   if (job.state === "review") {
-    const lock = sendBackLock(job);
     const out = job.parts.filter((p) => p.rejected).length;
     return (
       <>
-        {lock ? null : (
-          <Button kind="danger" icon="back" onClick={() => onSendBack({ code: job.code, title: job.title, owner: job.owner.name })}>
-            Send back
-          </Button>
-        )}
+        <RejectPrintButton job={job} onReject={onReject} />
         <span className="mr-auto text-[0.86rem] text-quiet">{out > 0 ? `${plural(out, "file")} rejected, left out.` : ""}</span>
         <Button kind="main" size="l" icon="check" onClick={() => setState("active")} busy={doing === "active" && "Approving"}>
           {out > 0 ? `Approve the other ${plural(job.parts.length - out, "file")}` : "Approve"}
@@ -453,14 +482,22 @@ function Actions({ job, onSendBack }: { job: JobView; onSendBack: (job: SendBack
     );
   }
 
-  if (job.state === "rejected") {
-    return <span className="mr-auto text-[0.86rem] text-quiet">Every file was rejected. Put one back to review it again.</span>;
-  }
-
-  if (job.state !== "active") {
+  if (job.status === "rejected") {
+    if (everyFileOut(job)) return <span className="mr-auto text-[0.86rem] text-quiet">Every file was rejected. Put one back to review it again.</span>;
     return (
       <>
-        <span className="mr-auto text-[0.86rem] text-quiet">{job.state === "done" ? "Marked done." : job.state === "withdrawn" ? "Withdrawn by its owner." : "Waiting for the owner to fix it."}</span>
+        <span className="mr-auto text-[0.86rem] text-quiet">Rejected.</span>
+        <Button icon="undo" onClick={() => setState("review")} busy={doing === "review" && "Moving"}>
+          Back to review
+        </Button>
+      </>
+    );
+  }
+
+  if (job.state === "done" || job.state === "withdrawn") {
+    return (
+      <>
+        <span className="mr-auto text-[0.86rem] text-quiet">{job.state === "done" ? "Marked done." : "Cancelled."}</span>
         <Button icon="undo" onClick={() => setState("active")} busy={doing === "active" && "Moving"}>
           Back to the queue
         </Button>
@@ -468,23 +505,10 @@ function Actions({ job, onSendBack }: { job: JobView; onSendBack: (job: SendBack
     );
   }
 
-  const lock = sendBackLock(job);
   const waiting = job.parts.filter((p) => canPlate(job, p));
   return (
     <>
-      {lock ? (
-        <Tip text={lock}>
-          <span className="inline-flex" tabIndex={0} aria-label={`Send back: ${lock}`}>
-            <Button kind="danger" icon="back" disabled tabIndex={-1}>
-              Send back
-            </Button>
-          </span>
-        </Tip>
-      ) : (
-        <Button kind="danger" icon="back" onClick={() => onSendBack({ code: job.code, title: job.title, owner: job.owner.name })}>
-          Send back
-        </Button>
-      )}
+      <RejectPrintButton job={job} onReject={onReject} />
       {job.status !== "done" && (
         <Button icon="check" onClick={() => setState("done")} busy={doing === "done" && "Marking"}>
           Mark done

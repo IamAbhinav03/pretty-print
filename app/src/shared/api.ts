@@ -88,7 +88,7 @@ export type JobView = {
   note: string;
   state: JobState;
   status: JobStatus;
-  /** Why it was sent back. */
+  /** Why an admin rejected the whole print, if they said (files rejected one by one carry their own reasons). */
   remarks: string | null;
   owner: Person;
   parts: PartView[];
@@ -144,14 +144,14 @@ export type NewPartInput = {
 export type NewJobInput = { title: string; note: string; parts: NewPartInput[] };
 
 /**
- * Admins: approve ("active" from review), send back (needs remarks), mark done
- * or withdraw. Owners: only "withdrawn", while nothing is on a plate.
- * "review" and "rejected" are never set by hand.
+ * Admins: approve ("active" from review), back to "review", reject (needs
+ * remarks), mark done, or cancel ("withdrawn"). Owners: only cancel
+ * ("withdrawn"), while nothing is on a plate.
  */
 export type JobUpdate = { state: SettableJobState; remarks?: string };
 
-/** Admins: reject one file of a job, with words for its owner. */
-export type PartRejection = { reason: string };
+/** Admins: reject one file of a job, with words for its owner if they like. */
+export type PartRejection = { reason?: string };
 
 export type PartUpdate = { quantity?: number; material?: string; colourName?: string };
 

@@ -7,13 +7,13 @@ import type { IconName } from "./pixel/icons";
  * also says its word.
  *
  *   In review: violet. In queue: sky. Printing: orange. Partly printed:
- *   yellow. Done: mint. Sent back: pink. Rejected and failed: oops red.
+ *   yellow. Done: mint. Cancelled: grey. Rejected and failed: oops red.
  *
  * A print laid out on a plate is still just "In queue" to everyone: plates
  * show only on the plate pages.
  */
 
-export type JobStatus = "in_review" | "queued" | "partly_planned" | "planned" | "printing" | "partly_printed" | "done" | "sent_back" | "rejected" | "withdrawn";
+export type JobStatus = "in_review" | "queued" | "partly_planned" | "planned" | "printing" | "partly_printed" | "done" | "rejected" | "withdrawn";
 export type PlateStatus = "slicing" | "ready" | "failed" | "sending" | "printing" | "printed" | "cancelled";
 
 export type Tone = "wait" | "plan" | "run" | "part" | "done" | "back" | "fail" | "off";
@@ -26,9 +26,8 @@ export const JOB_LABEL: Record<JobStatus, string> = {
   printing: "Printing",
   partly_printed: "Partly printed",
   done: "Done",
-  sent_back: "Sent back",
   rejected: "Rejected",
-  withdrawn: "Withdrawn",
+  withdrawn: "Cancelled",
 };
 
 export const JOB_TONE: Record<JobStatus, Tone> = {
@@ -39,7 +38,6 @@ export const JOB_TONE: Record<JobStatus, Tone> = {
   printing: "run",
   partly_printed: "part",
   done: "done",
-  sent_back: "back",
   rejected: "fail",
   withdrawn: "off",
 };

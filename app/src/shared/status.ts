@@ -34,15 +34,26 @@ export const EDITABLE_PLATE_STATUSES = ["slicing", "ready", "failed"] as const s
  *
  *   review → active (approved: in the queue) → done
  *
- * with side exits: sent_back, withdrawn, and rejected (every one of its files
- * was rejected; set by itself when the last one is).
+ * with two side exits:
+ *   rejected   an admin will not print it, with a reason (remarks); also set
+ *              by itself when the last of its files is rejected
+ *   withdrawn  cancelled, by its owner or an admin (the screens say "Cancelled")
+ *
+ * "sent_back" is no longer used: sending back and rejecting are one thing
+ * now, and migrateAndSeed() moves any old sent-back jobs to rejected on
+ * start. It stays in the list only because Postgres cannot drop a value
+ * from an enum.
  */
 export const JOB_STATES = ["review", "active", "sent_back", "rejected", "done", "withdrawn"] as const;
 export type JobState = (typeof JOB_STATES)[number];
 
-/** What a job's state may be set to by hand. Approving is "active"; owners may only withdraw. */
-export const SETTABLE_JOB_STATES = ["active", "sent_back", "done", "withdrawn"] as const satisfies readonly JobState[];
+/**
+ * What a job's state may be set to by hand. Admins: approve ("active"), back
+ * to review, reject (needs remarks), mark done, cancel ("withdrawn"). Owners:
+ * only cancel.
+ */
+export const SETTABLE_JOB_STATES = ["review", "active", "rejected", "done", "withdrawn"] as const satisfies readonly JobState[];
 export type SettableJobState = (typeof SETTABLE_JOB_STATES)[number];
 
-/** An owner may still take it out: it is waiting for an admin, or in the queue. */
+/** An owner may still cancel it: it is waiting for an admin, or in the queue. */
 export const WITHDRAWABLE_JOB_STATES = ["review", "active"] as const satisfies readonly JobState[];

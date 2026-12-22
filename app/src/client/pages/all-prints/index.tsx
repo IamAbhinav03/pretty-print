@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
 import type { JobView } from "@shared/api";
-import { JOB_FILTER_LABEL } from "@shared/progress";
+import { JOB_FILTER_LABEL, type JobFilter } from "@shared/progress";
 import { useJobs } from "@client/lib/api";
 import { Button } from "@client/ui/button";
 import { DataTable, Pager, SelectionBar } from "@client/ui/data-table";
@@ -13,14 +13,25 @@ import { Card } from "@client/ui/surface";
 
 import { JobDrawer } from "./job-drawer";
 import { DEFAULT_FILTER, useListParams, useSearchText } from "./params";
+import { RejectDialog, type RejectTarget } from "./reject";
 import { jobLock, plural } from "./rules";
 import { useSelection } from "./selection";
-import { SendBackDialog, type SendBackTarget } from "./send-back";
 import { headingSort, jobColumns, partRows, sortFromHeading } from "./table";
 import { useDrawPart } from "./thumbs";
 import { Toolbar } from "./toolbar";
 
 const NO_ROWS: JobView[] = [];
+
+/** What each tab says when it has nothing, and how a search inside it reads. */
+const EMPTY: Record<JobFilter, { title: string; text: string; within: string }> = {
+  in_review: { title: "Nothing to check", text: "New prints show up here as people send them. Approve one to add it to the queue.", within: "in review " },
+  in_queue: { title: "The queue is empty", text: "Approved prints wait here until they go on a printer.", within: "in the queue " },
+  printing: { title: "Nothing is printing", text: "Prints on a printer show up here.", within: "printing " },
+  done: { title: "Nothing done or cancelled", text: "Finished and cancelled prints show up here.", within: "done or cancelled " },
+  rejected: { title: "Nothing rejected", text: "Prints that will not be printed show up here.", within: "rejected " },
+  all: { title: "No prints yet", text: "Prints show up here as people send them.", within: "" },
+  waiting: { title: "Nothing waiting for a plate", text: "Approved prints with copies not on a plate show up here.", within: "waiting for a plate " },
+};
 
 /**
  * Admins: every print from everyone. Filter, search, open one to see it in
@@ -52,7 +63,7 @@ export default function AllPrints() {
   const draw = useDrawPart();
   const columns = useMemo(() => jobColumns(draw), [draw]);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const [sendBack, setSendBack] = useState<SendBackTarget[] | null>(null);
+  const [rejecting, setRejecting] = useState<RejectTarget[] | null>(null);
   const top = useRef<HTMLDivElement>(null);
 
   const clearFilters = () => {
@@ -73,12 +84,12 @@ export default function AllPrints() {
         </Button>
       }
     >
-      Nothing {params.filter === "all" ? "" : `${JOB_FILTER_LABEL[params.filter].toLowerCase()} `}matches that search. Try another name or code.
+      Nothing {EMPTY[params.filter].within}matches that search. Try another name or code.
     </EmptyState>
   ) : (
     <EmptyState
       art={params.filter === DEFAULT_FILTER ? "queue-empty" : "no-results"}
-      title={params.filter === DEFAULT_FILTER ? "Nothing to check" : `No prints are ${JOB_FILTER_LABEL[params.filter].toLowerCase()}`}
+      title={EMPTY[params.filter].title}
       size="s"
       action={
         params.filter !== "all" && (
@@ -88,7 +99,7 @@ export default function AllPrints() {
         )
       }
     >
-      {params.filter === DEFAULT_FILTER ? "New prints show up here as people send them. Approve one to add it to the queue." : "They show up here when there are some."}
+      {EMPTY[params.filter].text}
     </EmptyState>
   );
 
@@ -181,8 +192,8 @@ export default function AllPrints() {
           <Button kind="main" size="s" icon="plate" onClick={addToPlate}>
             Add to plate
           </Button>
-          <Button kind="dark" size="s" icon="back" onClick={() => setSendBack(selection.jobs)}>
-            Send back
+          <Button kind="dark" size="s" icon="x" onClick={() => setRejecting(selection.jobs)}>
+            {selection.jobs.length === 1 ? "Reject print" : "Reject prints"}
           </Button>
         </SelectionBar>,
         document.body,
@@ -192,10 +203,10 @@ export default function AllPrints() {
         code={params.job}
         seed={rows.find((r) => r.code === params.job)}
         onClose={() => set({ job: null }, { replace: true })}
-        onSendBack={(job) => setSendBack([job])}
+        onReject={(job) => setRejecting([job])}
       />
 
-      <SendBackDialog jobs={sendBack} onClose={() => setSendBack(null)} onSent={(codes) => selection.drop(codes)} />
+      <RejectDialog jobs={rejecting} onClose={() => setRejecting(null)} onRejected={(codes) => selection.drop(codes)} />
     </Page>
   );
 }

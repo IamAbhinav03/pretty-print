@@ -16,7 +16,7 @@ import { JOB_STATUS_HINT } from "@shared/progress";
 import { useDrawPart } from "./pictures";
 import { asWaiting, canWithdraw, hidePlates, isMoving, plural, runLabel, runsOf, thumbOf } from "./words";
 
-/** Everything about one of your prints: each part, where every copy is, and Withdraw while it is still only waiting. */
+/** Everything about one of your prints: each part, where every copy is, and Cancel while it is still only waiting. */
 export function JobDrawer({ job: picked, onClose }: { job: JobView | null; onClose: () => void }) {
   // Keep the last one on screen while the drawer slides away.
   const [last, setLast] = useState(picked);
@@ -42,9 +42,9 @@ export function JobDrawer({ job: picked, onClose }: { job: JobView | null; onClo
         footer={
           job && canWithdraw(job) ? (
             <>
-              <span className="mr-auto text-[0.84rem] text-quiet">Changed your mind? You can take it out while it waits.</span>
+              <span className="mr-auto text-[0.84rem] text-quiet">Changed your mind? You can cancel it while it waits.</span>
               <Button kind="danger" icon="trash" onClick={() => setAsking(true)}>
-                Withdraw
+                Cancel print
               </Button>
             </>
           ) : undefined
@@ -52,7 +52,7 @@ export function JobDrawer({ job: picked, onClose }: { job: JobView | null; onClo
       >
         {job && <Body job={job} />}
       </Drawer>
-      {job && <WithdrawDialog job={job} open={asking} onClose={() => setAsking(false)} onDone={onClose} />}
+      {job && <CancelDialog job={job} open={asking} onClose={() => setAsking(false)} onDone={onClose} />}
     </>
   );
 }
@@ -74,25 +74,7 @@ function Body({ job }: { job: JobView }) {
             </span>
           )}
         </div>
-        {job.status === "sent_back" && (
-          <div className="px flex gap-3 bg-back-wash p-4 [--px-c:color-mix(in_srgb,var(--color-back)_40%,var(--color-back-wash))]">
-            <PixelIcon name="warning" size={18} className="mt-[1px] flex-none text-back-deep" />
-            <div className="min-w-0">
-              <div className="font-semibold text-back-deep">What needs fixing</div>
-              <p className="m-0 mt-1 whitespace-pre-line text-[0.94rem] text-text">{job.remarks || "An admin sent it back without a note. Ask at the makerspace."}</p>
-              <p className="m-0 mt-2 text-[0.84rem] text-quiet">Fix the file and send it again as a new print.</p>
-            </div>
-          </div>
-        )}
-        {job.status === "rejected" && (
-          <div className="px flex gap-3 bg-fail-wash p-4 [--px-c:color-mix(in_srgb,var(--color-fail)_40%,var(--color-fail-wash))]">
-            <PixelIcon name="warning" size={18} className="mt-[1px] flex-none text-fail-deep" />
-            <div className="min-w-0">
-              <div className="font-semibold text-fail-deep">None of it can be printed</div>
-              <p className="m-0 mt-1 text-[0.94rem] text-text">An admin rejected {job.parts.length === 1 ? "the file" : "every file"}. Each one says why below. Fix it and send it again as a new print.</p>
-            </div>
-          </div>
-        )}
+        {job.status === "rejected" && <WhyRejected job={job} />}
         {showProgress && (
           <div className="flex flex-col gap-2.5">
             <PrintProgress counts={asWaiting(job.counts)} />
@@ -144,6 +126,27 @@ function Body({ job }: { job: JobView }) {
   );
 }
 
+const NO_REASON = "No reason given. Ask at the makerspace.";
+
+/** Why none of it will print: the admin's reason for the whole print, or a pointer to each file's own. Admins may give no reason. */
+function WhyRejected({ job }: { job: JobView }) {
+  const out = job.parts.filter((p) => p.rejected);
+  const said = out.filter((p) => p.rejected?.reason.trim()).length;
+  const why =
+    job.remarks?.trim() ||
+    (said === 0 ? null : said < out.length ? "Some files say why below." : job.parts.length === 1 ? "The file says why below." : "Each file says why below.");
+  return (
+    <div className="px flex gap-3 bg-fail-wash p-4 [--px-c:color-mix(in_srgb,var(--color-fail)_40%,var(--color-fail-wash))]">
+      <PixelIcon name="warning" size={18} className="mt-[1px] flex-none text-fail-deep" />
+      <div className="min-w-0">
+        <div className="font-semibold text-fail-deep">Why it is not printing</div>
+        <p className={`m-0 mt-1 whitespace-pre-line text-[0.94rem] ${why ? "text-text" : "text-quiet"}`}>{why ?? NO_REASON}</p>
+        {why && <p className="m-0 mt-2 text-[0.84rem] text-quiet">Fix it and send it again as a new print.</p>}
+      </div>
+    </div>
+  );
+}
+
 function Block({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
     <section>
@@ -156,7 +159,7 @@ function Block({ title, aside, children }: { title: string; aside?: ReactNode; c
   );
 }
 
-function PartCard({ part, draw, stopped }: { part: PartView; draw: (part: Thumbable) => void; /** Sent back or withdrawn: waiting copies will not print. */ stopped: boolean }) {
+function PartCard({ part, draw, stopped }: { part: PartView; draw: (part: Thumbable) => void; /** Rejected or cancelled: waiting copies will not print. */ stopped: boolean }) {
   return (
     <li className="px flex flex-col gap-3 bg-card p-3.5 [--px-c:var(--color-rule)]">
       <div className="flex gap-3.5">
@@ -196,7 +199,7 @@ function PartCard({ part, draw, stopped }: { part: PartView; draw: (part: Thumba
       {part.rejected && (
         <div className="flex flex-col items-start gap-1.5 rounded-[7px_4px_8px_5px/5px_8px_4px_7px] border-[1.5px] border-dashed border-fail-deep bg-fail-wash px-3 py-2.5">
           <WarnTag>Rejected: not printing</WarnTag>
-          <p className="m-0 whitespace-pre-line text-[0.92rem]">{part.rejected.reason}</p>
+          <p className={`m-0 whitespace-pre-line text-[0.92rem] ${part.rejected.reason.trim() ? "" : "text-quiet"}`}>{part.rejected.reason.trim() || NO_REASON}</p>
         </div>
       )}
       <ul className="m-0 flex list-none flex-col border-t border-rule/70 p-0 pt-2 empty:hidden">
@@ -252,7 +255,7 @@ function Where({ copy, stopped }: { copy: CopyView; stopped: boolean }) {
   );
 }
 
-function WithdrawDialog({ job, open, onClose, onDone }: { job: JobView; open: boolean; onClose: () => void; onDone: () => void }) {
+function CancelDialog({ job, open, onClose, onDone }: { job: JobView; open: boolean; onClose: () => void; onDone: () => void }) {
   const update = useUpdateJob();
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
@@ -265,20 +268,20 @@ function WithdrawDialog({ job, open, onClose, onDone }: { job: JobView; open: bo
     <Dialog
       open={open}
       onClose={close}
-      title="Withdraw this print?"
+      title="Cancel this print?"
       footer={
         <>
           <Button onClick={close}>Keep it</Button>
           <Button
             kind="danger"
             icon="trash"
-            busy={update.isPending && "Withdrawing"}
+            busy={update.isPending && "Cancelling"}
             onClick={() =>
               update.mutate(
                 { code: job.code, state: "withdrawn" },
                 {
                   onSuccess: () => {
-                    toast.say(`${job.code} is out of the queue.`);
+                    toast.say(`${job.code} is cancelled.`);
                     close();
                     onDone();
                   },
@@ -290,13 +293,13 @@ function WithdrawDialog({ job, open, onClose, onDone }: { job: JobView; open: bo
               )
             }
           >
-            Withdraw
+            Cancel print
           </Button>
         </>
       }
     >
       <p className="m-0 text-quiet">
-        <span className="font-semibold text-text">{job.title}</span> (<span className="font-mono text-[0.9rem]">{job.code}</span>) leaves the queue and its place in line is given up. To print it later, send it again.
+        <span className="font-semibold text-text">{job.title}</span> (<IdChip code={job.code} copy={false} />) will be cancelled{job.place != null ? " and lose its place in line" : ""}. To print it later, send it again.
       </p>
       {error && (
         <p role="alert" className="m-0 mt-4 flex items-start gap-1.5 text-[0.9rem] font-medium text-back-deep">

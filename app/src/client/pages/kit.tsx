@@ -57,7 +57,7 @@ const ROWS: Row[] = [
   { code: "J-9WQ1Z", title: "Phone stand v3", owner: { id: "U-4RTA", name: "Meera Iyer" }, status: "printing", grams: 52, submitted: "3 d ago", plates: ["P-2MK8C"], parts: [part("p5", 1, "stand.stl", "PLA", "Blue", 1, { printing: 1 })] },
   { code: "J-1BC7E", title: "Drone frame arms", owner: { id: "U-0BCE", name: "Rohan Das" }, status: "partly_planned", grams: 120, submitted: "4 d ago", plates: ["P-5TT3R"], parts: [part("p6", 1, "arm.stl", "PETG", "Red", 4, { planned: 2 }), part("p7", 2, "body.stl", "PETG", "Grey", 1)] },
   { code: "J-6MNS0", title: "Gear set for clock", owner: { id: "U-6WQZ", name: "Ananya Sen" }, status: "done", grams: 64, submitted: "1 w ago", plates: ["P-8YK2F"], parts: [part("p8", 1, "gear-40t.stl", "PLA", "Yellow", 3, { printed: 3 })] },
-  { code: "J-3JGV8", title: "Bike light mount", owner: { id: "U-1MNS", name: "Ishaan Joshi" }, status: "sent_back", grams: 18, submitted: "1 w ago", plates: [], parts: [part("p9", 1, "mount.stl", "ABS", "Black", 1)] },
+  { code: "J-3JGV8", title: "Bike light mount", owner: { id: "U-1MNS", name: "Ishaan Joshi" }, status: "rejected", grams: 18, submitted: "1 w ago", plates: [], parts: [part("p9", 1, "mount.stl", "ABS", "Black", 1)] },
 ];
 
 const COUNT_EXAMPLES: Array<[string, Counts]> = [
@@ -96,7 +96,7 @@ export default function Kit() {
   const [statusAt, setStatusAt] = useState(0);
   const [titleRun, setTitleRun] = useState(0);
   const [tickDemo, setTickDemo] = useState(true);
-  const STATUS_RUN: JobStatus[] = ["in_review", "queued", "printing", "partly_printed", "done", "sent_back"];
+  const STATUS_RUN: JobStatus[] = ["in_review", "queued", "printing", "partly_printed", "done", "rejected"];
 
   // Table state: picked parts by id, open rows, sort.
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -241,7 +241,7 @@ export default function Kit() {
               <div>
                 <div className="mb-2 text-[0.8rem] font-semibold uppercase tracking-[0.06em] text-faint">Statuses: always a word and a doodle</div>
                 <div className="flex flex-wrap gap-2">
-                  {(["in_review", "queued", "printing", "partly_printed", "done", "sent_back", "rejected"] as JobStatus[]).map((s) => (
+                  {(["in_review", "queued", "printing", "partly_printed", "done", "rejected", "withdrawn"] as JobStatus[]).map((s) => (
                     <JobBadge key={s} status={s} />
                   ))}
                   <PlateBadge status="failed" />
@@ -726,8 +726,8 @@ export default function Kit() {
         }
         footer={
           <>
-            <Button kind="danger" icon="back">
-              Send back
+            <Button kind="danger" icon="x">
+              Reject print
             </Button>
             <Button kind="main" icon="plate">
               Add to plate
@@ -766,18 +766,18 @@ export default function Kit() {
       <Dialog
         open={dialog}
         onClose={() => setDialog(false)}
-        title="Send it back?"
+        title="Reject this print?"
         footer={
           <>
             <Button onClick={() => setDialog(false)}>Keep it</Button>
-            <Button kind="danger" icon="back" onClick={() => setDialog(false)}>
-              Send back
+            <Button kind="danger" icon="x" onClick={() => setDialog(false)}>
+              Reject print
             </Button>
           </>
         }
       >
-        <p className="mb-4 text-quiet">Say what needs fixing. It's all they will see.</p>
-        <TextArea label="What needs fixing" hideLabel placeholder="The walls are too thin to print. Make them at least 1.2 mm." />
+        <p className="mb-4 text-quiet">It will not be printed. Its owner sees your reason if you give one.</p>
+        <TextArea label="Why it can't be printed" optional placeholder="The walls are too thin to print. Make them at least 1.2 mm." />
       </Dialog>
     </AppShell>
   );

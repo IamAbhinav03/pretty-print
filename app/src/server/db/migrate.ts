@@ -5,7 +5,7 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 
 import { withCode } from "../ids";
 import { db } from "./index";
-import { printers, users } from "./schema";
+import { jobs, printers, users } from "./schema";
 
 /**
  * Accounts that are always there, whatever happens to the demo data: one
@@ -39,6 +39,8 @@ export async function migrateAndSeed() {
       await new Promise((r) => setTimeout(r, 1500));
     }
   }
+  // Sent back is rejected now. Not in a migration: they all run in one transaction, where a fresh database cannot use "rejected" yet.
+  await db.update(jobs).set({ state: "rejected" }).where(eq(jobs.state, "sent_back"));
   for (const person of BASE_USERS) {
     const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, person.email)).limit(1);
     if (!existing) await withCode("user", (code) => db.insert(users).values({ ...person, code }));

@@ -50,12 +50,13 @@ export const NOTES = [
   "For my design studio crit on Monday.",
 ];
 
-export const SENT_BACK_REMARKS = [
-  "The walls are 0.4 mm thick, so they will not print. Make them at least 1.2 mm and send it again.",
-  "This is 400 mm long, longer than either bed. Split it into two parts.",
-  "The file is in inches, not mm, so it came out tiny. Scale it by 25.4 and send it again.",
-  "Two of the parts are fused into one shell. Export them as separate files.",
-  "There is no flat side for it to sit on. Add one, or tell us which way up you want it.",
+/** Why an admin could not print a whole job, as its owner reads it. */
+export const REJECT_REMARKS = [
+  "The walls are 0.4 mm thick, too thin to print. At 1.2 mm or more it would work as a new print.",
+  "It is 400 mm long, longer than either bed. Split into two parts it would fit.",
+  "The file is in inches, not mm, so it would come out tiny. Scaled by 25.4 it would be right.",
+  "Two of the parts are fused into one shell, so they cannot be printed apart.",
+  "There is no flat side for it to sit on, and we could not tell which way up you want it.",
 ];
 
 /** Part file names people give their uploads, per model. */

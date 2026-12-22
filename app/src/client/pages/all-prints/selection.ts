@@ -19,7 +19,7 @@ export function useSelection(rows: JobView[]) {
   const [picked, setPicked] = useState<ReadonlyMap<string, Picked>>(new Map());
   const anchor = useRef<string | null>(null);
 
-  // Fresh data may say a picked part has gone on a plate, or its job was sent back.
+  // Fresh data may say a picked part has gone on a plate, or its job was rejected or cancelled.
   useEffect(() => {
     setPicked((prev) => {
       if (prev.size === 0) return prev;
