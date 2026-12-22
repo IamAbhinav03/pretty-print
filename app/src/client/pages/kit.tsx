@@ -4,13 +4,13 @@ import hook from "../../../test/models/hook.stl?url";
 
 import { Button, IconButton } from "@client/components/button";
 import { Dialog } from "@client/components/dialog";
-import { Doodle, Scrap, Scribble, type DoodleName } from "@client/components/doodles";
+import { Doodle, Scribble, Swatch, type DoodleName } from "@client/components/doodles";
 import { ColourDropdown, Dropdown } from "@client/components/dropdown";
 import { NoteBox, NumberBox, TextBox, TickBox } from "@client/components/fields";
 import { Fold } from "@client/components/fold";
-import { Loopy, type Mood } from "@client/components/loopy";
+import { Otto, type Mood } from "@client/components/otto";
 import ModelDrawing from "@client/components/model-drawing";
-import { Mark, Page } from "@client/components/page";
+import { Page } from "@client/components/page";
 import { PaperCard } from "@client/components/paper-card";
 import { JobSticker, PlateSticker } from "@client/components/status-sticker";
 import { useNotes } from "@client/components/toast";
@@ -33,17 +33,17 @@ export default function Kit() {
   const [open, setOpen] = useState(false);
   const hex = filamentById(filament)?.colours.find((c) => c.name === colour)?.hex;
   return (
-    <Page area="member" title="Kit" heading={<>All the drawn <Mark>parts</Mark></>} lead="Every component on one page, to check them against each other.">
+    <Page title="Kit" heading="All the parts" lead="Every component on one page, to check them against each other.">
       <div className="flex flex-wrap items-end gap-4">
         {MOODS.map((m) => (
           <figure key={m} className="m-0 text-center font-bold">
-            <Loopy mood={m} size={120} thread={hex} watching />
+            <Otto mood={m} size={120} colour={hex} watching />
             {m}
           </figure>
         ))}
       </div>
       <div className="mt-8 grid gap-6 md:grid-cols-2">
-        <PaperCard seed="form" straight className="flex flex-col gap-5 p-6">
+        <PaperCard straight className="flex flex-col gap-5 p-6">
           <TextBox label="Name" value={name} onChange={setName} error={name ? null : "Give it a name."} />
           <NumberBox label="How many" value={many} onChange={setMany} min={1} max={50} />
           <Dropdown label="Filament" value={filament} onChange={(v) => (setFilament(v), setColour(null))} options={FILAMENTS.map((f) => ({ value: f.id, label: f.label, hint: f.hint }))} />
@@ -54,10 +54,10 @@ export default function Kit() {
             <p>Folded things.</p>
           </Fold>
         </PaperCard>
-        <PaperCard seed="rest" index={1} className="flex flex-col gap-5 p-6">
+        <PaperCard index={1} className="flex flex-col gap-5 p-6">
           <div className="flex flex-wrap gap-3">
             {JOB_STATUSES.map((s) => (
-              <JobSticker key={s} status={s} size="s" seed={s} />
+              <JobSticker key={s} status={s} size="s" />
             ))}
           </div>
           <div className="flex flex-wrap gap-3">
@@ -88,16 +88,15 @@ export default function Kit() {
         {FILAMENTS[0]!.colours.slice(0, 5).map((c, i) => (
           <li key={c.id}>
             <PaperCard
-              seed={i + 3}
               index={i}
               panel={panelFor(c.hex)}
               picked={i === 1}
-              picture={<ModelDrawing url={hook} format="stl" colour={c.hex} label="a hook" className="size-full" />}
-              sticker={<JobSticker status={JOB_STATUSES[i]!} onChange={() => {}} seed={i} />}
+              picture={<ModelDrawing url={hook} format="stl" colour={c.hex} label="a hook" className="absolute inset-x-4 bottom-4 top-[56px]" />}
+              sticker={<JobSticker status={JOB_STATUSES[i]!} onChange={() => {}} />}
             >
               <div className="flex items-start justify-between gap-3">
-                <h2 className="text-[1.6rem]">Coat hook</h2>
-                <span className="shout text-[1.7rem]">×3</span>
+                <h2 className="text-[1.2rem]">Coat hook</h2>
+                <span className="count text-[1.35rem]">×3</span>
               </div>
               <p className="mt-1 text-pencil">{c.name} PLA for Demo Member</p>
               <p className="code mt-3">PP-10{i}</p>
@@ -105,16 +104,14 @@ export default function Kit() {
           </li>
         ))}
       </ul>
-      <p className="mt-10 text-[2rem] font-extrabold">
+      <p className="display mt-10 text-[2.4rem]">
         What shall we <Scribble>print</Scribble>?
       </p>
-      <div className="mt-6 flex items-center gap-10">
-        <Scrap name="gear" colour="var(--color-blue)" />
-        <Scrap name="spring" colour="var(--color-pink)" />
-        <Scrap name="spark" colour="var(--color-orange)" />
-        <Scrap name="nozzle" colour="var(--color-mint)" />
-        <Scrap name="layers" colour="var(--color-violet)" />
-        <Scrap name="calipers" colour="var(--color-ink)" />
+      <div className="mt-6 flex items-center gap-3">
+        {FILAMENTS[0]!.colours.map((c) => (
+          <Swatch key={c.id} colour={c.hex} />
+        ))}
+        <Swatch colour={null} />
       </div>
       <Dialog open={open} onClose={() => setOpen(false)} title="Send it back?">
         <NoteBox label="What needs fixing?" value="" onChange={() => {}} />

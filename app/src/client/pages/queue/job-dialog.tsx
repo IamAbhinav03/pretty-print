@@ -2,9 +2,9 @@ import { Suspense, lazy, type ReactNode } from "react";
 
 import { ButtonLink } from "@client/components/button";
 import { Dialog } from "@client/components/dialog";
-import { Splat } from "@client/components/doodles";
-import { Loopy } from "@client/components/loopy";
-import { Sketch } from "@client/components/sketch";
+import { Swatch } from "@client/components/doodles";
+import { Otto } from "@client/components/otto";
+import { Sheet } from "@client/components/sheet";
 import { panelFor } from "@client/lib/panel";
 import type { JobView } from "@shared/api";
 import { formatGrams, formatSize, relativeTime } from "@shared/format";
@@ -16,19 +16,19 @@ export function JobDialog({ job, onClose }: { job: JobView | null; onClose: () =
   return (
     <Dialog wide open={job !== null} onClose={onClose} title={job?.title ?? ""}>
       {job && (
-        <div className="grid gap-8 md:grid-cols-[1.25fr_1fr]">
-          <Sketch seed={job.id} fill={panelFor(job.colourHex)} shadow={5} className="h-[17rem] p-2 md:h-[25rem]">
-            <Suspense fallback={<div className="grid size-full place-items-center"><Loopy mood="chewing" size={110} /></div>}>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-8 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+          <Sheet fill={panelFor(job.colourHex)} className="squared h-[17rem] p-2 md:h-[24rem]">
+            <Suspense fallback={<div className="grid size-full place-items-center"><Otto mood="chewing" size={110} /></div>}>
               <ModelDrawing url={`/api/jobs/${job.id}/model`} format={job.modelFormat} colour={job.colourHex ?? "#ffffff"} label={job.title} className="size-full" />
             </Suspense>
-          </Sketch>
+          </Sheet>
           <div className="flex min-w-0 flex-col items-start gap-6">
-            <p className="flex items-center gap-4 text-[1.25rem] font-extrabold leading-tight">
-              <span className="shout text-[2.9rem]" aria-label={`${job.quantity} needed`}>
+            <p className="flex items-center gap-4 text-[1.15rem] font-bold leading-tight">
+              <span className="count text-[2rem]" aria-label={`${job.quantity} needed`}>
                 ×{job.quantity}
               </span>
               <span className="inline-flex items-center gap-2">
-                {job.colourName && <Splat colour={job.colourHex} size={26} />}
+                {job.colourName && <Swatch colour={job.colourHex} size={22} />}
                 {[job.colourName, job.filament].filter(Boolean).join(" ")}
               </span>
             </p>
@@ -60,7 +60,7 @@ export function JobDialog({ job, onClose }: { job: JobView | null; onClose: () =
 
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
   <>
-    <dt className="font-bold">{name}</dt>
+    <dt className="text-pencil">{name}</dt>
     <dd className="m-0 min-w-0 whitespace-pre-wrap break-words">{children}</dd>
   </>
 );

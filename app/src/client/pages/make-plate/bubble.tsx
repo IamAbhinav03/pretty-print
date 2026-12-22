@@ -4,7 +4,7 @@ import { useRef } from "react";
 import { Vector3, type Camera, type Object3D } from "three";
 
 import { Doodle, type DoodleName } from "@client/components/doodles";
-import { Sketch } from "@client/components/sketch";
+import { Sheet } from "@client/components/sheet";
 import type { Bounds } from "@shared/geometry/types";
 
 export type Tool = "flat" | "turn" | "paint";
@@ -31,9 +31,9 @@ export function Bubble({ over, onTool }: { over: Bounds; onTool: (tool: Tool) =>
     <Html position={[over.center[0], over.center[1], over.max[2]]} calculatePosition={calculatePosition} zIndexRange={[20, 10]}>
       <div ref={box} className="w-max -translate-x-1/2 -translate-y-full" onPointerDown={(e) => e.stopPropagation()}>
         <motion.div initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 520, damping: 24 }} style={{ transformOrigin: "50% 100%" }}>
-          <Sketch radius={9} shadow={4} className="flex gap-0.5 p-1.5">
+          <Sheet radius={9} shadow={3} className="flex gap-0.5 p-1.5">
             {ACTIONS.map(({ tool, label, icon }) => (
-              <button key={tool} type="button" onClick={() => onTool(tool)} className="swipe flex min-h-[44px] items-center gap-2 border-0 bg-transparent px-2.5 font-bold leading-none sm:px-3">
+              <button key={tool} type="button" onClick={() => onTool(tool)} className="swipe flex min-h-[44px] items-center gap-2 border-0 bg-transparent px-2.5 font-semibold leading-none sm:px-3">
                 <Doodle name={icon} size={20} />
                 {label}
               </button>
@@ -42,7 +42,7 @@ export function Bubble({ over, onTool }: { over: Bounds; onTool: (tool: Tool) =>
               <path d="M3 2Q8 9 12 16Q17 9 23 2" fill="#fff" stroke="var(--color-ink)" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
               <path d="M5 0H21" stroke="#fff" strokeWidth={5} />
             </svg>
-          </Sketch>
+          </Sheet>
         </motion.div>
       </div>
     </Html>

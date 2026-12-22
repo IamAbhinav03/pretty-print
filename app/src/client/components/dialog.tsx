@@ -2,7 +2,7 @@ import { Dialog as Base } from "radix-ui";
 import { useRef, type ReactNode } from "react";
 
 import { Doodle } from "./doodles";
-import { Sketch } from "./sketch";
+import { Sheet } from "./sheet";
 
 /** A sheet of paper over the page. Escape, the cross or a click outside puts it away. */
 export function Dialog({ open, onClose, title, wide, children }: { open: boolean; onClose: () => void; title: string; wide?: boolean; children: ReactNode }) {
@@ -11,7 +11,7 @@ export function Dialog({ open, onClose, title, wide, children }: { open: boolean
   return (
     <Base.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Base.Portal>
-        <Base.Overlay className="fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-ink/55 p-5">
+        <Base.Overlay className="fixed inset-0 z-40 grid grid-cols-[minmax(0,1fr)] place-items-center overflow-y-auto bg-ink/55 p-5">
           <Base.Content
             aria-describedby={undefined}
             onOpenAutoFocus={() => {
@@ -24,15 +24,15 @@ export function Dialog({ open, onClose, title, wide, children }: { open: boolean
             }}
             className={`pop-in w-full ${wide ? "max-w-[54rem]" : "max-w-[30rem]"} outline-none`}
           >
-            <Sketch radius={16} shadow={8} shadowColour="var(--color-pink)" className="p-6 sm:p-9">
+            <Sheet radius={14} className="p-6 sm:p-8">
               <div className="mb-5 flex items-start justify-between gap-4">
-                <Base.Title className="min-w-0 break-words text-[2rem]">{title}</Base.Title>
+                <Base.Title className="display min-w-0 break-words text-[1.7rem]">{title}</Base.Title>
                 <Base.Close aria-label="Close" className="swipe -mr-2 -mt-1 grid size-[44px] flex-none place-items-center border-0 bg-transparent">
-                  <Doodle name="cross" size={26} weight={3.2} />
+                  <Doodle name="cross" size={22} weight={2.4} />
                 </Base.Close>
               </div>
               {children}
-            </Sketch>
+            </Sheet>
           </Base.Content>
         </Base.Overlay>
       </Base.Portal>

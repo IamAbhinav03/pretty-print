@@ -2,10 +2,10 @@ import { Link, useNavigate, useParams } from "react-router";
 
 import { ButtonLink } from "@client/components/button";
 import { Doodle } from "@client/components/doodles";
-import { Loopy } from "@client/components/loopy";
-import { Mark, Page } from "@client/components/page";
+import { Otto } from "@client/components/otto";
+import { Page } from "@client/components/page";
 import { Empty, PaperCard } from "@client/components/paper-card";
-import { Sketch } from "@client/components/sketch";
+import { Sheet } from "@client/components/sheet";
 import { PlateSticker } from "@client/components/status-sticker";
 import { useNotes } from "@client/components/toast";
 import { RequestError, usePlate, usePlateStatus } from "@client/lib/data";
@@ -28,9 +28,9 @@ export default function PlatePage() {
   if (!plate) {
     const gone = error instanceof RequestError && error.status === 404;
     return (
-      <Page area="plates" title="Plate">
+      <Page title="Plate">
         {error && (
-          <Empty picture={<Loopy mood="sad" size={160} />} title={gone ? "There is no such plate" : "Could not get this plate"}>
+          <Empty picture={<Otto mood="sad" size={160} />} title={gone ? "There is no such plate" : "Could not get this plate"}>
             {!gone && <p>{error.message}</p>}
             <ButtonLink to="/plates" kind="main">
               See all plates
@@ -57,31 +57,31 @@ function Plate({ plate }: { plate: PlateDetail }) {
 
   return (
     <Page
-      area="plates"
       title={plate.ref}
       heading={
         <span className="flex items-center gap-4">
-          <Sketch as={Link} to="/plates" radius={9} shadow={4} aria-label="All plates" title="All plates" className="lift grid size-[48px] flex-none place-items-center text-ink">
-            <Doodle name="back" size={26} weight={2.8} />
-          </Sketch>
-          <Mark>{plate.ref}</Mark>
+          <Sheet as={Link} to="/plates" radius={8} shadow={2} shadowColour="var(--color-ink)" aria-label="All plates" title="All plates" className="lift grid size-[42px] flex-none place-items-center text-ink">
+            <Doodle name="back" size={20} weight={2.4} />
+          </Sheet>
+          {plate.ref}
         </span>
       }
       lead={`${pieces} ${pieces === 1 ? "piece" : "pieces"} on it, laid out ${relativeTime(plate.createdAt)}.`}
     >
-      <div className="grid gap-x-8 gap-y-11 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-y-10">
-        <Sketch seed={`stage-${plate.id}`} radius={16} shadow={6} fill={panelFor(plate.colourHex)} className="h-[clamp(290px,72vw,520px)] lg:h-full lg:max-h-[660px] lg:min-h-[500px]">
-          <div className="absolute inset-2">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <Sheet radius={14} shadow={4} fill={panelFor(plate.colourHex)} className="h-[clamp(290px,72vw,520px)] lg:h-full lg:max-h-[660px] lg:min-h-[500px]">
+          {/* On a small screen the plate starts under the sticker, not behind it. */}
+          <div className="absolute inset-2 top-[50px] sm:top-2">
             <PlateStage plate={plate} />
           </div>
-          <div className="absolute -bottom-[20px] left-6 z-10 -rotate-2">
-            <PlateSticker status={plate.status} seed={plate.ref} canBeReady={plate.hasFile} busy={change.isPending} onChange={setStatus} />
+          <div className="absolute left-3.5 top-3.5 z-10">
+            <PlateSticker status={plate.status} canBeReady={plate.hasFile} busy={change.isPending} onChange={setStatus} />
           </div>
-        </Sketch>
-        <PaperCard seed={`plate-side-${plate.id}`} straight className="flex flex-col gap-6 sm:!px-8 sm:!pb-8 sm:!pt-7">
+        </Sheet>
+        <PaperCard straight className="flex flex-col gap-6 sm:!px-7 sm:!pb-7 sm:!pt-6">
           <NextStep plate={plate} />
-          <section aria-labelledby="on-it" className="border-0 border-t-2 border-dashed border-ink/20 pt-5">
-            <h2 id="on-it" className="text-[1.7rem]">
+          <section aria-labelledby="on-it" className="border-0 border-t border-solid border-ink/15 pt-5">
+            <h2 id="on-it" className="text-[1.2rem]">
               On this plate
             </h2>
             <Prints items={plate.items} />

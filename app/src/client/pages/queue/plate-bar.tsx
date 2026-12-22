@@ -1,7 +1,7 @@
 import { motion } from "motion/react";
 
 import { ButtonLink } from "@client/components/button";
-import { Sketch } from "@client/components/sketch";
+import { Sheet } from "@client/components/sheet";
 import type { JobView } from "@shared/api";
 
 const list = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
@@ -20,12 +20,12 @@ function about(jobs: JobView[]) {
 export function PlateBar({ jobs }: { jobs: JobView[] }) {
   return (
     <motion.div initial={{ y: 160 }} animate={{ y: 0 }} exit={{ y: 180 }} transition={{ type: "spring", stiffness: 340, damping: 30 }} className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center px-4">
-      <Sketch seed="plate bar" radius={14} shadow={6} fill="var(--color-ink)" shadowColour="var(--color-yellow)" className="pointer-events-auto flex w-full max-w-[46rem] flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4 text-page sm:flex-nowrap sm:px-7">
-        <p className="line-clamp-2 min-w-0 flex-1 basis-[14rem] break-words font-bold leading-snug">{about(jobs)}</p>
-        <ButtonLink to={`/plates/new?jobs=${jobs.map((j) => j.id).join(",")}`} size="l" icon="tray" fill="var(--color-yellow)" shadowColour="var(--color-pink)" className="w-full flex-none sm:w-auto">
+      <Sheet radius={12} fill="var(--color-ink)" className="pointer-events-auto flex w-full max-w-[46rem] flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-3.5 text-page shadow-[0_10px_30px_rgb(23_20_46/0.28)] sm:flex-nowrap sm:pl-6 sm:pr-4">
+        <p className="line-clamp-2 min-w-0 flex-1 basis-[14rem] break-words font-semibold leading-snug">{about(jobs)}</p>
+        <ButtonLink to={`/plates/new?jobs=${jobs.map((j) => j.id).join(",")}`} icon="tray" fill="var(--color-yellow)" shadow={0} className="w-full flex-none sm:w-auto">
           {`Put ${jobs.length} on a plate`}
         </ButtonLink>
-      </Sketch>
+      </Sheet>
     </motion.div>
   );
 }

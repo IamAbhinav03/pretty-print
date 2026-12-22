@@ -3,9 +3,9 @@ import { useId, type ReactNode } from "react";
 
 import type { Colour } from "@shared/filaments";
 
-import { Doodle, Splat } from "./doodles";
+import { Doodle, Swatch } from "./doodles";
 import { Field } from "./fields";
-import { Sketch } from "./sketch";
+import { Sheet } from "./sheet";
 
 export type Option<T extends string = string> = {
   value: T;
@@ -22,9 +22,9 @@ export function DropPaper({ children, align = "start" }: { children: ReactNode; 
   return (
     <Select.Portal>
       <Select.Content position="popper" sideOffset={8} align={align} collisionPadding={12} className="pop-in z-50 min-w-[var(--radix-select-trigger-width)] max-w-[min(92vw,26rem)]">
-        <Sketch radius={12} shadow={5} className="p-2">
+        <Sheet radius={10} shadow={4} className="p-1.5">
           <Select.Viewport className="max-h-[min(24rem,var(--radix-select-content-available-height))] overflow-y-auto">{children}</Select.Viewport>
-        </Sketch>
+        </Sheet>
       </Select.Content>
     </Select.Portal>
   );
@@ -32,10 +32,10 @@ export function DropPaper({ children, align = "start" }: { children: ReactNode; 
 
 export function DropOption({ value, label, hint, picture, disabled }: Option) {
   return (
-    <Select.Item value={value} disabled={disabled} textValue={label} className="swipe flex min-h-[46px] cursor-pointer select-none items-center gap-3 px-3 py-1.5 outline-none data-[disabled]:cursor-not-allowed data-[disabled]:text-pencil data-[disabled]:opacity-60 data-[highlighted]:text-ink [&[data-highlighted]_.hint]:text-ink">
+    <Select.Item value={value} disabled={disabled} textValue={label} className="swipe flex min-h-[42px] cursor-pointer select-none items-center gap-3 px-3 py-1.5 outline-none data-[disabled]:cursor-not-allowed data-[disabled]:text-pencil data-[disabled]:opacity-60 data-[highlighted]:text-ink [&[data-highlighted]_.hint]:text-ink">
       {picture}
       <span className="min-w-0 flex-1">
-        <span className="block font-bold leading-snug">
+        <span className="block font-semibold leading-snug">
           <Select.ItemText>{label}</Select.ItemText>
         </span>
         {hint && <span className="hint block text-[0.9rem] leading-snug text-pencil">{hint}</span>}
@@ -80,23 +80,23 @@ export function Dropdown<T extends string>({
   const control = (
     <Select.Root value={value ?? ""} onValueChange={(v) => v && onChange(v as T)} disabled={disabled}>
       <Select.Trigger asChild id={id} aria-label={hideLabel ? label : undefined} aria-invalid={error ? true : undefined} aria-describedby={error || hint ? `${id}-say` : undefined}>
-        <Sketch
+        <Sheet
           as="button"
           type="button"
-          radius={9}
+          radius={8}
           fill={disabled ? "var(--color-shade)" : undefined}
           dashed={disabled}
           line={error ? "var(--color-oops)" : disabled ? "#8b86a5" : undefined}
-          shadow={disabled ? 0 : 3}
+          shadow={disabled ? 0 : 2}
           shadowColour={error ? "var(--color-oops)" : undefined}
-          className={`group lift flex min-h-[48px] w-full items-center gap-2 border-0 bg-transparent px-3 py-2 sm:gap-3 sm:px-4 text-left text-[1.06rem] ${disabled ? "text-pencil" : ""} ${hideLabel ? className : ""}`}
+          className={`group lift flex min-h-[46px] w-full items-center gap-2 border-0 bg-transparent px-3 py-2 sm:gap-3 sm:px-4 text-left text-[1.06rem] ${disabled ? "text-pencil" : ""} ${hideLabel ? className : ""}`}
         >
           {chosen?.picture}
-          <span className={`min-w-0 flex-1 truncate ${chosen ? "font-bold" : "text-pencil"}`}>
+          <span className={`min-w-0 flex-1 truncate ${chosen ? "font-semibold" : "text-pencil"}`}>
             <Select.Value placeholder={placeholder}>{chosen?.label}</Select.Value>
           </span>
           <Doodle name="down" weight={3.2} className="transition-transform duration-200 group-data-[state=open]:rotate-180" />
-        </Sketch>
+        </Sheet>
       </Select.Trigger>
       <DropPaper>
         {options.map((o) => (
@@ -139,7 +139,7 @@ export function ColourDropdown({
       onChange={onChange}
       disabled={!colours}
       placeholder={colours ? "Pick a colour" : "Pick a filament first"}
-      options={(colours ?? []).map((c) => ({ value: c.name, label: c.name, picture: <Splat colour={c.hex} /> }))}
+      options={(colours ?? []).map((c) => ({ value: c.name, label: c.name, picture: <Swatch colour={c.hex} /> }))}
     />
   );
 }

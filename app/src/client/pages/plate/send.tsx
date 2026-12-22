@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { Button } from "@client/components/button";
 import { Dialog } from "@client/components/dialog";
-import { Splat } from "@client/components/doodles";
+import { Swatch } from "@client/components/doodles";
 import { Dropdown } from "@client/components/dropdown";
 import { TickBox } from "@client/components/fields";
 import { Fold } from "@client/components/fold";
@@ -49,7 +49,7 @@ function Form({ plate, printer, onClose }: { plate: PlateDetail; printer: Printe
   return (
     <div className="flex flex-col gap-5">
       <p className="flex items-center gap-2.5 text-[1.12rem] font-bold">
-        <Splat colour={plate.colourHex} />
+        <Swatch colour={plate.colourHex} />
         Needs {plate.colourName.toLowerCase()} {plate.filament}
       </p>
       {trays.length > 0 ? (
@@ -62,7 +62,7 @@ function Form({ plate, printer, onClose }: { plate: PlateDetail; printer: Printe
             value: String(t.index),
             label: t.type ? `${t.type} in ${slotName(t, trays)}` : `Nothing in ${slotName(t, trays)}`,
             hint: t.remain != null ? `${t.remain}% left` : undefined,
-            picture: <Splat colour={t.colour} />,
+            picture: <Swatch colour={t.colour} />,
             disabled: !t.type,
           }))}
           hint={warning ? <span className="font-bold text-oops">{warning}</span> : undefined}

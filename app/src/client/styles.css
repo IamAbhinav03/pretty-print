@@ -1,20 +1,18 @@
 @import "tailwindcss";
 @import "@fontsource-variable/shantell-sans/wght.css";
-@import "@fontsource/permanent-marker/latin.css";
-@import "@fontsource-variable/jetbrains-mono/wght.css";
+@import "@fontsource-variable/figtree/wght.css";
 
 /*
- * Pretty Print is a maker's notebook: dotted paper, navy ink, boxes drawn with
- * one marker line and a hard shadow, big heavy hand lettering. Bold colour is
- * kept for pictures, stickers and the highlighter.
+ * Pretty Print is a maker's notebook, kept tidy: dotted paper, navy ink, sheets
+ * with one ruled edge and a small hard shadow. Hand lettering is for
+ * the name of the page; everything else is a clean face that is easy to read.
+ * Bold colour is kept for statuses and for the prints themselves.
  */
 @theme {
-  /* Everything you read. */
-  --font-sans: "Shantell Sans Variable", "Comic Sans MS", ui-rounded, sans-serif;
-  /* A few shouted bits: how many, place in line. */
-  --font-marker: "Permanent Marker", "Shantell Sans Variable", sans-serif;
-  /* Codes and measurements: PP-102, 84 g. */
-  --font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
+  /* Everything you read and press. */
+  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
+  /* The big line at the top of a page, and the name of the site. */
+  --font-display: "Shantell Sans Variable", "Figtree Variable", sans-serif;
 
   --color-ink: #17142e;
   /* Quiet text. Over 8:1 on paper. */
@@ -22,6 +20,10 @@
   --color-page: #fbfaff;
   --color-shade: #f1eeff;
   --color-paper: #ffffff;
+  /* The shadow under a sheet of paper. */
+  --color-drop: #d9d4ee;
+  /* The option under the pointer, and the page you are on. */
+  --color-here: #e5e0ff;
 
   /* Markers. Ink reads on all of them but blue. */
   --color-blue: #2f4bff;
@@ -37,18 +39,25 @@
   --breakpoint-xs: 26rem;
 }
 
+/* The picture is on the left of the card, not on top. */
+@utility cap-side {
+  border-right: 2px solid var(--color-ink);
+  border-bottom-width: 0;
+  border-radius: var(--corner) 0 0 var(--corner);
+}
+
 @layer base {
   html {
-    font-size: 17px;
+    font-size: 16px;
     -webkit-text-size-adjust: 100%;
   }
   body {
     margin: 0;
     min-height: 100dvh;
-    background: radial-gradient(rgb(23 20 46 / 0.1) 1.1px, transparent 1.2px) 0 0 / 26px 26px var(--color-page);
+    background: radial-gradient(rgb(23 20 46 / 0.09) 1px, transparent 1.1px) 0 0 / 24px 24px var(--color-page);
     color: var(--color-ink);
     font-family: var(--font-sans);
-    font-weight: 500;
+    font-weight: 450;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     overflow-x: hidden;
@@ -57,10 +66,16 @@
   h2,
   h3 {
     margin: 0;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+  h1 {
+    font-family: var(--font-display);
     font-weight: 800;
     line-height: 1.08;
     letter-spacing: -0.02em;
-    text-wrap: balance;
   }
   p {
     margin: 0;
@@ -90,21 +105,44 @@
 }
 
 @layer components {
-  /* ----- hand-drawn boxes (components/sketch.tsx) ----- */
-  .sketch {
+  /* ----- sheets of paper (components/sheet.tsx) ----- */
+  .sheet {
     position: relative;
     isolation: isolate;
+    border-radius: var(--corner);
   }
-  .sketch-lines {
+  /* The paper and its shadow, under everything in it. */
+  .sheet::before {
+    content: "";
     position: absolute;
     inset: 0;
     z-index: -1;
-    overflow: visible;
+    border-radius: inherit;
+    background: var(--fill, var(--color-paper));
+    transition:
+      box-shadow 150ms ease,
+      background-color 150ms ease;
+  }
+  .sheet-raised::before {
+    box-shadow: var(--drop) var(--drop) 0 1px var(--drop-colour, var(--color-drop));
+  }
+  /* The ink edge, over the top so a picture can run right up to it. */
+  .sheet::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border: var(--line-width, 2px) solid var(--line, var(--color-ink));
+    border-radius: calc(var(--corner) + 1px);
     pointer-events: none;
   }
-  .sketch-shadow {
-    transform: translate(var(--drop), var(--drop));
-    transition: transform 150ms ease;
+  .sheet-dashed::after {
+    border-style: dashed;
+  }
+  .sheet > [data-cap] {
+    background-color: var(--cap);
+    border-bottom: 2px solid var(--color-ink);
+    border-radius: var(--corner) var(--corner) 0 0;
+    transition: background-color 240ms;
   }
 
   /* Things you can press: they lift off the page, and press flat onto it. */
@@ -114,54 +152,32 @@
   .lift:hover:not(:disabled) {
     transform: translate(-2px, -2px);
   }
-  .lift:hover:not(:disabled) > .sketch-lines .sketch-shadow {
-    transform: translate(calc(var(--drop) + 2px), calc(var(--drop) + 2px));
+  .lift.sheet-raised:hover:not(:disabled)::before {
+    box-shadow: calc(var(--drop) + 2px) calc(var(--drop) + 2px) 0 1px var(--drop-colour, var(--color-drop));
   }
   .lift:active:not(:disabled) {
     transform: translate(2px, 2px);
     transition-duration: 40ms;
   }
-  .lift:active:not(:disabled) > .sketch-lines .sketch-shadow {
-    transform: translate(1px, 1px);
+  .lift.sheet-raised:active:not(:disabled)::before {
+    box-shadow: 1px 1px 0 1px var(--drop-colour, var(--color-drop));
     transition-duration: 40ms;
   }
-  /* Cards lie a little crooked, wide ones less so, and straighten under the pointer. */
-  .card-lift {
-    rotate: var(--tilt, 0deg);
-    transition: rotate 200ms ease-out;
-  }
-  @container (min-width: 42rem) {
-    .card-lift {
-      rotate: calc(var(--tilt, 0deg) * 0.35);
-    }
-  }
-  .card-lift:hover {
-    rotate: 0deg;
-  }
   /* The shadow grows as the card rises to meet the pointer. */
-  .card-lift:hover > .sketch-lines .sketch-shadow {
-    transform: translate(calc(var(--drop) + 4px), calc(var(--drop) + 5px));
+  .card-lift.sheet-raised:hover::before {
+    box-shadow: calc(var(--drop) + 3px) calc(var(--drop) + 3px) 0 1px var(--drop-colour, var(--color-drop));
   }
 
   /* The box you are typing in stands on blue. */
-  .type-here:focus-within > .sketch-lines .sketch-shadow {
-    fill: var(--color-blue);
-    stroke: var(--color-blue);
-    transform: translate(calc(var(--drop) + 1px), calc(var(--drop) + 1px));
+  .type-here.sheet-raised:focus-within::before {
+    box-shadow: calc(var(--drop) + 1px) calc(var(--drop) + 1px) 0 1px var(--color-blue);
   }
 
-  /* ----- marks made with a highlighter ----- */
-  .mark {
-    padding: 0 0.08em;
-    background: linear-gradient(104deg, transparent 2%, var(--mark, var(--color-yellow)) 3% 96%, transparent 97%) 0 88% / 100% 46% no-repeat;
-    box-decoration-break: clone;
-    -webkit-box-decoration-break: clone;
-  }
-  /* A swipe behind the option under the pointer. */
+  /* The option under the pointer, and the page you are on. */
   .swipe {
-    background: linear-gradient(var(--color-yellow), var(--color-yellow)) no-repeat 0 50% / 0% 100%;
+    background: linear-gradient(var(--color-here), var(--color-here)) no-repeat 0 50% / 0% 100%;
     transition: background-size 140ms ease-out;
-    border-radius: 60px 6px 50px 6px / 6px 50px 6px 60px;
+    border-radius: 7px;
   }
   .swipe[data-highlighted],
   .swipe:hover,
@@ -170,66 +186,56 @@
   }
 
   /* ----- type ----- */
+  .display {
+    font-family: var(--font-display);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.12;
+  }
+  /* Codes and measurements: PP-102, 84 g. Digits line up. */
   .code {
-    font-family: var(--font-mono);
-    font-size: 0.82em;
-    font-weight: 600;
-    letter-spacing: 0.01em;
+    font-size: 0.94em;
+    font-weight: 550;
+    font-variant-numeric: tabular-nums;
   }
-  .shout {
-    font-family: var(--font-marker);
-    font-weight: 400;
-    letter-spacing: 0.01em;
+  /* A number that matters at a glance: how many, how far. */
+  .count {
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
     line-height: 1;
   }
-  /* A giant outlined word behind a heading. */
-  .ghost {
-    font-family: var(--font-marker);
-    font-weight: 400;
-    font-size: clamp(110px, 17vw, 230px);
-    line-height: 1;
-    white-space: nowrap;
-    color: transparent;
-    -webkit-text-stroke: 2px rgb(23 20 46 / 0.07);
-    user-select: none;
+
+  /* Squared paper behind a picture. A sheet has it on the paper itself. */
+  .squared:not(.sheet),
+  .sheet.squared::before {
+    background-image: linear-gradient(rgb(23 20 46 / 0.055) 1px, transparent 1px), linear-gradient(90deg, rgb(23 20 46 / 0.055) 1px, transparent 1px);
+    background-position:
+      0 -1px,
+      -1px 0;
+    background-size: 22px 22px;
   }
 
   /*
-   * A grid of cards that always fills its rows: three across, and whatever is
-   * left over at the end shares the last row.
+   * Cards, all the same size: three across once there are three, two before
+   * that. A card on its own gets the whole row.
    */
   .card-grid {
     display: grid;
-    gap: clamp(26px, 3vw, 38px);
+    gap: 26px;
     margin: 0;
     padding: 0;
     list-style: none;
     grid-template-columns: minmax(0, 1fr);
   }
   @media (width >= 44rem) {
-    .card-grid {
+    .card-grid:has(> :nth-child(2)) {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .card-grid > :last-child:nth-child(odd) {
-      grid-column: 1 / -1;
     }
   }
   @media (width >= 64rem) {
-    .card-grid:not(.two) {
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-    }
-    .card-grid:not(.two) > * {
-      grid-column: span 2;
-    }
-    .card-grid:not(.two) > :last-child:nth-child(3n + 1) {
-      grid-column: 1 / -1;
-    }
-    .card-grid:not(.two) > :last-child:nth-child(3n + 2),
-    .card-grid:not(.two) > :nth-last-child(2):nth-child(3n + 1) {
-      grid-column: span 3;
-    }
-    .card-grid:not(.two) > :last-child:nth-child(3n) {
-      grid-column: span 2;
+    .card-grid:has(> :nth-child(3)) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
 
@@ -255,11 +261,6 @@
     transform: scaleY(0.1);
   }
 }
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 @keyframes chew {
   0%,
   100% {
@@ -267,6 +268,14 @@
   }
   50% {
     transform: scale(1.12, 0.45);
+  }
+}
+@keyframes paddle {
+  from {
+    transform: rotate(-7deg);
+  }
+  to {
+    transform: rotate(8deg);
   }
 }
 @keyframes snooze {
@@ -280,22 +289,6 @@
   100% {
     opacity: 0;
     transform: translate(12px, -22px) scale(1.15);
-  }
-}
-@keyframes drip {
-  0%,
-  20% {
-    transform: translateY(0) scale(0.4);
-    opacity: 0;
-  }
-  35% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-  90%,
-  100% {
-    transform: translateY(20px);
-    opacity: 0;
   }
 }
 @keyframes nozzle {
@@ -327,12 +320,5 @@
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
-  }
-}
-
-/* The strip of filaments that runs along the bottom of the first page. */
-@keyframes slide {
-  to {
-    transform: translateX(-50%);
   }
 }

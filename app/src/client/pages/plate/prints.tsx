@@ -24,17 +24,17 @@ export function Prints({ items }: { items: PlateItemView[] }) {
     <>
       <ul className="m-0 list-none p-0">
         {items.map((item) => (
-          <li key={item.jobId} className="flex flex-col gap-2 border-0 border-b-2 border-dashed border-ink/20 py-4 last:border-b-0 last:pb-0">
-            <p className="flex items-baseline justify-between gap-4 text-[1.25rem] font-extrabold leading-tight">
+          <li key={item.jobId} className="flex flex-col gap-2 border-0 border-b border-solid border-ink/15 py-3.5 last:border-b-0 last:pb-0">
+            <p className="flex items-baseline justify-between gap-4 text-[1.1rem] font-bold leading-tight">
               <span className="min-w-0 [overflow-wrap:anywhere]">{item.title}</span>
-              {item.copies > 1 && <span className="shout flex-none text-[1.25em]">×{item.copies}</span>}
+              {item.copies > 1 && <span className="count flex-none text-[1.1em]">×{item.copies}</span>}
             </p>
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <p className="min-w-0 text-pencil">
                 For {item.owner}
                 {item.copies < item.quantity && `, who asked for ${item.quantity}`}
               </p>
-              <JobSticker status={item.status} size="s" seed={item.ref} busy={change.isPending && change.variables.id === item.jobId} onChange={(status) => pick(item, status)} />
+              <JobSticker status={item.status} size="s" busy={change.isPending && change.variables.id === item.jobId} onChange={(status) => pick(item, status)} />
             </div>
           </li>
         ))}

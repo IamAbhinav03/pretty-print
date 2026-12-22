@@ -9,7 +9,7 @@ import { LetScroll } from "@client/three/let-scroll";
 import { useModel } from "@client/three/use-model";
 import type { LoadedModel, ModelFormat } from "@shared/geometry/types";
 
-import { Loopy } from "./loopy";
+import { Otto } from "./otto";
 
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -34,12 +34,12 @@ export default function ModelDrawing({ url, format, colour, label, onLoaded, cla
         </Canvas>
       ) : state.status === "error" ? (
         <div className="grid size-full place-items-center content-center gap-3 p-4 text-center font-bold">
-          <Loopy mood="sad" size={90} />
+          <Otto mood="sad" size={90} />
           {state.message}
         </div>
       ) : (
         <div className="grid size-full place-items-center">
-          <Loopy mood="chewing" size={110} thread={colour} />
+          <Otto mood="chewing" size={110} colour={colour} />
         </div>
       )}
     </div>

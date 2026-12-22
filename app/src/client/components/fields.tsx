@@ -1,6 +1,6 @@
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 
-import { Sketch } from "./sketch";
+import { Sheet } from "./sheet";
 
 type FieldProps = {
   label: string;
@@ -18,13 +18,13 @@ type FieldProps = {
 export function Field({ label, hideLabel, optional, error, hint, className = "", id, children }: FieldProps & { id: string; children: ReactNode }) {
   return (
     <div className={`flex min-w-0 flex-col gap-1.5 ${className}`}>
-      <label htmlFor={id} className={hideLabel ? "sr-only" : "font-bold"}>
+      <label htmlFor={id} className={hideLabel ? "sr-only" : "text-[0.95rem] font-semibold"}>
         {label}
-        {optional && <span className="font-medium text-pencil"> (if you like)</span>}
+        {optional && <span className="font-normal text-pencil"> (if you like)</span>}
       </label>
       {children}
       {error ? (
-        <p id={`${id}-say`} role="alert" className="text-[0.92rem] font-bold text-oops">
+        <p id={`${id}-say`} role="alert" className="text-[0.92rem] font-semibold text-oops">
           {error}
         </p>
       ) : hint ? (
@@ -36,22 +36,22 @@ export function Field({ label, hideLabel, optional, error, hint, className = "",
   );
 }
 
-const INSIDE = "w-full min-w-0 border-0 bg-transparent px-4 py-2.5 text-[1.06rem] outline-none placeholder:text-pencil/80";
+const INSIDE = "w-full min-w-0 border-0 bg-transparent px-3.5 py-2.5 outline-none placeholder:text-pencil/80";
 
 /** The drawn box round an input. Its shadow turns blue while you type. */
 function Box({ error, disabled, children }: { error?: string | null; disabled?: boolean; children: ReactNode }) {
   return (
-    <Sketch
-      radius={9}
+    <Sheet
+      radius={8}
       fill={disabled ? "var(--color-shade)" : undefined}
       dashed={disabled}
       line={error ? "var(--color-oops)" : disabled ? "#8b86a5" : undefined}
-      shadow={disabled ? 0 : 3}
+      shadow={disabled ? 0 : 2}
       shadowColour={error ? "var(--color-oops)" : undefined}
       className="type-here"
     >
       {children}
-    </Sketch>
+    </Sheet>
   );
 }
 
@@ -169,15 +169,15 @@ export function TickBox({ label, checked, onChange, disabled }: { label: ReactNo
 }
 
 /** The drawn tick itself. */
-export function Tick({ checked, size = 28 }: { checked: boolean; size?: number }) {
+export function Tick({ checked, size = 24 }: { checked: boolean; size?: number }) {
   return (
-    <Sketch as="span" radius={5} fill={checked ? "var(--color-mint)" : undefined} className="inline-grid flex-none place-items-center" style={{ width: size, height: size }}>
-      <svg aria-hidden viewBox="0 0 24 24" width={size + 6} height={size + 6} className="absolute -top-[7px] left-0 overflow-visible">
+    <Sheet as="span" radius={5} fill={checked ? "var(--color-ink)" : undefined} className="inline-grid flex-none place-items-center" style={{ width: size, height: size }}>
+      <svg aria-hidden viewBox="0 0 24 24" width={size * 0.72} height={size * 0.72}>
         <path
-          d="M4 13Q7.500 16 9.500 19Q13 11 21 4"
+          d="M4.500 13Q7.500 15.500 9.500 18.500Q13 11 19.500 5.500"
           fill="none"
-          stroke="var(--color-ink)"
-          strokeWidth={4}
+          stroke="#fff"
+          strokeWidth={3.600}
           strokeLinecap="round"
           strokeLinejoin="round"
           pathLength={1}
@@ -187,6 +187,6 @@ export function Tick({ checked, size = 28 }: { checked: boolean; size?: number }
           style={{ transition: "stroke-dashoffset 180ms ease-out" }}
         />
       </svg>
-    </Sketch>
+    </Sheet>
   );
 }

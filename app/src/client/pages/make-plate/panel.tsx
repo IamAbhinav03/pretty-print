@@ -5,7 +5,7 @@ import { NoteBox, NumberBox, TickBox } from "@client/components/fields";
 import { Fold } from "@client/components/fold";
 import { JobPicture } from "@client/components/job-picture";
 import { PaperCard } from "@client/components/paper-card";
-import { Sketch } from "@client/components/sketch";
+import { Sheet } from "@client/components/sheet";
 import { panelFor } from "@client/lib/panel";
 import type { JobView, PrintOptions } from "@shared/api";
 import { colourOf, filamentById } from "@shared/filaments";
@@ -45,15 +45,15 @@ export function Panel({ jobs, copiesOf, onCopies, onTakeOff, options, choices, o
   const s = choices.settings;
 
   return (
-    <PaperCard seed="plate settings" straight className="flex flex-col gap-6 max-sm:px-5 sm:px-7">
+    <PaperCard straight className="flex flex-col gap-6 !pt-5 max-sm:px-5 sm:px-7">
       <ul className="m-0 flex list-none flex-col gap-4 p-0">
         {jobs.map((job) => (
           <li key={job.id} className="flex items-center gap-2.5 sm:gap-3.5">
-            <Sketch radius={7} seed={job.id} fill={panelFor(colourOf(choices.filament, choices.colourName)?.hex)} className="size-[58px] flex-none p-1">
+            <Sheet radius={7} lineWidth={1.6} fill={panelFor(colourOf(choices.filament, choices.colourName)?.hex)} className="size-[54px] flex-none p-1">
               <JobPicture job={job} className="size-full" />
-            </Sketch>
+            </Sheet>
             <div className="min-w-0 flex-1 leading-snug">
-              <p className="truncate font-bold" title={job.title}>
+              <p className="truncate font-semibold" title={job.title}>
                 {job.title}
               </p>
               <p className="text-[0.94rem] text-pencil">{job.quantity} asked for</p>
@@ -68,7 +68,7 @@ export function Panel({ jobs, copiesOf, onCopies, onTakeOff, options, choices, o
         ))}
       </ul>
 
-      <div className="grid grid-cols-2 items-start gap-x-4 gap-y-5 border-t-2 border-dashed border-ink/25 pt-5">
+      <div className="grid grid-cols-2 items-start gap-x-4 gap-y-5 border-t border-solid border-ink/15 pt-5">
         <Dropdown
           label="Printer"
           className="col-span-2"

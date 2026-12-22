@@ -1,5 +1,5 @@
-/** The loud colours a picture can sit on. */
-const PANELS = { yellow: "#ffd23f", sky: "#8fa0ff", pink: "#ff7dab", mint: "#4fd8bf", orange: "#ff9a52", violet: "#bba4ff" };
+/** Pale versions of the site's colours, so that the print on top is what stands out. */
+const PANELS = { yellow: "#ffeeb5", sky: "#dce2ff", pink: "#ffdbe7", mint: "#cdf2e8", orange: "#ffe1c9", violet: "#e8dfff" };
 
 /**
  * What to put behind a print so it stands out: a colour from the other side

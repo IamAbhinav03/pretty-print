@@ -2,7 +2,7 @@ import { Suspense, lazy, type ReactNode } from "react";
 import { Navigate, Outlet, createBrowserRouter } from "react-router";
 
 import { ButtonLink } from "@client/components/button";
-import { Loopy } from "@client/components/loopy";
+import { Otto } from "@client/components/otto";
 import { Page } from "@client/components/page";
 import { Empty } from "@client/components/paper-card";
 import { HOME, useLiveUpdates, useMe } from "@client/lib/data";
@@ -22,8 +22,8 @@ function For({ role, children }: { role: Role; children: ReactNode }) {
   const { data: me, isError } = useMe();
   if (isError) {
     return (
-      <Page area="member" title="Not answering">
-        <Empty picture={<Loopy mood="sad" size={150} />} title="Pretty Print is not answering">
+      <Page title="Not answering">
+        <Empty picture={<Otto mood="sad" size={150} />} title="Pretty Print is not answering">
           <p>Give it a moment, then reload the page.</p>
         </Empty>
       </Page>
@@ -36,8 +36,8 @@ function For({ role, children }: { role: Role; children: ReactNode }) {
 function Lost() {
   const { data: me } = useMe();
   return (
-    <Page area="member" title="Not here">
-      <Empty picture={<Loopy mood="sad" size={170} watching />} title="There is nothing here">
+    <Page title="Not here">
+      <Empty picture={<Otto mood="sad" size={170} watching />} title="There is nothing here">
         <ButtonLink to={HOME[me?.role ?? "user"]} kind="main">
           Go to the start
         </ButtonLink>

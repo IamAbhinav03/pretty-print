@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { Doodle } from "./doodles";
-import { Sketch } from "./sketch";
+import { Sheet } from "./sheet";
 
 type Said = { id: number; text: string; bad: boolean };
 type Say = {
@@ -45,16 +45,16 @@ export function Notes({ children }: { children: ReactNode }) {
               key={said.id}
               type="button"
               onClick={() => setSaid(null)}
-              initial={{ y: 90, rotate: 5, opacity: 0 }}
-              animate={{ y: 0, rotate: -1.5, opacity: 1 }}
+              initial={{ y: 60, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
               exit={{ y: 60, opacity: 0, transition: { duration: 0.18, ease: "easeIn" } }}
               transition={{ type: "spring", stiffness: 380, damping: 26 }}
-              className="pointer-events-auto max-w-[min(26rem,100%)] border-0 bg-transparent p-0 text-left text-ink"
+              className="pointer-events-auto max-w-[min(26rem,100%)] border-0 bg-transparent p-0 text-left text-page"
             >
-              <Sketch radius={10} shadow={5} fill={said.bad ? "#ff8f8f" : "var(--color-yellow)"} className="flex items-center gap-3 px-5 py-3.5 font-bold leading-snug">
-                <Doodle name={said.bad ? "zap" : "check"} size={26} weight={3} />
+              <Sheet radius={10} fill={said.bad ? "var(--color-oops)" : "var(--color-ink)"} className="flex items-center gap-3 px-4 py-3 font-semibold leading-snug">
+                <Doodle name={said.bad ? "zap" : "check"} size={20} weight={2.6} className={said.bad ? "" : "text-yellow"} />
                 {said.text}
-              </Sketch>
+              </Sheet>
             </motion.button>
           )}
         </AnimatePresence>

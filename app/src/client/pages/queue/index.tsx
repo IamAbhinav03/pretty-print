@@ -2,8 +2,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 
 import { Dropdown } from "@client/components/dropdown";
-import { Loopy } from "@client/components/loopy";
-import { Mark, Page } from "@client/components/page";
+import { Otto } from "@client/components/otto";
+import { Page } from "@client/components/page";
 import { Empty } from "@client/components/paper-card";
 import { useNotes } from "@client/components/toast";
 import { useJobStatus, useJobs } from "@client/lib/data";
@@ -86,30 +86,25 @@ export default function Queue() {
 
   return (
     <Page
-      area="queue"
       title="Queue"
-      heading={
-        <>
-          Print <Mark>queue</Mark>
-        </>
-      }
+      heading="Print queue"
       // The space keeps the line's place while the list is on its way.
       lead={jobs ? summary(jobs) : "\u00a0"}
-      actions={<Dropdown label="Which prints to show" hideLabel options={VIEWS} value={view} onChange={setView} className="!w-[13rem]" />}
+      actions={<Dropdown label="Which prints to show" hideLabel options={VIEWS} value={view} onChange={setView} className="!w-[11.5rem]" />}
     >
       {error && !jobs ? (
-        <Empty picture={<Loopy mood="sad" size={160} />} title="Could not get the queue">
+        <Empty picture={<Otto mood="sad" size={160} />} title="Could not get the queue">
           <p>{error.message}</p>
         </Empty>
       ) : jobs && shown.length === 0 ? (
-        <Empty picture={<Loopy mood={view === "open" ? "napping" : "happy"} size={190} />} title={EMPTY[view].title}>
+        <Empty picture={<Otto mood={view === "open" ? "napping" : "happy"} size={190} />} title={EMPTY[view].title}>
           <p>{EMPTY[view].line}</p>
         </Empty>
       ) : (
         <ul className="card-grid pb-16">
           <AnimatePresence>
             {shown.map((job, i) => (
-              <motion.li key={job.id} layout="position" exit={{ opacity: 0, scale: 0.85, rotate: 6, transition: { duration: 0.18 } }} className="min-w-0">
+              <motion.li key={job.id} layout="position" exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.18 } }} className="min-w-0">
                 <JobCard job={job} index={i} ticked={ticked.has(job.id)} onTick={() => tick(job.id)} onOpen={() => setOpenId(job.id)} onStatus={(s) => setStatus(job, s)} />
               </motion.li>
             ))}

@@ -2,8 +2,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { Suspense, lazy } from "react";
 
 import { Button } from "@client/components/button";
-import { Loopy } from "@client/components/loopy";
-import { Sketch } from "@client/components/sketch";
+import { Otto } from "@client/components/otto";
+import { Sheet } from "@client/components/sheet";
 import { panelFor } from "@client/lib/panel";
 import { formatGrams } from "@shared/format";
 import type { LoadedModel } from "@shared/geometry/types";
@@ -33,8 +33,8 @@ type PanelProps = {
 /** The model, big, in the colour it will be printed in. */
 export function ModelPanel({ chosen, uploaded, fraction, title, hex, grams, weighing, over, onLoaded, onSwap, locked }: PanelProps) {
   return (
-    <Sketch seed="model panel" radius={16} shadow={8} cap={panelFor(hex)} className="pop-in flex h-full flex-col">
-      <div data-cap className="relative h-[min(46dvh,22rem)] flex-none lg:h-auto lg:min-h-[30rem] lg:flex-1">
+    <Sheet radius={14} shadow={4} cap={panelFor(hex)} className="pop-in flex h-full flex-col">
+      <div data-cap className="squared relative h-[min(46dvh,22rem)] flex-none lg:h-auto lg:min-h-[30rem] lg:flex-1">
         <div className="absolute inset-0 p-2">
           {uploaded ? (
             <Suspense fallback={<Waiting thread={hex} />}>
@@ -47,15 +47,15 @@ export function ModelPanel({ chosen, uploaded, fraction, title, hex, grams, weig
         <AnimatePresence>
           {over && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-5">
-              <Sketch dashed fill="var(--color-yellow)" className="flex size-full flex-col items-center justify-center gap-4 text-[1.7rem] font-extrabold">
-                <Loopy mood="hungry" size={150} thread={hex} />
+              <Sheet dashed fill="#cdf2e8" className="flex size-full flex-col items-center justify-center gap-4 display text-[1.5rem]">
+                <Otto mood="hungry" size={150} colour={hex} />
                 Drop it to swap
-              </Sketch>
+              </Sheet>
             </motion.div>
           )}
         </AnimatePresence>
       </div>
-      <div className="flex items-center justify-between gap-4 px-6 py-4">
+      <div className="flex items-center justify-between gap-4 px-5 py-3.5">
         <div className="min-w-0">
           <p className="code truncate">{chosen.file.name}</p>
           <p className="text-pencil" aria-live="polite">
@@ -72,13 +72,13 @@ export function ModelPanel({ chosen, uploaded, fraction, title, hex, grams, weig
           Swap file
         </Button>
       </div>
-    </Sketch>
+    </Sheet>
   );
 }
 
 const Waiting = ({ thread }: { thread?: string }) => (
   <div className="grid size-full place-items-center">
-    <Loopy mood="chewing" size={130} thread={thread} />
+    <Otto mood="chewing" size={130} colour={thread} />
   </div>
 );
 
@@ -87,11 +87,11 @@ function Uploading({ name, fraction, thread }: { name: string; fraction: number;
   const percent = Math.round(fraction * 100);
   return (
     <div className="flex size-full flex-col items-center justify-center gap-4 px-6 text-center">
-      <Loopy mood="chewing" size={150} thread={thread} />
-      <p className="max-w-full break-words text-[1.2rem] font-bold">Uploading {name}</p>
-      <Sketch shape="pill" role="progressbar" aria-label="Upload" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="h-[26px] w-full max-w-[18rem] p-[6px]">
+      <Otto mood="chewing" size={150} colour={thread} />
+      <p className="max-w-full break-words text-[1.1rem] font-semibold">Uploading {name}</p>
+      <Sheet radius="full" role="progressbar" aria-label="Upload" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="h-[20px] w-full max-w-[18rem] p-[5px]">
         <div className="h-full rounded-full transition-[width] duration-200" style={{ width: `${Math.max(6, percent)}%`, background: thread ?? "var(--color-pink)" }} />
-      </Sketch>
+      </Sheet>
     </div>
   );
 }

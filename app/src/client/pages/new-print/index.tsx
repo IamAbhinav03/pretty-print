@@ -4,7 +4,7 @@ import { useNavigate } from "react-router";
 import { Button } from "@client/components/button";
 import { ColourDropdown, Dropdown } from "@client/components/dropdown";
 import { NoteBox, NumberBox, TextBox } from "@client/components/fields";
-import { Mark, Page } from "@client/components/page";
+import { Page } from "@client/components/page";
 import { PaperCard } from "@client/components/paper-card";
 import { useNotes } from "@client/components/toast";
 import { RequestError, saveJobPicture, useSendJob, weigh } from "@client/lib/data";
@@ -133,7 +133,7 @@ export default function NewPrint() {
   }
 
   return (
-    <Page area="member" title="New print">
+    <Page title="New print">
       <input
         ref={picker}
         type="file"
@@ -152,7 +152,7 @@ export default function NewPrint() {
       {!chosen ? (
         <Start over={over} error={error} onPick={() => (setError(null), picker.current?.click())} />
       ) : (
-        <div className="grid gap-9 pt-8 sm:pt-10 lg:grid-cols-[1.15fr_1fr]">
+        <div className="grid gap-6 pt-7 sm:pt-9 lg:grid-cols-[1.2fr_1fr]">
           <ModelPanel
             key={chosen.url}
             chosen={chosen}
@@ -168,10 +168,8 @@ export default function NewPrint() {
             locked={sending}
           />
 
-          <PaperCard seed="about it" index={1} straight className="sm:px-8 sm:pb-8 sm:pt-7">
-            <h1 className="mb-6 text-[2.3rem]">
-              How do you <Mark>want</Mark> it?
-            </h1>
+          <PaperCard index={1} straight className="sm:!px-7 sm:!pb-7 sm:!pt-6">
+            <h1 className="mb-5 text-[1.9rem]">How do you want it?</h1>
             <form
               ref={form}
               noValidate
@@ -179,7 +177,7 @@ export default function NewPrint() {
                 e.preventDefault();
                 void submit();
               }}
-              className="flex flex-col gap-5"
+              className="flex flex-col gap-4"
             >
               <div className="grid gap-5 sm:grid-cols-[1fr_7rem] sm:gap-4">
                 <TextBox label="Name" value={title} maxLength={120} error={wrong.title} onChange={(v) => (setTitle(v), setNamed(true), fix("title"))} />

@@ -4,7 +4,7 @@ import { Button } from "@client/components/button";
 import { Dialog } from "@client/components/dialog";
 import { NoteBox } from "@client/components/fields";
 import { JobPicture } from "@client/components/job-picture";
-import { Sketch } from "@client/components/sketch";
+import { Sheet } from "@client/components/sheet";
 import { useNotes } from "@client/components/toast";
 import { RequestError, useJobStatus } from "@client/lib/data";
 import { panelFor } from "@client/lib/panel";
@@ -41,9 +41,9 @@ function Form({ job, onClose }: { job: JobView; onClose: () => void }) {
         );
       }}
     >
-      <Sketch seed={job.id} fill={panelFor(job.colourHex)} shadow={4} className="h-[150px] sm:h-[180px]">
+      <Sheet fill={panelFor(job.colourHex)} className="squared h-[150px] sm:h-[180px]">
         <JobPicture job={job} className="absolute inset-0 size-full p-3" />
-      </Sketch>
+      </Sheet>
       <NoteBox
         label="What needs fixing?"
         autoFocus

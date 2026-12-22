@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Button, ButtonLink } from "@client/components/button";
 import { Dialog } from "@client/components/dialog";
 import { Fold } from "@client/components/fold";
-import { Loopy, type Mood } from "@client/components/loopy";
+import { Otto, type Mood } from "@client/components/otto";
 import { useNotes } from "@client/components/toast";
 import { useControlPlate, usePrinters, useRetryPlate } from "@client/lib/data";
 import type { PlateDetail, PrinterView } from "@shared/api";
@@ -53,14 +53,14 @@ export function NextStep({ plate }: { plate: PlateDetail }) {
   }
 }
 
-/** What is going on, in one big line and a small one. Loopy sits next to it while something is slow or broken. */
+/** What is going on, in one big line and a small one. Otto sits next to it while something is slow or broken. */
 function News({ mood, thread, title, children }: { mood?: Mood; thread?: string; title: string; children?: ReactNode }) {
   return (
     <div className="flex items-center gap-5">
-      {mood && <Loopy mood={mood} thread={thread} size={92} className="flex-none" />}
+      {mood && <Otto mood={mood} colour={thread} size={92} className="flex-none" />}
       <div className="min-w-0">
-        <h2 className="text-[1.9rem]">{title}</h2>
-        {children && <p className="mt-2">{children}</p>}
+        <h2 className="text-[1.45rem]">{title}</h2>
+        {children && <p className="mt-1 text-pencil">{children}</p>}
       </div>
     </div>
   );
@@ -113,7 +113,7 @@ function Printing({ plate, printer }: { plate: PlateDetail; printer?: PrinterVie
     <div className="flex flex-col gap-4">
       <div className="flex items-end justify-between gap-4">
         <News title={paused ? "Paused" : `Printing on the ${plate.printer.name}`} />
-        <p className="shout flex-none text-[2.7rem]">{Math.round(ours.percent ?? 0)}%</p>
+        <p className="count flex-none text-[2rem]">{Math.round(ours.percent ?? 0)}%</p>
       </div>
       <Progress percent={ours.percent ?? 0} label={`${plate.ref} print`} paused={paused} />
       <p className="code flex flex-wrap justify-between gap-x-4">

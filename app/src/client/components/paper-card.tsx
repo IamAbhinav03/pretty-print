@@ -1,22 +1,18 @@
 import { motion } from "motion/react";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 
-import { random, seedOf } from "@client/lib/sketch";
-
-import { Sketch } from "./sketch";
+import { Sheet } from "./sheet";
 
 type CardProps = {
-  /** Same seed, same card. */
-  seed: string | number;
   /** Place in a list, so cards land one after another. */
   index?: number;
-  /** No tilt and no lift: for big panels and forms. */
+  /** Stays put under the pointer: for big panels and forms. */
   straight?: boolean;
   /** What is in the coloured part: on top, or on the left when the card is wide. */
   picture?: ReactNode;
   /** The colour behind the picture (see lib/panel.ts). */
   panel?: string;
-  /** Stuck over the lower edge of the picture: a status, usually. */
+  /** In the corner of the picture: a status, usually. */
   sticker?: ReactNode;
   /** A picked card stands on yellow. */
   picked?: boolean;
@@ -25,29 +21,33 @@ type CardProps = {
   children: ReactNode;
 };
 
-/** A card cut from paper: a picture on a loud colour, and the words under it. */
-export function PaperCard({ seed, index = 0, straight, picture, panel = "var(--color-sky)", sticker, picked, className = "", children }: CardProps) {
-  const number = typeof seed === "number" ? seed * 7919 : seedOf(seed);
-  const tilt = straight ? 0 : (random(number)() - 0.5) * 1.8;
+/** A picture on squared paper, and the words under it. */
+export function PaperCard({ index = 0, straight, picture, panel = "var(--color-shade)", sticker, picked, className = "", children }: CardProps) {
   return (
     <motion.div
       layout="position"
-      initial={{ opacity: 0, y: 30, rotate: tilt * 2 }}
-      animate={{ opacity: 1, y: 0, rotate: 0 }}
-      exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.15 } }}
-      whileHover={straight ? undefined : { y: -5, x: -3, transition: { type: "spring", stiffness: 420, damping: 26 } }}
-      transition={{ type: "spring", stiffness: 240, damping: 26, delay: Math.min(index, 8) * 0.05 }}
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.15 } }}
+      whileHover={straight ? undefined : { y: -3, x: -2, transition: { type: "spring", stiffness: 420, damping: 30 } }}
+      transition={{ type: "spring", stiffness: 260, damping: 30, delay: Math.min(index, 8) * 0.04 }}
       className="@container h-full min-w-0"
     >
-      <Sketch seed={number} radius={16} shadow={picked ? 9 : 6} shadowColour={picked ? "var(--color-yellow)" : undefined} cap={picture ? panel : undefined} style={{ "--tilt": `${tilt}deg` } as CSSProperties} className={`flex h-full flex-col ${straight ? "" : "card-lift"} ${picture ? "@2xl:flex-row" : ""}`}>
+      <Sheet
+        radius={14}
+        shadow={picked ? 6 : 5}
+        shadowColour={picked ? "var(--color-yellow)" : undefined}
+        cap={picture ? panel : undefined}
+        className={`flex h-full flex-col ${straight ? "" : "card-lift"} ${picture ? "@2xl:flex-row" : ""}`}
+      >
         {picture && (
-          <div data-cap className="relative h-[230px] flex-none @2xl:h-auto @2xl:min-h-[250px] @2xl:w-[46%]">
+          <div data-cap className="squared relative h-[236px] flex-none @2xl:cap-side @2xl:h-auto @2xl:min-h-[300px] @2xl:w-[46%]">
             {picture}
-            {sticker && <div className="absolute -bottom-[20px] left-5 z-10 -rotate-2 @2xl:bottom-6">{sticker}</div>}
+            {sticker && <div className="absolute left-3.5 top-3.5 z-10">{sticker}</div>}
           </div>
         )}
-        <div className={`min-w-0 flex-1 ${picture && sticker ? "pt-9 @2xl:pt-7" : "pt-6"} px-6 pb-6 ${className}`}>{children}</div>
-      </Sketch>
+        <div className={`min-w-0 flex-1 px-5 pb-5 pt-4 @2xl:px-8 @2xl:py-7 ${className}`}>{children}</div>
+      </Sheet>
     </motion.div>
   );
 }
@@ -57,8 +57,8 @@ export function Empty({ picture, title, children }: { picture: ReactNode; title:
   return (
     <div className="mx-auto flex max-w-[34rem] flex-col items-center gap-5 py-14 text-center sm:py-20">
       {picture}
-      <h2 className="text-[clamp(2rem,5vw,2.9rem)]">{title}</h2>
-      {children && <div className="flex flex-col items-center gap-6 text-[1.12rem] text-pencil">{children}</div>}
+      <h2 className="display text-[clamp(1.7rem,4vw,2.2rem)]">{title}</h2>
+      {children && <div className="flex flex-col items-center gap-6 text-[1.05rem] text-pencil">{children}</div>}
     </div>
   );
 }

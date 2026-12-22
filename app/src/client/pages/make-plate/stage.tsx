@@ -5,7 +5,7 @@ import { BufferAttribute, BufferGeometry, Vector3, type Group, type Mesh } from 
 import { BedCanvas } from "@client/components/bed-canvas";
 import { Button } from "@client/components/button";
 import { Dropdown } from "@client/components/dropdown";
-import { Sketch } from "@client/components/sketch";
+import { Sheet } from "@client/components/sheet";
 import { regionAt, type FlatRegion } from "@shared/geometry/coplanar";
 import { PAINT_BLOCK, PAINT_ENFORCE, brushValue, maskToPaint, paintSphere, paintToMask, paintedPositions, type PaintBrush, type SupportPaint } from "@shared/geometry/paint";
 import { layFlatRotation, placeModel } from "@shared/geometry/placement";
@@ -126,7 +126,7 @@ export function Stage({ bed, placed, trouble, advice, colour, titleOf, picked, o
 
       {tool && (
         <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex justify-center">
-          <Sketch radius={10} shadow={4} className="pop-in pointer-events-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-2 px-4 py-2.5">
+          <Sheet radius={10} shadow={4} className="pop-in pointer-events-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-2 px-4 py-2.5">
             {tool === "flat" && <p className="font-bold">Click the side that should face down</p>}
             {tool === "turn" && <p className="min-w-[11rem] font-bold tabular-nums">{angle === null ? "Pull a ring to turn it" : `${angle}°`}</p>}
             {tool === "paint" && (
@@ -160,17 +160,17 @@ export function Stage({ bed, placed, trouble, advice, colour, titleOf, picked, o
               </>
             )}
             <Button onClick={() => onTool(null)}>{tool === "flat" ? "Never mind" : "Done"}</Button>
-          </Sketch>
+          </Sheet>
         </div>
       )}
 
       {advice && !held && (
         <div className="pointer-events-none absolute inset-x-3 bottom-4 z-20 hidden justify-center lg:flex">
-          <Sketch radius={9} shadow={4} className="pop-in px-5 py-2.5">
+          <Sheet radius={9} shadow={4} className="pop-in px-5 py-2.5">
             <p role="status" className="font-bold text-oops">
               {advice}
             </p>
-          </Sketch>
+          </Sheet>
         </div>
       )}
 

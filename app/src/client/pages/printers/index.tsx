@@ -1,5 +1,5 @@
-import { Loopy } from "@client/components/loopy";
-import { Mark, Page } from "@client/components/page";
+import { Otto } from "@client/components/otto";
+import { Page } from "@client/components/page";
 import { Empty } from "@client/components/paper-card";
 import { usePrinters } from "@client/lib/data";
 import type { PrinterView } from "@shared/api";
@@ -26,13 +26,13 @@ export default function Printers() {
   const failed = error && !printers;
   return (
     // A space holds the line's place until the printers are here.
-    <Page area="printers" title="Printers" heading={failed ? undefined : <Mark>Printers</Mark>} lead={printers ? summary(printers) : "\u00a0"}>
+    <Page title="Printers" heading={failed ? undefined : "Printers"} lead={printers ? summary(printers) : "\u00a0"}>
       {failed ? (
-        <Empty picture={<Loopy mood="sad" size={160} />} title="Could not get the printers">
+        <Empty picture={<Otto mood="sad" size={160} />} title="Could not get the printers">
           <p>{error.message}</p>
         </Empty>
       ) : (
-        <ul className="card-grid two">
+        <ul className="card-grid">
           {printers?.map((printer) => (
             <li key={printer.id} className="min-w-0">
               <PrinterCard printer={printer} />

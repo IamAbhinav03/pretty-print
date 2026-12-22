@@ -1,8 +1,8 @@
 import { AnimatePresence } from "motion/react";
 
 import { ButtonLink } from "@client/components/button";
-import { Loopy } from "@client/components/loopy";
-import { Mark, Page } from "@client/components/page";
+import { Otto } from "@client/components/otto";
+import { Page } from "@client/components/page";
 import { Empty } from "@client/components/paper-card";
 import { usePlates } from "@client/lib/data";
 import type { PlateView } from "@shared/api";
@@ -31,13 +31,13 @@ export default function Plates() {
 
   return (
     // A space holds the line's place until the plates are here.
-    <Page area="plates" title="Plates" heading={failed || none ? undefined : <Mark>Plates</Mark>} lead={plates ? summary(open) : "\u00a0"}>
+    <Page title="Plates" heading={failed || none ? undefined : "Plates"} lead={plates ? summary(open) : "\u00a0"}>
       {failed ? (
-        <Empty picture={<Loopy mood="sad" size={160} />} title="Could not get the plates">
+        <Empty picture={<Otto mood="sad" size={160} />} title="Could not get the plates">
           <p>{error.message}</p>
         </Empty>
       ) : none ? (
-        <Empty picture={<Loopy mood="napping" size={170} />} title="No plates yet">
+        <Empty picture={<Otto mood="napping" size={170} />} title="No plates yet">
           <p>Tick some prints in the queue and put them on a plate.</p>
           <ButtonLink to="/queue" kind="main" size="l">
             Go to the queue
@@ -47,8 +47,8 @@ export default function Plates() {
         <>
           <Cards plates={open} />
           {done.length > 0 && (
-            <section aria-labelledby="done" className={open.length ? "mt-16" : ""}>
-              <h2 id="done" className="mb-7 text-[2.1rem]">
+            <section aria-labelledby="done" className={open.length ? "mt-12" : ""}>
+              <h2 id="done" className="mb-5 text-[1.4rem]">
                 Done
               </h2>
               <Cards plates={done} />

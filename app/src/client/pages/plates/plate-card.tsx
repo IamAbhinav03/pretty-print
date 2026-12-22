@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 
-import { Splat } from "@client/components/doodles";
+import { Swatch } from "@client/components/doodles";
 import { PaperCard } from "@client/components/paper-card";
 import { PlateSticker } from "@client/components/status-sticker";
 import { useNotes } from "@client/components/toast";
@@ -40,18 +40,16 @@ export function PlateCard({ plate, index }: { plate: PlateView; index: number })
   const rest = plate.items.length - named.length;
   return (
     <PaperCard
-      seed={`plate-${plate.id}`}
       index={index}
       panel={panelFor(plate.colourHex)}
       picture={
-        <Link to={page} tabIndex={-1} aria-hidden className="absolute inset-0 pb-1">
+        <Link to={page} tabIndex={-1} aria-hidden className="absolute inset-0 pb-1.5 pt-[48px] @[30rem]:pt-1.5">
           <PlatePicture plate={plate} />
         </Link>
       }
       sticker={
         <PlateSticker
           status={plate.status}
-          seed={plate.ref}
           canBeReady={plate.hasFile}
           busy={change.isPending}
           onChange={(status) =>
@@ -60,23 +58,23 @@ export function PlateCard({ plate, index }: { plate: PlateView; index: number })
           }
         />
       }
-      className="flex flex-col gap-5 @2xl:min-h-[340px] @2xl:px-9 @2xl:!py-8"
+      className="flex flex-col gap-4"
     >
       <Link to={page} className="group text-ink no-underline">
-        <h2 className="code text-[1rem] text-pencil">{plate.ref}</h2>
-        <ul className="m-0 mt-1.5 flex list-none flex-col gap-1.5 p-0">
+        <h2 className="code text-pencil">{plate.ref}</h2>
+        <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0">
           {named.map((item) => (
-            <li key={item.jobId} className="flex min-w-0 items-baseline justify-between gap-4 text-[1.4rem] font-extrabold leading-tight tracking-[-0.01em] @4xl:text-[2.5rem]">
-              <span className="line-clamp-2 min-w-0 decoration-pink decoration-[3px] underline-offset-4 [overflow-wrap:anywhere] group-hover:underline">{item.title}</span>
-              {item.copies > 1 && <span className="shout flex-none text-[1.15em] @4xl:text-[1.7em]">×{item.copies}</span>}
+            <li key={item.jobId} className="flex min-w-0 items-baseline justify-between gap-4 text-[1.2rem] font-bold leading-tight tracking-[-0.015em] @2xl:text-[1.6rem]">
+              <span className="line-clamp-2 min-w-0 decoration-2 underline-offset-4 [overflow-wrap:anywhere] group-hover:underline">{item.title}</span>
+              {item.copies > 1 && <span className="count flex-none text-[1.1em]">×{item.copies}</span>}
             </li>
           ))}
           {rest > 0 && <li className="text-pencil">and {rest} more</li>}
         </ul>
       </Link>
-      <div className="mt-auto flex flex-wrap items-center justify-between gap-x-5 gap-y-1 border-0 border-t-2 border-dashed border-ink/20 pt-4">
-        <p className="flex items-center gap-2.5 font-bold">
-          <Splat colour={plate.colourHex} />
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-x-5 gap-y-1 border-0 border-t border-solid border-ink/15 pt-3.5">
+        <p className="flex items-center gap-2 font-semibold">
+          <Swatch colour={plate.colourHex} />
           {plate.colourName} {plate.filament} on the {plate.printer.name}
         </p>
         {plate.grams != null && plate.seconds != null && (

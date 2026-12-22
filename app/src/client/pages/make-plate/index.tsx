@@ -3,10 +3,10 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { Button, ButtonLink } from "@client/components/button";
 import { Doodle } from "@client/components/doodles";
-import { Loopy } from "@client/components/loopy";
-import { Mark, Page } from "@client/components/page";
+import { Otto } from "@client/components/otto";
+import { Page } from "@client/components/page";
 import { Empty } from "@client/components/paper-card";
-import { Sketch } from "@client/components/sketch";
+import { Sheet } from "@client/components/sheet";
 import { useNotes } from "@client/components/toast";
 import { savePlatePicture, useJobs, useMakePlate, usePrintOptions } from "@client/lib/data";
 import { panelFor } from "@client/lib/panel";
@@ -34,8 +34,8 @@ export default function MakePlate() {
   const failed = error && !jobs ? error : options.error && !options.data ? options.error : null;
   if (failed) {
     return (
-      <Page area="plates" title="Make a plate">
-        <Empty picture={<Loopy mood="sad" size={150} />} title="Could not open the plate">
+      <Page title="Make a plate">
+        <Empty picture={<Otto mood="sad" size={150} />} title="Could not open the plate">
           <p>{failed.message}</p>
           <Button kind="main" onClick={() => void options.refetch()}>
             Try again
@@ -46,8 +46,8 @@ export default function MakePlate() {
   }
   if (!jobs || !options.data) {
     return (
-      <Page area="plates" title="Make a plate">
-        <Empty picture={<Loopy mood="chewing" size={150} />} title="Getting a clean bed" />
+      <Page title="Make a plate">
+        <Empty picture={<Otto mood="chewing" size={150} />} title="Getting a clean bed" />
       </Page>
     );
   }
@@ -59,8 +59,8 @@ function Chosen({ wanted, jobs, options }: { wanted: number[]; jobs: JobView[]; 
   const [chosen] = useState(() => jobs.filter((j) => wanted.includes(j.id) && j.status === "in_review"));
   if (chosen.length === 0) {
     return (
-      <Page area="plates" title="Make a plate">
-        <Empty picture={<Loopy mood="napping" size={150} />} title="Nothing to put on it">
+      <Page title="Make a plate">
+        <Empty picture={<Otto mood="napping" size={150} />} title="Nothing to put on it">
           <p>Tick the prints you want in the queue first. Only waiting ones can go on a plate.</p>
           <ButtonLink to="/queue" kind="main" size="l">
             Pick from the queue
@@ -174,16 +174,14 @@ function Maker({ jobs, pictures, options }: { jobs: JobView[]; pictures: Map<num
   }
 
   return (
-    <Page area="plates" title="Make a plate" wide>
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 pb-6 pt-7">
+    <Page title="Make a plate" wide>
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 pb-5 pt-6">
         <div>
-          <Link to="/queue" className="swipe -ml-2 inline-flex min-h-[40px] items-center gap-2 px-2 font-bold text-ink no-underline">
+          <Link to="/queue" className="swipe -ml-2 inline-flex min-h-[40px] items-center gap-2 px-2 font-semibold text-ink no-underline">
             <Doodle name="back" size={20} />
             Queue
           </Link>
-          <h1 className="text-[clamp(2.3rem,4.6vw,3.3rem)]">
-            Make a <Mark>plate</Mark>
-          </h1>
+          <h1 className="text-[clamp(2rem,4vw,2.6rem)]">Make a plate</h1>
         </div>
         <div className="flex gap-3.5">
           {undo && (
@@ -197,12 +195,12 @@ function Maker({ jobs, pictures, options }: { jobs: JobView[]; pictures: Map<num
         </div>
       </div>
 
-      <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_25.5rem]">
-        <Sketch seed="stage" radius={16} shadow={6} cap={panelFor(colour?.hex)} className="lg:sticky lg:top-[92px]">
-          <div data-cap className="relative h-[min(62dvh,100vw)] lg:h-[calc(100dvh-15.5rem)] lg:min-h-[30rem]">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_25.5rem]">
+        <Sheet radius={14} shadow={4} fill={panelFor(colour?.hex)} className="lg:sticky lg:top-[92px]">
+          <div className="relative h-[min(62dvh,100vw)] lg:h-[calc(100dvh-15.5rem)] lg:min-h-[30rem]">
             {waiting && !broken.length ? (
               <div className="grid size-full place-items-center">
-                <Loopy mood="chewing" size={130} thread={colour?.hex} />
+                <Otto mood="chewing" size={130} colour={colour?.hex} />
               </div>
             ) : (
               <Stage
@@ -227,7 +225,7 @@ function Maker({ jobs, pictures, options }: { jobs: JobView[]; pictures: Map<num
               />
             )}
           </div>
-        </Sketch>
+        </Sheet>
 
         <Panel
           jobs={on.map((j) => ({ ...j, pictureUrl: pictures.get(j.id) ?? j.pictureUrl }))}
