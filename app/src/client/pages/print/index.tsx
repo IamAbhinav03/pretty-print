@@ -1,13 +1,29 @@
-import { Page } from "@client/ui/shell";
-import { EmptyState } from "@client/ui/scene";
+import { useEffect, useState } from "react";
 
-/** Placeholder while the v2 screen is built. */
-export default function Screen() {
+import { Page } from "@client/ui/shell";
+
+import { Composer } from "./composer";
+import { MyPrints } from "./my-prints";
+
+/**
+ * Print: send a new print on the left, follow your prints on the right.
+ * On phones the two stack, New print first.
+ */
+export default function PrintPage() {
+  // The print just sent, marked in My prints for a little while.
+  const [fresh, setFresh] = useState<string | null>(null);
+  useEffect(() => {
+    if (!fresh) return;
+    const t = setTimeout(() => setFresh(null), 12_000);
+    return () => clearTimeout(t);
+  }, [fresh]);
+
   return (
-    <Page title="Print" scene="print">
-      <EmptyState art="loading" title="This screen is being rebuilt">
-        It will be back in a moment.
-      </EmptyState>
+    <Page title="Print" lead="Send your files to the makerspace printers, then follow them here." scene="print">
+      <div className="grid items-start gap-x-8 gap-y-10 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
+        <Composer onSent={(job) => setFresh(job.code)} />
+        <MyPrints fresh={fresh} />
+      </div>
     </Page>
   );
 }
