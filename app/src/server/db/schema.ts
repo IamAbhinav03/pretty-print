@@ -82,7 +82,11 @@ export const jobs = pgTable(
       .references(() => users.id),
     title: text("title").notNull(),
     note: text("note").notNull().default(""),
-    /** What the admins decided. Progress is worked out from plates (shared/progress.ts). */
+    /**
+     * What the admins decided. Progress is worked out from plates (shared/progress.ts).
+     * New jobs are written as "review"; the column default stays "active" because
+     * Postgres cannot use a new enum value in the migration that adds it.
+     */
     state: jobState("state").notNull().default("active"),
     /** Why it was sent back, for the owner to read. */
     remarks: text("remarks"),
@@ -126,6 +130,10 @@ export const jobParts = pgTable(
     material: text("material").notNull(),
     colourName: text("colour_name").notNull(),
     colourHex: text("colour_hex").notNull(),
+    /** An admin would not print this file: none of its copies count. Null while it is fine. */
+    rejectedAt: timestamp("rejected_at", { withTimezone: true }),
+    /** Why, for the owner to read. */
+    rejectReason: text("reject_reason"),
     createdAt: created(),
   },
   (t) => [uniqueIndex("job_parts_job_n").on(t.jobId, t.n)],

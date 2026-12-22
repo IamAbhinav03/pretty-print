@@ -61,24 +61,38 @@ describe("job status", () => {
     expect(jobStatus("withdrawn", anything)).toBe("withdrawn");
     expect(jobStatus("done", anything)).toBe("done");
   });
-  it("has a word for every status", () => {
-    expect(Object.values(JOB_STATUS_LABEL)).toEqual(["In queue", "Partly planned", "On a plate", "Printing", "Partly printed", "Done", "Sent back", "Withdrawn"]);
+  it("keeps a new print in review, whatever its copies, until an admin approves it", () => {
+    expect(jobStatus("review", partCounts(3, []))).toBe("in_review");
+    expect(jobStatus("rejected", partCounts(0, []))).toBe("rejected");
   });
-  it("shows queued and partly planned jobs under In review", () => {
-    expect(matchesFilter("queued", "in_review")).toBe(true);
-    expect(matchesFilter("partly_planned", "in_review")).toBe(true);
-    expect(matchesFilter("planned", "in_review")).toBe(false);
+  it("never says a print is on a plate: anything not printing yet is in review or in the queue", () => {
+    expect(new Set(Object.values(JOB_STATUS_LABEL))).toEqual(new Set(["In review", "In queue", "Printing", "Partly printed", "Done", "Sent back", "Rejected", "Withdrawn"]));
+    expect(JOB_STATUS_LABEL.planned).toBe("In queue");
+    expect(JOB_STATUS_LABEL.partly_planned).toBe("In queue");
+  });
+  it("files prints under In review only before approval, and plated ones under In queue", () => {
+    expect(matchesFilter("in_review", "in_review")).toBe(true);
+    expect(matchesFilter("queued", "in_review")).toBe(false);
+    expect(matchesFilter("planned", "in_queue")).toBe(true);
+    expect(matchesFilter("partly_planned", "in_queue")).toBe(true);
+    expect(matchesFilter("rejected", "rejected")).toBe(true);
     expect(matchesFilter("withdrawn", "all")).toBe(true);
+  });
+  it("lists only jobs with copies to lay out for the plate builder", () => {
+    expect(matchesFilter("queued", "waiting")).toBe(true);
+    expect(matchesFilter("partly_planned", "waiting")).toBe(true);
+    expect(matchesFilter("planned", "waiting")).toBe(false);
+    expect(matchesFilter("in_review", "waiting")).toBe(false);
   });
 });
 
 describe("queue places", () => {
-  const job = (id: string, daysAgo: number, waiting: number, state: "active" | "sent_back" = "active") => ({
+  const job = (id: string, daysAgo: number, waiting: number, state: "active" | "sent_back" | "review" = "active", planned = 0) => ({
     id,
     code: `J-${id}`,
     state,
     createdAt: new Date(Date.UTC(2026, 11, 20) - daysAgo * 86_400_000),
-    counts: { printed: 0, printing: 0, planned: 0, waiting, total: Math.max(1, waiting) },
+    counts: { printed: 0, printing: 0, planned, waiting, total: Math.max(1, waiting + planned) },
   });
   it("lines up waiting jobs oldest first", () => {
     const places = queuePlaces([job("C", 1, 2), job("A", 3, 1), job("B", 2, 5)]);
@@ -88,9 +102,17 @@ describe("queue places", () => {
       ["C", 3],
     ]);
   });
-  it("leaves out jobs with nothing waiting, and jobs that are not active", () => {
-    const places = queuePlaces([job("A", 3, 0), job("B", 2, 1, "sent_back"), job("C", 1, 1)]);
+  it("leaves out jobs with nothing left to print, and jobs that are not approved", () => {
+    const places = queuePlaces([job("A", 3, 0), job("B", 2, 1, "sent_back"), job("D", 4, 2, "review"), job("C", 1, 1)]);
     expect([...places]).toEqual([["C", 1]]);
+  });
+  it("keeps jobs laid out on a plate in the line, at the front", () => {
+    const places = queuePlaces([job("A", 3, 2), job("B", 1, 0, "active", 2), job("C", 2, 1, "active", 1)]);
+    expect([...places]).toEqual([
+      ["C", 1],
+      ["B", 2],
+      ["A", 3],
+    ]);
   });
   it("breaks ties by code, so the order never flickers", () => {
     const places = queuePlaces([job("B", 1, 1), job("A", 1, 1)]);

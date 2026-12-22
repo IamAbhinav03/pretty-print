@@ -11,10 +11,10 @@ import { HttpError, body, notFound, signedIn, viewer } from "@server/http";
 import { withCode } from "@server/ids";
 import { findJob, listJobs, toJobView, viewJobByCode, weighPart } from "@server/jobs";
 import { MODEL_PATH_RE, dataPath, removeStored } from "@server/storage";
-import type { JobQuery, JobUpdate, NewJobInput, PartUpdate } from "@shared/api";
+import type { JobQuery, JobUpdate, NewJobInput, PartRejection, PartUpdate } from "@shared/api";
 import { FILAMENT_IDS, colourOf } from "@shared/filaments";
-import { JOB_FILTERS } from "@shared/progress";
-import { JOB_STATES } from "@shared/status";
+import { JOB_FILTERS, PLATE_COUNTS_AS } from "@shared/progress";
+import { SETTABLE_JOB_STATES, WITHDRAWABLE_JOB_STATES, type JobState } from "@shared/status";
 
 const Size = z.object({ x: z.number().nonnegative(), y: z.number().nonnegative(), z: z.number().nonnegative() });
 
@@ -43,13 +43,20 @@ const NewJob = z.object({
 
 const Update = z
   .object({
-    state: z.enum(JOB_STATES),
+    state: z.enum(SETTABLE_JOB_STATES),
     remarks: z.string().trim().max(2000, "Keep the note under 2000 letters.").optional(),
   })
   .refine((s) => s.state !== "sent_back" || (s.remarks?.length ?? 0) >= 4, {
     path: ["remarks"],
     message: "Say what needs fixing. It is all they will see.",
   }) satisfies z.ZodType<JobUpdate, unknown>;
+
+const Rejection = z.object({
+  reason: z.string().trim().min(4, "Say what is wrong with it. It is all they will see.").max(500, "Keep it under 500 letters."),
+}) satisfies z.ZodType<PartRejection, unknown>;
+
+/** Jobs whose files can no longer change: they are finished with. */
+const SETTLED: readonly JobState[] = ["done", "withdrawn"];
 
 const PartChange = z
   .object({ quantity: Quantity.optional(), material: z.enum(FILAMENT_IDS).optional(), colourName: z.string().min(1).optional() })
@@ -92,7 +99,8 @@ export const jobRoutes = new Hono()
         tx.transaction(async (sp) => {
           const [row] = await sp
             .insert(jobs)
-            .values({ code, ownerId: owner.id, title: data.title, note: data.note, demo: owner.demo })
+            // Every new print waits for an admin to check it before it joins the queue.
+            .values({ code, ownerId: owner.id, title: data.title, note: data.note, demo: owner.demo, state: "review" })
             .returning();
           const inserted = await sp
             .insert(jobParts)
@@ -130,9 +138,9 @@ export const jobRoutes = new Hono()
   })
 
   /**
-   * Change what a job is. Admins: send it back (with words for the owner),
-   * put it back in the queue, mark it done, or withdraw it. Owners: withdraw
-   * their own while none of it is on a plate.
+   * Change what a job is. Admins: approve it (into the queue), send it back
+   * (with words for the owner), put it back in the queue, mark it done, or
+   * withdraw it. Owners: withdraw their own while none of it is on a plate.
    */
   .patch("/:code", async (c) => {
     const who = await viewer(c);
@@ -144,10 +152,12 @@ export const jobRoutes = new Hono()
 
     if (who.role !== "admin") {
       if (state !== "withdrawn") throw notFound();
-      if (loaded.job.state !== "active") throw new HttpError(409, "It is already out of the queue.");
+      if (!(WITHDRAWABLE_JOB_STATES as readonly JobState[]).includes(loaded.job.state)) throw new HttpError(409, "It is already out of the queue.");
       if (onPlates + view.counts.printed > 0) throw new HttpError(409, "Some of it is already on a plate, so ask an admin to stop it.");
     } else if ((state === "sent_back" || state === "withdrawn") && onPlates > 0) {
       throw new HttpError(409, `${onPlates === 1 ? "A copy is" : `${onPlates} copies are`} on a plate. Take ${onPlates === 1 ? "it" : "them"} off first.`);
+    } else if (state === "active" && loaded.parts.every((p) => p.rejectedAt)) {
+      throw new HttpError(409, "Every file in it was rejected, so there is nothing to print. Put one back first.");
     }
 
     await db
@@ -155,6 +165,56 @@ export const jobRoutes = new Hono()
       .set({ state, remarks: state === "sent_back" ? remarks : null, stateChangedAt: new Date() })
       .where(eq(jobs.id, loaded.job.id));
     announce("jobs", "queue");
+    return c.json(await viewJobByCode(loaded.job.code, who));
+  })
+
+  /**
+   * An admin rejects one file: it will not be printed, and its owner sees why.
+   * The rest of the job carries on. Rejecting the last file still in play
+   * rejects the whole job. Not while any of its copies are on a plate.
+   */
+  .put("/:code/parts/:n/rejection", async (c) => {
+    const who = await viewer(c);
+    if (who.role !== "admin") throw notFound();
+    const loaded = await findJob(c.req.param("code"), who);
+    const n = Number(c.req.param("n"));
+    const part = loaded?.parts.find((p) => p.n === n);
+    if (!loaded || !part) throw notFound();
+    const { reason } = await body(c, Rejection);
+    if (SETTLED.includes(loaded.job.state)) throw new HttpError(409, `${loaded.job.code} is ${loaded.job.state}, so its files cannot change now.`);
+    const held = part.objects.filter((o) => PLATE_COUNTS_AS[o.plateStatus]).length;
+    if (held > 0) throw new HttpError(409, `${held === 1 ? "A copy of it is" : `${held} copies of it are`} on a plate. Take ${held === 1 ? "it" : "them"} off first.`);
+
+    const everyFile = loaded.parts.every((p) => p.id === part.id || p.rejectedAt);
+    await db.transaction(async (tx) => {
+      await tx
+        .update(jobParts)
+        .set({ rejectedAt: part.rejectedAt ?? new Date(), rejectReason: reason })
+        .where(eq(jobParts.id, part.id));
+      if (everyFile && loaded.job.state !== "rejected") {
+        await tx.update(jobs).set({ state: "rejected", remarks: null, stateChangedAt: new Date() }).where(eq(jobs.id, loaded.job.id));
+      }
+    });
+    announce("jobs", "queue", "plates");
+    return c.json(await viewJobByCode(loaded.job.code, who));
+  })
+
+  /** An admin takes a rejection back. A rejected job goes back to review. */
+  .delete("/:code/parts/:n/rejection", async (c) => {
+    const who = await viewer(c);
+    if (who.role !== "admin") throw notFound();
+    const loaded = await findJob(c.req.param("code"), who);
+    const n = Number(c.req.param("n"));
+    const part = loaded?.parts.find((p) => p.n === n);
+    if (!loaded || !part) throw notFound();
+    if (SETTLED.includes(loaded.job.state)) throw new HttpError(409, `${loaded.job.code} is ${loaded.job.state}, so its files cannot change now.`);
+    if (part.rejectedAt) {
+      await db.transaction(async (tx) => {
+        await tx.update(jobParts).set({ rejectedAt: null, rejectReason: null }).where(eq(jobParts.id, part.id));
+        if (loaded.job.state === "rejected") await tx.update(jobs).set({ state: "review", stateChangedAt: new Date() }).where(eq(jobs.id, loaded.job.id));
+      });
+      announce("jobs", "queue", "plates");
+    }
     return c.json(await viewJobByCode(loaded.job.code, who));
   })
 

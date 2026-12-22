@@ -59,34 +59,45 @@ export function addCounts(list: readonly Counts[]): Counts {
   );
 }
 
-export const JOB_STATUSES = ["queued", "partly_planned", "planned", "printing", "partly_printed", "done", "sent_back", "withdrawn"] as const;
+export const JOB_STATUSES = ["in_review", "queued", "partly_planned", "planned", "printing", "partly_printed", "done", "sent_back", "rejected", "withdrawn"] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
+/**
+ * The words. Whether copies are on a plate yet is the admins' business: to
+ * everyone else (the queue, people's own prints) a print that is not
+ * printing is simply in review or in the queue.
+ */
 export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
+  in_review: "In review",
   queued: "In queue",
-  partly_planned: "Partly planned",
-  planned: "On a plate",
+  partly_planned: "In queue",
+  planned: "In queue",
   printing: "Printing",
   partly_printed: "Partly printed",
   done: "Done",
   sent_back: "Sent back",
+  rejected: "Rejected",
   withdrawn: "Withdrawn",
 };
 
 /** One line on what each status means for the person waiting. */
 export const JOB_STATUS_HINT: Record<JobStatus, string> = {
+  in_review: "Waiting for an admin to check it",
   queued: "Waiting for its turn",
-  partly_planned: "Some copies are on a plate, the rest are waiting",
-  planned: "On a plate, waiting for a printer",
+  partly_planned: "Waiting for its turn",
+  planned: "Waiting for its turn",
   printing: "On a printer right now",
   partly_printed: "Some copies are done, the rest are on their way",
   done: "Come and pick it up",
   sent_back: "Needs a fix before it can print",
+  rejected: "An admin could not print any of its files",
   withdrawn: "Taken out of the queue",
 };
 
 /** A job's status from its state (what admins decided) and its parts' counts. */
 export function jobStatus(state: JobState, counts: Counts): JobStatus {
+  if (state === "review") return "in_review";
+  if (state === "rejected") return "rejected";
   if (state === "withdrawn") return "withdrawn";
   if (state === "sent_back") return "sent_back";
   if (state === "done") return "done";
@@ -98,44 +109,62 @@ export function jobStatus(state: JobState, counts: Counts): JobStatus {
   return "partly_planned";
 }
 
-/** Still in the line: an active job with copies nobody has put on a plate. */
-export const isWaiting = (state: JobState, counts: Counts) => state === "active" && counts.waiting > 0;
+/** Still in the line: an approved job with copies not yet on a printer (waiting, or quietly on a plate). */
+export const isWaiting = (state: JobState, counts: Counts) => state === "active" && counts.waiting + counts.planned > 0;
 
 /**
- * Places in the queue: active jobs with waiting copies, oldest first (ties by
- * code, so the order never flickers). 1 is next up.
+ * Places in the queue: approved jobs with copies not yet on a printer. Ones
+ * already laid out on a plate are nearest the front (they print next), then
+ * the rest oldest first; ties by code, so the order never flickers. 1 is
+ * next up.
  */
 export function queuePlaces<J extends { id: string; code: string; state: JobState; createdAt: Date | string; counts: Counts }>(jobs: readonly J[]): Map<string, number> {
   const line = jobs
     .filter((j) => isWaiting(j.state, j.counts))
-    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || a.code.localeCompare(b.code));
+    .sort(
+      (a, b) =>
+        Number(b.counts.planned > 0) - Number(a.counts.planned > 0) ||
+        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() ||
+        a.code.localeCompare(b.code),
+    );
   return new Map(line.map((j, i) => [j.id, i + 1]));
 }
 
 /* ---------- the All prints filters ---------- */
 
-export const JOB_FILTERS = ["in_review", "on_plate", "printing", "partly_printed", "done", "sent_back", "withdrawn", "all"] as const;
+/**
+ * "waiting" is not a tab: it is what the plate builder lists, approved jobs
+ * with copies nobody has put on a plate yet.
+ */
+export const JOB_FILTERS = ["in_review", "in_queue", "printing", "partly_printed", "done", "sent_back", "rejected", "withdrawn", "all", "waiting"] as const;
 export type JobFilter = (typeof JOB_FILTERS)[number];
+
+/** The tabs on All prints, in order. */
+export const JOB_FILTER_TABS = ["in_review", "in_queue", "printing", "partly_printed", "done", "sent_back", "rejected", "withdrawn", "all"] as const satisfies readonly JobFilter[];
 
 export const JOB_FILTER_LABEL: Record<JobFilter, string> = {
   in_review: "In review",
-  on_plate: "On a plate",
+  in_queue: "In queue",
   printing: "Printing",
   partly_printed: "Partly printed",
   done: "Done",
   sent_back: "Sent back",
+  rejected: "Rejected",
   withdrawn: "Withdrawn",
   all: "All",
+  waiting: "Waiting for a plate",
 };
 
 const FILTER_STATUSES: Record<Exclude<JobFilter, "all">, readonly JobStatus[]> = {
-  in_review: ["queued", "partly_planned"],
-  on_plate: ["planned"],
+  in_review: ["in_review"],
+  in_queue: ["queued", "partly_planned", "planned"],
   printing: ["printing"],
   partly_printed: ["partly_printed"],
   done: ["done"],
   sent_back: ["sent_back"],
+  rejected: ["rejected"],
   withdrawn: ["withdrawn"],
+  waiting: ["queued", "partly_planned"],
 };
 
 export const matchesFilter = (status: JobStatus, filter: JobFilter) => filter === "all" || FILTER_STATUSES[filter].includes(status);

@@ -20,6 +20,7 @@ import type {
   MeInput,
   NewJobInput,
   NewPlatesInput,
+  PartRejection,
   PartUpdate,
   PlateDetail,
   PlateUpdate,
@@ -236,6 +237,16 @@ export const useUpdatePart = () =>
   useJobChange(({ code, n, ...update }: { code: string; n: number } & PartUpdate) =>
     request<JobView>(`/jobs/${encodeURIComponent(code)}/parts/${n}`, { method: "PATCH", json: update }),
   );
+
+/** Admins: reject one file of a job, with words for its owner. Rejecting the last one rejects the job. */
+export const useRejectPart = () =>
+  useJobChange(({ code, n, reason }: { code: string; n: number } & PartRejection) =>
+    request<JobView>(`/jobs/${encodeURIComponent(code)}/parts/${n}/rejection`, { method: "PUT", json: { reason } }),
+  );
+
+/** Admins: take a file's rejection back. A rejected job goes back to review. */
+export const useRestorePart = () =>
+  useJobChange(({ code, n }: { code: string; n: number }) => request<JobView>(`/jobs/${encodeURIComponent(code)}/parts/${n}/rejection`, { method: "DELETE" }));
 
 /* ---------- uploads and part files ---------- */
 

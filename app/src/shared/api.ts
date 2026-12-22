@@ -3,7 +3,7 @@ import type { ModelFormat } from "./geometry/types";
 import type { PrinterState } from "./printer-state";
 import type { PrintSettings } from "./print-settings";
 import type { CopyState, Counts, JobFilter, JobStatus } from "./progress";
-import type { JobState, PlateStatus, SettablePlateStatus } from "./status";
+import type { JobState, PlateStatus, SettableJobState, SettablePlateStatus } from "./status";
 
 /*
  * Everything the server sends the screens and takes from them, in one place.
@@ -76,6 +76,8 @@ export type PartView = {
   copies: CopyView[];
   /** The plates it is on, failed and taken-apart ones included, with how many copies. */
   plates: Array<PlateRef & { copies: number }>;
+  /** An admin would not print this file, and why. Its copies count for nothing. */
+  rejected: { reason: string; at: string } | null;
 };
 
 export type JobView = {
@@ -92,7 +94,7 @@ export type JobView = {
   parts: PartView[];
   /** All parts together. */
   counts: Counts;
-  /** 1 for next up; null unless it has copies waiting. */
+  /** 1 for next up; null unless it is in the queue (approved, with copies not yet on a printer). */
   place: number | null;
   /** Every plate any part is on (not taken-apart ones), oldest first. */
   plates: PlateRef[];
@@ -141,8 +143,15 @@ export type NewPartInput = {
 
 export type NewJobInput = { title: string; note: string; parts: NewPartInput[] };
 
-/** Admins: any state (sent_back needs remarks). Owners: only "withdrawn", while nothing is on a plate. */
-export type JobUpdate = { state: JobState; remarks?: string };
+/**
+ * Admins: approve ("active" from review), send back (needs remarks), mark done
+ * or withdraw. Owners: only "withdrawn", while nothing is on a plate.
+ * "review" and "rejected" are never set by hand.
+ */
+export type JobUpdate = { state: SettableJobState; remarks?: string };
+
+/** Admins: reject one file of a job, with words for its owner. */
+export type PartRejection = { reason: string };
 
 export type PartUpdate = { quantity?: number; material?: string; colourName?: string };
 
@@ -159,18 +168,22 @@ export type QueueRow = {
 
 export type QueueView = {
   stats: {
-    /** Jobs with copies still waiting. */
+    /** Jobs in the queue: approved, with copies not yet on a printer. */
     inQueue: number;
-    /** Copies waiting, across all of them. */
+    /** Their copies not yet on a printer, across all of them. */
     partsWaiting: number;
+    /** New prints an admin has not checked yet. */
+    inReview: number;
     /** Plates on a printer right now. */
     printingNow: number;
     /** Jobs finished in the last 7 days. */
     doneThisWeek: number;
   };
   printing: QueueRow[];
-  onPlate: QueueRow[];
+  /** In the queue, front first. */
   waiting: Array<QueueRow & { place: number }>;
+  /** Waiting for an admin to check them, oldest first. */
+  review: QueueRow[];
 };
 
 /* ---------- plates (admins) ---------- */

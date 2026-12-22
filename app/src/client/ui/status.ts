@@ -6,34 +6,41 @@ import type { IconName } from "./pixel/icons";
  * which doodle it carries. Colour is never the only signal: every badge
  * also says its word.
  *
- *   Waiting: sky. On a plate: violet. Printing: orange. Partly printed:
- *   yellow. Done: mint. Sent back: pink. Failed: oops red.
+ *   In review: violet. In queue: sky. Printing: orange. Partly printed:
+ *   yellow. Done: mint. Sent back: pink. Rejected and failed: oops red.
+ *
+ * A print laid out on a plate is still just "In queue" to everyone: plates
+ * show only on the plate pages.
  */
 
-export type JobStatus = "queued" | "partly_planned" | "planned" | "printing" | "partly_printed" | "done" | "sent_back" | "withdrawn";
+export type JobStatus = "in_review" | "queued" | "partly_planned" | "planned" | "printing" | "partly_printed" | "done" | "sent_back" | "rejected" | "withdrawn";
 export type PlateStatus = "slicing" | "ready" | "failed" | "sending" | "printing" | "printed" | "cancelled";
 
 export type Tone = "wait" | "plan" | "run" | "part" | "done" | "back" | "fail" | "off";
 
 export const JOB_LABEL: Record<JobStatus, string> = {
+  in_review: "In review",
   queued: "In queue",
-  partly_planned: "Partly planned",
-  planned: "On a plate",
+  partly_planned: "In queue",
+  planned: "In queue",
   printing: "Printing",
   partly_printed: "Partly printed",
   done: "Done",
   sent_back: "Sent back",
+  rejected: "Rejected",
   withdrawn: "Withdrawn",
 };
 
 export const JOB_TONE: Record<JobStatus, Tone> = {
+  in_review: "plan",
   queued: "wait",
-  partly_planned: "plan",
-  planned: "plan",
+  partly_planned: "wait",
+  planned: "wait",
   printing: "run",
   partly_printed: "part",
   done: "done",
   sent_back: "back",
+  rejected: "fail",
   withdrawn: "off",
 };
 
@@ -93,7 +100,7 @@ export const STATUS_ICON: Partial<Record<JobStatus | PlateStatus, IconName>> = {
   printed: "check",
   cancelled: "x",
   withdrawn: "minus",
-  partly_planned: "plate",
+  in_review: "eye",
 };
 
 /** Live statuses pulse their dot. */

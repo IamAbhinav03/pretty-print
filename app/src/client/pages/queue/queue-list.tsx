@@ -6,11 +6,11 @@ import { Card } from "@client/ui/surface";
 
 /*
  * One section of the queue as a list of rows. Each row says only where it
- * is (the place, for the waiting line), the job code and the print's name.
+ * is (the place, for the queue), the job code and the print's name.
  * On wide screens long lists run down two columns, still in order.
  */
 
-export type Lane = "printing" | "onPlate" | "waiting";
+export type Lane = "printing" | "waiting" | "review";
 export type Line = {
   key: string;
   code: string;
@@ -84,7 +84,7 @@ function Lead({ lane, place, mine }: { lane: Lane; place: number | null; mine: b
   }
   return (
     <span aria-hidden className="grid w-3 flex-none place-items-start sm:w-9">
-      <span className={`size-[10px] rounded-full border-[1.5px] border-ink ${lane === "printing" ? "throb bg-run" : "bg-plan"}`} />
+      <span className={`size-[10px] rounded-full border-[1.5px] border-ink ${lane === "printing" ? "throb bg-run" : lane === "review" ? "bg-plan" : "bg-wait"}`} />
     </span>
   );
 }

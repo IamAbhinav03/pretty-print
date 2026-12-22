@@ -74,6 +74,22 @@ export function Tag({ children, tone = "plain", className = "" }: { children: Re
   );
 }
 
+/**
+ * A warning about one thing inside a print, such as a rejected file: never its
+ * status. Flat, straight and dashed red with the warning doodle, so it cannot
+ * be mistaken for a status sticker, and it always says its word.
+ */
+export function WarnTag({ children = "Rejected", className = "" }: { children?: ReactNode; className?: string }) {
+  return (
+    <span
+      className={`inline-flex h-5 w-fit flex-none items-center gap-1 whitespace-nowrap rounded-[5px_3px_5px_4px/4px_5px_3px_5px] border-[1.5px] border-dashed border-fail-deep bg-fail-wash px-1.5 text-[0.74rem] font-semibold leading-none text-fail-deep ${className}`}
+    >
+      <PixelIcon name="warning" size={12} weight={2.8} />
+      {children}
+    </span>
+  );
+}
+
 /** A short code people quote: J-7K3QX. Click copies it. */
 export function IdChip({ code, copy = true, className = "" }: { code: string; copy?: boolean; className?: string }) {
   const [copied, setCopied] = useState(false);

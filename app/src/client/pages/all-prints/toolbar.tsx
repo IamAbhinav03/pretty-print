@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 
 import type { JobSort } from "@shared/api";
 import { FILAMENTS, filamentById } from "@shared/filaments";
-import { JOB_FILTERS, JOB_FILTER_LABEL, type JobFilter } from "@shared/progress";
+import { JOB_FILTER_LABEL, JOB_FILTER_TABS, type JobFilter } from "@shared/progress";
 import { Button } from "@client/ui/button";
 import { SearchField } from "@client/ui/fields";
 import { Select, Swatch } from "@client/ui/select";
@@ -41,7 +41,7 @@ export function Toolbar({
   }, [params.filter]);
   return (
     <div ref={tabs} className="mb-4 flex flex-col gap-3">
-      <Tabs label="Status" value={params.filter} onChange={(filter) => set({ filter })} className="self-start" items={JOB_FILTERS.map((f) => ({ value: f, label: JOB_FILTER_LABEL[f], count: counts?.[f] }))} />
+      <Tabs label="Status" value={params.filter} onChange={(filter) => set({ filter })} className="self-start" items={JOB_FILTER_TABS.map((f) => ({ value: f, label: JOB_FILTER_LABEL[f], count: counts?.[f] }))} />
       <div className="flex flex-col gap-2.5 lg:flex-row lg:items-start">
         <SearchField value={text} onChange={onText} placeholder="Search by person, print or code" label="Search prints" className="lg:min-w-[14rem] lg:max-w-[24rem] lg:flex-1" />
         <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-start lg:flex-nowrap">

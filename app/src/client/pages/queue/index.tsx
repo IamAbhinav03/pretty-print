@@ -16,6 +16,10 @@ import { QueueList, type Line, type Lane } from "./queue-list";
  * The public line. Everyone sees every print, front of the line first, so
  * they can tell where theirs is. No names and no times, ever: only the
  * place, the job code and the print's name. Your own rows are marked.
+ *
+ * A print is printing, in the queue, or in review (new, not checked by an
+ * admin yet). Whether it is laid out on a plate is never said: to everyone
+ * here it is simply in the queue.
  */
 
 const LANES: Array<{
@@ -31,16 +35,16 @@ const LANES: Array<{
     empty: "Nothing is printing right now.",
   },
   {
-    lane: "onPlate",
-    title: "On a plate",
-    about: "Laid out on a build plate, printing next.",
-    empty: "No plates are waiting for a printer.",
+    lane: "waiting",
+    title: "In queue",
+    about: "Checked and waiting for a printer, front of the line first.",
+    empty: "Nothing is waiting for a printer.",
   },
   {
-    lane: "waiting",
-    title: "Waiting",
-    about: "Not on a plate yet, in the order they came in.",
-    empty: "Nobody is waiting. A print sent now goes straight to the front.",
+    lane: "review",
+    title: "In review",
+    about: "New prints an admin has not checked yet. They join the queue once approved.",
+    empty: "Nothing is waiting to be checked.",
   },
 ];
 
@@ -72,7 +76,7 @@ function linesOf(queue: QueueView, lane: Lane): Line[] {
 /** "Your print J-MR7J9 is 28th in line." Read aloud after a jump. */
 function sayWhere(line: Line, lane: Lane) {
   if (lane === "printing") return `Your print ${line.code} is printing now.`;
-  if (lane === "onPlate") return `Your print ${line.code} is on a plate, printing next.`;
+  if (lane === "review") return `Your print ${line.code} is in review. An admin will check it, then it joins the queue.`;
   return `Your print ${line.code} is ${ordinal(line.place ?? 0)} in line.`;
 }
 
@@ -145,8 +149,8 @@ export default function Queue() {
       ) : (
         <div className="flex flex-col gap-9">
           <Stats>
-            <StatTile label="Prints in the queue" value={data.stats.inQueue} hint="with parts still waiting" tone="flame" icon={<PixelIcon name="queue" size={18} />} />
-            <StatTile label="Parts waiting" value={data.stats.partsWaiting} hint="copies not on a plate yet" tone="plan" icon={<PixelIcon name="cube" size={18} />} />
+            <StatTile label="Prints in the queue" value={data.stats.inQueue} hint="checked, waiting for a printer" tone="flame" icon={<PixelIcon name="queue" size={18} />} />
+            <StatTile label="In review" value={data.stats.inReview} hint="new, waiting to be checked" tone="plan" icon={<PixelIcon name="eye" size={18} />} />
             <StatTile
               label="Printing now"
               value={data.stats.printingNow}
@@ -199,13 +203,13 @@ export default function Queue() {
 
 const LANE_ICON = {
   printing: "printer",
-  onPlate: "plate",
   waiting: "queue",
+  review: "eye",
 } as const;
 const LANE_TINT = {
   printing: "bg-run-wash text-run-deep",
-  onPlate: "bg-plan-wash text-plan-deep",
   waiting: "bg-wait-wash text-wait-deep",
+  review: "bg-plan-wash text-plan-deep",
 } as const;
 
 /** One section's heading: its icon and word, how many, and what it means. */

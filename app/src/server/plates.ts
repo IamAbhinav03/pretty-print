@@ -13,7 +13,7 @@ import { colourOf } from "@shared/filaments";
 import { DEFAULT_PRINTER, PRINTER_BEDS, type PrinterId } from "@shared/geometry/printers";
 import { toBambuOverrides } from "@shared/print-settings";
 import { HOLDING_PLATE_STATUSES } from "@shared/progress";
-import { EDITABLE_PLATE_STATUSES, type PlateStatus } from "@shared/status";
+import { EDITABLE_PLATE_STATUSES, type JobState, type PlateStatus } from "@shared/status";
 
 export const bedOf = (printer: Pick<Printer, "model">): PrinterId =>
   (Object.keys(PRINTER_BEDS) as PrinterId[]).find((id) => PRINTER_BEDS[id].name === printer.model) ?? DEFAULT_PRINTER;
@@ -147,6 +147,16 @@ export function toPlateDetail(plate: PlateRow): PlateDetail {
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+/** "J-XXXXX is … so it cannot go on a plate." */
+const STATE_WORDS: Record<JobState, string> = {
+  review: "still in review (approve it first)",
+  active: "in the queue",
+  sent_back: "sent back",
+  rejected: "rejected",
+  done: "done",
+  withdrawn: "withdrawn",
+};
+
 /**
  * Make sure every part has enough copies waiting, holding each part's row so
  * two admins cannot plan the same copies at once. Copies on `exceptPlateId`
@@ -156,7 +166,7 @@ export async function claimCopies(tx: Tx, wants: Map<string, number>, exceptPlat
   const ids = [...wants.keys()].sort();
   if (ids.length === 0) return;
   const rows = await tx
-    .select({ id: jobParts.id, n: jobParts.n, quantity: jobParts.quantity, jobCode: jobs.code, state: jobs.state })
+    .select({ id: jobParts.id, n: jobParts.n, quantity: jobParts.quantity, rejectedAt: jobParts.rejectedAt, jobCode: jobs.code, state: jobs.state })
     .from(jobParts)
     .innerJoin(jobs, eq(jobs.id, jobParts.jobId))
     .where(inArray(jobParts.id, ids))
@@ -172,7 +182,8 @@ export async function claimCopies(tx: Tx, wants: Map<string, number>, exceptPlat
   const heldOf = new Map(held.map((h) => [h.partId, h.n]));
   for (const row of rows) {
     const code = partCode(row.jobCode, row.n);
-    if (row.state !== "active") throw new HttpError(409, `${row.jobCode} is ${row.state === "sent_back" ? "sent back" : row.state}, so it cannot go on a plate.`);
+    if (row.state !== "active") throw new HttpError(409, `${row.jobCode} is ${STATE_WORDS[row.state]}, so it cannot go on a plate.`);
+    if (row.rejectedAt) throw new HttpError(409, `${code} was rejected, so it cannot go on a plate.`);
     const free = row.quantity - (heldOf.get(row.id) ?? 0);
     const want = wants.get(row.id)!;
     if (want > free) {

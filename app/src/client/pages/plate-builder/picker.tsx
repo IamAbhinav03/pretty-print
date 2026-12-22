@@ -44,7 +44,7 @@ export function Picker(props: Props) {
 
 function Offers({ material, colourName, known, onBuilder, onAdd, onClose, thumbOf, draw }: Props) {
   const [q, setQ] = useState("");
-  const jobs = useJobs({ scope: "all", status: "in_review", material, colour: colourName, q: q.trim() || undefined });
+  const jobs = useJobs({ scope: "all", status: "waiting", material, colour: colourName, q: q.trim() || undefined });
   const [want, setWant] = useState<Record<string, number>>({});
 
   const offers = useMemo(() => {
