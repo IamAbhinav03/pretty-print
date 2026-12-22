@@ -1,0 +1,90 @@
+import type { CSSProperties } from "react";
+
+import { IdChip, Tag } from "@client/ui/badge";
+import { Creature } from "@client/ui/creature";
+import { Card } from "@client/ui/surface";
+
+/*
+ * One section of the queue as a list of rows. Each row says only where it
+ * is (the place, for the waiting line), the job code and the print's name.
+ * On wide screens long lists run down two columns, still in order.
+ */
+
+export type Lane = "printing" | "onPlate" | "waiting";
+export type Line = {
+  key: string;
+  code: string;
+  title: string;
+  mine: boolean;
+  place: number | null;
+};
+
+/* The flash after "Where's mine?": three pixel blinks of an orange edge. Two names, so a second press starts it again. */
+const CSS = `
+@keyframes ppq-flash-0 { 0%, 100% { box-shadow: inset 0 0 0 2px var(--color-flame); } 50% { box-shadow: inset 0 0 0 2px transparent; } }
+@keyframes ppq-flash-1 { 0%, 100% { box-shadow: inset 0 0 0 2px var(--color-flame); } 50% { box-shadow: inset 0 0 0 2px transparent; } }
+.ppq-flash { box-shadow: inset 0 0 0 2px var(--color-flame); }
+@media (prefers-reduced-motion: no-preference) {
+  .ppq-flash { animation: ppq-flash-0 520ms steps(1, end) 3; }
+  .ppq-flash[data-again="1"] { animation-name: ppq-flash-1; }
+}`;
+
+export function QueueList({ lane, lines, meId, flash }: { lane: Lane; lines: Line[]; meId: string; flash: { key: string; n: number } | null }) {
+  const two = lines.length > 1;
+  const rows = Math.ceil(lines.length / 2);
+  return (
+    <Card className="overflow-hidden">
+      <style>{CSS}</style>
+      <ol
+        className={`m-0 grid list-none gap-px bg-rule/70 p-0 ${two ? "lg:grid-flow-col lg:grid-cols-2 lg:[grid-template-rows:repeat(var(--rows),auto)]" : ""}`}
+        style={{ "--rows": rows } as CSSProperties}
+      >
+        {lines.map((line) => {
+          const flashing = flash?.key === line.key;
+          return (
+            <li
+              key={line.key}
+              data-line={line.key}
+              data-again={flashing ? flash.n % 2 : undefined}
+              tabIndex={line.mine ? -1 : undefined}
+              aria-label={line.mine ? `${line.title}, ${line.code}, yours` : undefined}
+              className={`relative flex min-h-[3.25rem] items-center gap-3 px-4 py-2.5 outline-none ${line.mine ? "bg-[#fff4ef]" : "bg-card"} ${flashing ? "ppq-flash" : ""}`}
+            >
+              {line.mine && <span aria-hidden className="absolute inset-y-0 left-0 w-[3px] bg-flame" />}
+              <Lead lane={lane} place={line.place} mine={line.mine} />
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
+                <IdChip code={line.code} className="order-2 self-start sm:order-1 sm:self-auto" />
+                <span className="order-1 min-w-0 font-semibold leading-snug sm:order-2 sm:truncate">{line.title}</span>
+              </span>
+              {line.mine && (
+                <span className="flex flex-none items-center gap-1.5">
+                  <Creature seed={meId} size={24} pose={flashing ? "cheer" : "idle"} still={!flashing} />
+                  <Tag tone="flame">You</Tag>
+                </span>
+              )}
+            </li>
+          );
+        })}
+        {/* Keeps the second column's foot white when the count is odd. */}
+        {two && lines.length % 2 === 1 && <li aria-hidden className="hidden bg-card lg:block" />}
+      </ol>
+    </Card>
+  );
+}
+
+/** What starts a row: the place in line, or a small square in the section's colour. */
+function Lead({ lane, place, mine }: { lane: Lane; place: number | null; mine: boolean }) {
+  if (lane === "waiting" && place != null) {
+    return (
+      <span className={`tnum w-9 flex-none font-mono text-[1.1rem] font-semibold leading-none ${mine ? "text-[#a3300f]" : "text-quiet"}`}>
+        <span className="sr-only">Place </span>
+        {String(place).padStart(2, "0")}
+      </span>
+    );
+  }
+  return (
+    <span aria-hidden className="grid w-3 flex-none place-items-start sm:w-9">
+      <span className={`size-[8px] ${lane === "printing" ? "bg-run motion-safe:animate-[px-blink_1s_steps(2,end)_infinite]" : "bg-plan"}`} />
+    </span>
+  );
+}
