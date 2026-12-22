@@ -184,7 +184,15 @@ export type QueueView = {
   waiting: Array<QueueRow & { place: number }>;
   /** Waiting for an admin to check them, oldest first. */
   review: QueueRow[];
+  /**
+   * Done, rejected or cancelled in the last 7 days, newest first. After a
+   * week a print drops off the queue (it stays in My prints and All prints).
+   */
+  completed: Array<QueueRow & { status: FinishedStatus }>;
 };
+
+/** How a print left the queue. */
+export type FinishedStatus = "done" | "rejected" | "withdrawn";
 
 /* ---------- plates (admins) ---------- */
 

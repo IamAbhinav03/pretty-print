@@ -19,7 +19,8 @@ import { QueueList, type Line, type Lane } from "./queue-list";
  *
  * A print is printing, in the queue, or in review (new, not checked by an
  * admin yet). Whether it is laid out on a plate is never said: to everyone
- * here it is simply in the queue.
+ * here it is simply in the queue. Once it is done, rejected or cancelled it
+ * shows under Completed for a week, then drops off.
  */
 
 const LANES: Array<{
@@ -46,6 +47,12 @@ const LANES: Array<{
     about: "New prints an admin has not checked yet. They join the queue once approved.",
     empty: "Nothing is waiting to be checked.",
   },
+  {
+    lane: "completed",
+    title: "Completed",
+    about: "Done, rejected or cancelled in the last 7 days. After a week they leave this list.",
+    empty: "Nothing has finished in the last 7 days.",
+  },
 ];
 
 const ordinal = (n: number) => {
@@ -64,6 +71,15 @@ function linesOf(queue: QueueView, lane: Lane): Line[] {
       mine: r.mine,
       place: r.place,
     }));
+  if (lane === "completed")
+    return queue.completed.map((r) => ({
+      key: `${lane}:${r.code}`,
+      code: r.code,
+      title: r.title,
+      mine: r.mine,
+      place: null,
+      status: r.status,
+    }));
   return queue[lane].map((r) => ({
     key: `${lane}:${r.code}`,
     code: r.code,
@@ -77,6 +93,7 @@ function linesOf(queue: QueueView, lane: Lane): Line[] {
 function sayWhere(line: Line, lane: Lane) {
   if (lane === "printing") return `Your print ${line.code} is printing now.`;
   if (lane === "review") return `Your print ${line.code} is in review. An admin will check it, then it joins the queue.`;
+  if (lane === "completed") return `Your print ${line.code} ${line.status === "rejected" ? "was rejected" : line.status === "withdrawn" ? "was cancelled" : "is done"}.`;
   return `Your print ${line.code} is ${ordinal(line.place ?? 0)} in line.`;
 }
 
@@ -205,11 +222,13 @@ const LANE_ICON = {
   printing: "printer",
   waiting: "queue",
   review: "eye",
+  completed: "check",
 } as const;
 const LANE_TINT = {
   printing: "bg-run-wash text-run-deep",
   waiting: "bg-wait-wash text-wait-deep",
   review: "bg-plan-wash text-plan-deep",
+  completed: "bg-done-wash text-done-deep",
 } as const;
 
 /** One section's heading: its icon and word, how many, and what it means. */

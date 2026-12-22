@@ -1,8 +1,9 @@
 import type { CSSProperties } from "react";
 
-import { IdChip, Tag } from "@client/ui/badge";
+import { IdChip, JobBadge, Tag } from "@client/ui/badge";
 import { Creature } from "@client/ui/creature";
 import { Card } from "@client/ui/surface";
+import type { FinishedStatus } from "@shared/api";
 
 /*
  * One section of the queue as a list of rows. Each row says only where it
@@ -10,13 +11,15 @@ import { Card } from "@client/ui/surface";
  * On wide screens long lists run down two columns, still in order.
  */
 
-export type Lane = "printing" | "waiting" | "review";
+export type Lane = "printing" | "waiting" | "review" | "completed";
 export type Line = {
   key: string;
   code: string;
   title: string;
   mine: boolean;
   place: number | null;
+  /** In Completed: how it left the queue. */
+  status?: FinishedStatus;
 };
 
 /* The flash after "Where's mine?": three soft pulses of a marker edge. Two names, so a second press starts it again. */
@@ -56,6 +59,11 @@ export function QueueList({ lane, lines, meId, flash }: { lane: Lane; lines: Lin
                 <IdChip code={line.code} className="order-2 self-start sm:order-1 sm:self-auto" />
                 <span className="order-1 min-w-0 font-semibold leading-snug sm:order-2 sm:truncate">{line.title}</span>
               </span>
+              {line.status && (
+                <span className="flex-none">
+                  <JobBadge status={line.status} size="s" />
+                </span>
+              )}
               {line.mine && (
                 <span className="flex flex-none items-center gap-1.5">
                   <Creature seed={meId} size={24} pose={flashing ? "cheer" : "idle"} still={!flashing} />
@@ -84,7 +92,7 @@ function Lead({ lane, place, mine }: { lane: Lane; place: number | null; mine: b
   }
   return (
     <span aria-hidden className="grid w-3 flex-none place-items-start sm:w-9">
-      <span className={`size-[10px] rounded-full border-[1.5px] border-ink ${lane === "printing" ? "throb bg-run" : lane === "review" ? "bg-plan" : "bg-wait"}`} />
+      <span className={`size-[10px] rounded-full border-[1.5px] border-ink ${lane === "printing" ? "throb bg-run" : lane === "review" ? "bg-plan" : lane === "completed" ? "bg-faint" : "bg-wait"}`} />
     </span>
   );
 }

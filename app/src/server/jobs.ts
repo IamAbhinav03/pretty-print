@@ -5,7 +5,7 @@ import { jobParts, jobs, plateObjects, plates, users, type Job, type JobPart, ty
 import { announce } from "@server/events";
 import { normaliseCode, objectCode, partCode, parsePartCode } from "@server/ids";
 import { estimate } from "@server/slicer";
-import type { CopyView, JobPage, JobQuery, JobSort, JobView, PartView, Person, PlateRef, QueueRow, QueueView } from "@shared/api";
+import type { CopyView, FinishedStatus, JobPage, JobQuery, JobSort, JobView, PartView, Person, PlateRef, QueueRow, QueueView } from "@shared/api";
 import { filamentById } from "@shared/filaments";
 import {
   HOLDING_PLATE_STATUSES,
@@ -296,35 +296,42 @@ export async function viewJobByCode(code: string, who: User): Promise<JobView | 
  * printing, in the queue, or in review: whether it is on a plate yet is
  * never said.
  */
+/** How long a finished print stays in the queue's Completed section. */
+export const COMPLETED_FOR_MS = 7 * 86_400_000;
+
 export async function queueView(who: User): Promise<QueueView> {
-  const weekAgo = new Date(Date.now() - 7 * 86_400_000);
-  const [loaded, printingPlates, doneByHand] = await Promise.all([
+  const weekAgo = new Date(Date.now() - COMPLETED_FOR_MS);
+  const [loaded, printingPlates, settled] = await Promise.all([
     loadJobs(inArray(jobs.state, ["review", "active"])),
     db
       .select({ n: count() })
       .from(plates)
       .where(inArray(plates.status, ["sending", "printing"])),
-    db
-      .select({ n: count() })
-      .from(jobs)
-      .where(and(eq(jobs.state, "done"), gte(jobs.stateChangedAt, weekAgo))),
+    // Marked done, rejected or cancelled in the last week.
+    loadJobs(and(inArray(jobs.state, ["done", "rejected", "sent_back", "withdrawn"]), gte(sql`coalesce(${jobs.stateChangedAt}, ${jobs.updatedAt})`, weekAgo))),
   ]);
-  const all = loaded.map((l) => ({ loaded: l, counts: addCounts(l.parts.map((p) => partCounts(liveQuantity(p), p.objects.map((o) => o.plateStatus)))) }));
+  const countsOf = (l: LoadedJob) => addCounts(l.parts.map((p) => partCounts(liveQuantity(p), p.objects.map((o) => o.plateStatus))));
+  const all = loaded.map((l) => ({ loaded: l, counts: countsOf(l) }));
   const views = all.filter((v) => v.loaded.job.state === "active");
   const places = queuePlaces(views.map((v) => ({ id: v.loaded.job.id, code: v.loaded.job.code, state: v.loaded.job.state, createdAt: v.loaded.job.createdAt, counts: v.counts })));
-  const row = (v: (typeof views)[number], copies: number): QueueRow => ({ code: v.loaded.job.code, title: v.loaded.job.title, mine: v.loaded.job.ownerId === who.id, copies });
+  const row = (job: Job, copies: number): QueueRow => ({ code: job.code, title: job.title, mine: job.ownerId === who.id, copies });
   const byAge = (a: (typeof views)[number], b: (typeof views)[number]) => a.loaded.job.createdAt.getTime() - b.loaded.job.createdAt.getTime() || a.loaded.job.code.localeCompare(b.loaded.job.code);
 
   const printing = views.filter((v) => v.counts.printing > 0).sort(byAge);
   const waiting = views.filter((v) => places.has(v.loaded.job.id)).sort((a, b) => places.get(a.loaded.job.id)! - places.get(b.loaded.job.id)!);
   const review = all.filter((v) => v.loaded.job.state === "review").sort(byAge);
 
-  // Active jobs whose last copy was printed in the last week count as done this week.
-  const printedThisWeek = views.filter((v) => {
-    if (v.counts.total === 0 || v.counts.printed < v.counts.total) return false;
-    const last = Math.max(...v.loaded.parts.flatMap((p) => p.objects.filter((o) => o.plateStatus === "printed" && o.finishedAt).map((o) => o.finishedAt!.getTime())), 0);
-    return last >= weekAgo.getTime();
-  }).length;
+  // Finished in the last week: approved jobs whose last copy printed then, and jobs marked done, rejected or cancelled then.
+  const lastPrinted = (l: LoadedJob) => Math.max(0, ...l.parts.flatMap((p) => p.objects.filter((o) => o.plateStatus === "printed" && o.finishedAt).map((o) => o.finishedAt!.getTime())));
+  const printedOut = views.filter((v) => v.counts.total > 0 && v.counts.printed >= v.counts.total && lastPrinted(v.loaded) >= weekAgo.getTime());
+  const completed = [
+    ...printedOut.map((v) => ({ job: v.loaded.job, status: "done" as const, at: lastPrinted(v.loaded), copies: v.counts.printed })),
+    ...settled.map((l) => {
+      const counts = countsOf(l);
+      const status: FinishedStatus = l.job.state === "done" ? "done" : l.job.state === "withdrawn" ? "withdrawn" : "rejected";
+      return { job: l.job, status, at: (l.job.stateChangedAt ?? l.job.updatedAt).getTime(), copies: status === "done" ? Math.max(counts.printed, counts.total) : counts.total };
+    }),
+  ].sort((a, b) => b.at - a.at || a.job.code.localeCompare(b.job.code));
 
   return {
     stats: {
@@ -332,11 +339,12 @@ export async function queueView(who: User): Promise<QueueView> {
       partsWaiting: waiting.reduce((n, v) => n + v.counts.waiting + v.counts.planned, 0),
       inReview: review.length,
       printingNow: printingPlates[0]?.n ?? 0,
-      doneThisWeek: printedThisWeek + (doneByHand[0]?.n ?? 0),
+      doneThisWeek: completed.filter((c) => c.status === "done").length,
     },
-    printing: printing.map((v) => row(v, v.counts.printing)),
-    waiting: waiting.map((v) => ({ ...row(v, v.counts.waiting + v.counts.planned), place: places.get(v.loaded.job.id)! })),
-    review: review.map((v) => row(v, v.counts.total)),
+    printing: printing.map((v) => row(v.loaded.job, v.counts.printing)),
+    waiting: waiting.map((v) => ({ ...row(v.loaded.job, v.counts.waiting + v.counts.planned), place: places.get(v.loaded.job.id)! })),
+    review: review.map((v) => row(v.loaded.job, v.counts.total)),
+    completed: completed.map((c) => ({ ...row(c.job, c.copies), status: c.status })),
   };
 }
 
