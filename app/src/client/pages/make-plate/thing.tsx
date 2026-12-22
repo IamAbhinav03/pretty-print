@@ -116,7 +116,7 @@ export function Thing({ placed, colour, look, mode, onDrag, onDrop, onPick, onHi
   const cursor = (name: string) => {
     get().gl.domElement.style.cursor = name;
   };
-  useEffect(() => () => cursor(""), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => cursor(""), []);
 
   const middle = (): Vec2 => [transform.world.center[0], transform.world.center[1]];
 

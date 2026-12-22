@@ -60,7 +60,7 @@ function Bed({ bed, onReady }: { bed: PrinterBed; onReady?: () => void }) {
       live = false;
       if (made) disposeTree(made);
     };
-  }, [bed, invalidate]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [bed, invalidate]);
   return mesh && <primitive object={mesh} dispose={null} />;
 }
 

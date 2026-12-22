@@ -252,8 +252,8 @@ function JobCopies({
   const mask = useMemo(() => paintToMask(pose.paint, triangleCount), [pose.paint, triangleCount]);
   const [strokes, setStrokes] = useState(0);
   // `strokes` says the mask changed in place.
-  const enforced = useTriangles(useMemo(() => paintedPositions(geometry, mask, PAINT_ENFORCE), [geometry, mask, strokes])); // eslint-disable-line react-hooks/exhaustive-deps
-  const blocked = useTriangles(useMemo(() => paintedPositions(geometry, mask, PAINT_BLOCK), [geometry, mask, strokes])); // eslint-disable-line react-hooks/exhaustive-deps
+  const enforced = useTriangles(useMemo(() => paintedPositions(geometry, mask, PAINT_ENFORCE), [geometry, mask, strokes]));
+  const blocked = useTriangles(useMemo(() => paintedPositions(geometry, mask, PAINT_BLOCK), [geometry, mask, strokes]));
 
   const painting = useRef(false);
   const tip = useRef<Mesh>(null);

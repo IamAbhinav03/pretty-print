@@ -98,7 +98,7 @@ function Maker({ jobs, pictures, options }: { jobs: JobView[]; pictures: Map<num
   const { layout, change, replace, undo } = useHistory(() => startLayout(jobs.map((j) => ({ id: j.id, copies: copiesToDo(j) }))));
   const loaded = Object.keys(models).length;
   // The first spots, once everything has loaded.
-  useEffect(() => replace((l) => settle(l, models, bed)), [loaded, bed]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => replace((l) => settle(l, models, bed)), [loaded, bed]);
 
   const placed = placeAll(layout, models);
   const trouble = troubles(placed, bed);

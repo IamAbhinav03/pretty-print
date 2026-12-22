@@ -24,7 +24,6 @@ export default function ModelDrawing({ url, format, colour, label, onLoaded, cla
   useEffect(() => {
     if (model) onLoaded?.(model);
     // Tell once per model, not every time the parent makes a new function.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model]);
 
   return (
