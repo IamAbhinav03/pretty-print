@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 
 import { FILAMENTS, filamentById } from "@shared/filaments";
+import { ACCENTS, ART_BASES, ART_BASE_NAMES, lookOf, type Accent, type ArtBase, type PrinterLook } from "@shared/printer-look";
 import { Badge, IdChip, JobBadge, PlateBadge, Tag, WarnTag } from "@client/ui/badge";
 import { Button, IconButton } from "@client/ui/button";
 import { Checkbox, Switch, type Checked } from "@client/ui/checkbox";
@@ -25,6 +26,8 @@ import { Tabs, Tip } from "@client/ui/tabs";
 import { ThemeCards } from "@client/ui/theme/theme-picker";
 import { useToast } from "@client/ui/toast";
 import { WOBBLE_URL } from "@client/ui/wobble";
+import { ArtFloor, PrinterArt, type Spool } from "./printers/art";
+import type { Doing } from "./printers/words";
 
 /*
  * Every part of the v2.1 design, "marker world, pixel critters", on one
@@ -104,6 +107,104 @@ function MenuSample() {
         <span className="text-[0.84rem] text-quiet">As it looks, with the pointer on Approve</span>
         <MenuPreview items={items} active={2} />
       </div>
+    </div>
+  );
+}
+
+/* ---------- printer drawings ---------- */
+
+/** Sensible parts for each base, to show them all. */
+const BASE_LOOKS: Record<ArtBase, PrinterLook> = {
+  voron2: { base: "voron2", extruders: 1, ams: false, spools: 1 },
+  voron0: { base: "voron0", extruders: 1, ams: false, spools: 1 },
+  ender: { base: "ender", extruders: 1, ams: false, spools: 1 },
+  prusa: { base: "prusa", extruders: 1, ams: false, spools: 1 },
+  snapmaker: { base: "snapmaker", extruders: 1, ams: false, spools: 4 },
+  "bambu-h2": { base: "bambu-h2", extruders: 2, ams: true, spools: 0 },
+  "bambu-p2": { base: "bambu-p2", extruders: 1, ams: true, spools: 0 },
+};
+
+const RECIPES: Array<[brand: string, model: string]> = [
+  ["Bambu Lab", "Bambu Lab H2C"],
+  ["Bambu Lab", "Bambu Lab P2S"],
+  ["Voron", "Voron 2.4 350"],
+  ["Voron", "Voron 0.1"],
+  ["Creality", "Creality Ender-3 V3"],
+  ["Prusa", "Prusa CORE One"],
+  ["Prusa", "Prusa MK4S"],
+  ["Snapmaker", "Snapmaker U1"],
+  ["Snapmaker", "Snapmaker J1"],
+];
+
+const DEMO_SPOOLS: Spool[] = [
+  { colour: "#e8553d", remain: 70 },
+  { colour: "#3d8be8", remain: 35 },
+  { colour: "#f2f2ee", remain: 90 },
+  { colour: "#2fb57a", remain: 15 },
+];
+
+const STATES = {
+  idle: { doing: "idle", on: true, percent: 0 },
+  printing: { doing: "printing", on: true, percent: 45 },
+  paused: { doing: "paused", on: true, percent: 45 },
+  finished: { doing: "finished", on: true, percent: 100 },
+  asleep: { doing: "asleep", on: false, percent: 0 },
+  unplugged: { doing: "unknown", on: false, percent: 0 },
+} as const satisfies Record<string, { doing: Doing; on: boolean; percent: number }>;
+type DemoState = keyof typeof STATES;
+
+function Drawing({ label, look, accent, state }: { label: string; look: PrinterLook; accent: Accent; state: DemoState }) {
+  const s = STATES[state];
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[0.84rem] font-semibold text-quiet">
+        {label} <span className="font-normal text-faint">· {accent}</span>
+      </span>
+      <div className="ground relative flex h-[235px] items-end justify-center overflow-hidden lg:h-[304px]">
+        <ArtFloor className="absolute inset-x-0 bottom-0 h-[24px] w-full" />
+        <PrinterArt
+          look={look}
+          accent={accent}
+          doing={s.doing}
+          on={s.on}
+          percent={s.percent}
+          thread={DEMO_SPOOLS[0]!.colour}
+          slots={DEMO_SPOOLS}
+          spools={DEMO_SPOOLS}
+          unplugged={state === "unplugged"}
+          className="relative mb-[24px]"
+        />
+      </div>
+    </div>
+  );
+}
+
+function PrinterDrawings() {
+  const [shift, setShift] = useState(0);
+  const [state, setState] = useState<DemoState>("printing");
+  const accentOf = (i: number) => ACCENTS[(i + shift) % ACCENTS.length]!;
+  return (
+    <div id="printer-drawings" className="scroll-mt-6">
+      <Block title="Printer drawings" note="One base per family, plus parts: a head or two, a box on top, spools on the sides, in the printer's accent">
+        <div className="mb-5 flex flex-wrap items-center gap-3">
+          <Tabs label="State" size="s" value={state} onChange={setState} items={(Object.keys(STATES) as DemoState[]).map((k) => ({ value: k, label: k === "printing" ? "printing 45%" : k }))} />
+          <Button icon="refresh" onClick={() => setShift((n) => (n + 1) % ACCENTS.length)}>
+            Next accent
+          </Button>
+        </div>
+        <h3 className="mb-3 font-hand text-[1.2rem]">Every base</h3>
+        <div className="mb-8 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {ART_BASES.map((b, i) => (
+            <Drawing key={b} label={ART_BASE_NAMES[b]} look={BASE_LOOKS[b]} accent={accentOf(i)} state={state} />
+          ))}
+        </div>
+        <h3 className="mb-3 font-hand text-[1.2rem]">Real models, from their recipes</h3>
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {RECIPES.map(([brand, model], i) => (
+            <Drawing key={model} label={model} look={lookOf(brand, model)} accent={accentOf(i + 3)} state={state} />
+          ))}
+        </div>
+      </Block>
     </div>
   );
 }
@@ -704,6 +805,8 @@ export default function Kit() {
             ))}
           </div>
         </Block>
+
+        <PrinterDrawings />
 
         <Block title="Background drawings" note="Soft on the page, light on the sidebar">
           <div className="grid gap-4 lg:grid-cols-2">
