@@ -78,7 +78,7 @@ export function readArranged(buffer) {
   // Names and plates, from Metadata/model_settings.config.
   const settings = text("Metadata/model_settings.config");
   const names = new Map();
-  for (const [, id, body] of settings.matchAll(/<object id="(\d+)">([\s\S]*?)(?=<object |<plate>|<\/config>)/g)) {
+  for (const [, id, body] of settings.matchAll(/<object id="(\d+)"[^>]*>([\s\S]*?)(?=<object |<plate>|<\/config>)/g)) {
     const m = body.match(/<metadata key="name" value="([^"]*)"/);
     if (m) names.set(id, m[1]);
   }

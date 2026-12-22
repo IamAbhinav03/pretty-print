@@ -2,6 +2,8 @@ import { spawn } from "node:child_process";
 
 const BIN = process.env.BAMBU_BIN ?? "/opt/bambu-studio/bin/bambu-studio";
 const LIB_DIR = process.env.BAMBU_LIB ?? "/opt/bambu-studio/bin";
+/** OrcaSlicer's own launcher sets up its bundled libraries and the C locale. */
+const ORCA_BIN = process.env.ORCA_BIN ?? "/opt/orca-slicer/AppRun";
 
 /**
  * Run the Bambu Studio CLI once and collect its output.
@@ -12,13 +14,13 @@ const LIB_DIR = process.env.BAMBU_LIB ?? "/opt/bambu-studio/bin";
  * `onOutput` hears every whole line as it comes (stdout and stderr both),
  * for following progress. The collected output keeps only its tail.
  */
-export function runCli(args, { cwd, timeoutMs = 20 * 60_000, onOutput } = {}) {
+export function runCli(args, { cwd, timeoutMs = 20 * 60_000, onOutput, engine = "bambu" } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
-    const child = spawn(BIN, args, {
-      cwd,
-      env: { ...process.env, LD_LIBRARY_PATH: LIB_DIR, LC_ALL: "C" },
-    });
+    const child =
+      engine === "orca"
+        ? spawn(ORCA_BIN, args, { cwd, env: { ...process.env, LC_ALL: "C" } })
+        : spawn(BIN, args, { cwd, env: { ...process.env, LD_LIBRARY_PATH: LIB_DIR, LC_ALL: "C" } });
     let output = "";
     const partial = { stdout: "", stderr: "" };
     const tell = (line) => {
@@ -54,8 +56,8 @@ export function runCli(args, { cwd, timeoutMs = 20 * 60_000, onOutput } = {}) {
 }
 
 /** The CLI's version line, e.g. "BambuStudio-02.09.02.65". */
-export async function cliVersion() {
-  const { output } = await runCli(["--help"], { timeoutMs: 60_000 });
-  const match = output.match(/BambuStudio-[\d.]+/);
+export async function cliVersion(engine = "bambu") {
+  const { output } = await runCli(["--help"], { timeoutMs: 60_000, engine });
+  const match = output.match(engine === "orca" ? /OrcaSlicer-[\d.]+/ : /BambuStudio-[\d.]+/);
   return match ? match[0] : null;
 }

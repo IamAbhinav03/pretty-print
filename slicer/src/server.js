@@ -4,7 +4,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 
 import { runCli, cliVersion } from "./cli.js";
-import { listPresets, materializePreset, reloadPresets } from "./presets.js";
+import { ENGINES, listCatalogue, listPresets, materializePreset, presetsFor, reloadPresets } from "./presets.js";
 import { createProgress, createTiming } from "./progress.js";
 import { readSliceInfo } from "./threemf.js";
 import { moved, movement, readArranged } from "./arrange.js";
@@ -123,6 +123,16 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+/** Which slicer a request is for: Bambu Studio unless it says Orca. */
+function engineOf(body) {
+  const engine = body?.engine ?? "bambu";
+  if (!ENGINES.includes(engine)) throw Object.assign(new Error(`Unknown slicer "${engine}"`), { status: 400 });
+  return engine;
+}
+
+/** The plate type, which only Bambu Studio's CLI takes. */
+const bedArgs = (engine, bedType) => (engine === "bambu" ? ["--curr-bed-type", bedType] : []);
+
 /**
  * The CLI's own report of a run (outputdir/result.json): return code, error
  * string, and per plate the filament use, feature times and object boxes.
@@ -151,7 +161,8 @@ function lastLines(output, n = 12) {
  * The model is sliced as uploaded (no auto-orient), so the number matches
  * what the member is looking at.
  */
-async function estimate({ file, machine, process: proc, filament, bedType }) {
+async function estimate({ file, machine, process: proc, filament, bedType, engine: asked }) {
+  const engine = engineOf({ engine: asked });
   const input = dataPath(file);
   if (!fs.existsSync(input)) throw Object.assign(new Error("Model file not found"), { status: 404 });
 
@@ -169,15 +180,15 @@ async function estimate({ file, machine, process: proc, filament, bedType }) {
       "--debug", "2",
       "--arrange", "1",
       "--ensure-on-bed",
-      "--load-settings", `${materializePreset(presets.machine)};${materializePreset(presets.process)}`,
-      "--load-filaments", materializePreset(presets.filament),
-      "--curr-bed-type", presets.bedType,
+      "--load-settings", `${materializePreset(presets.machine, {}, engine)};${materializePreset(presets.process, {}, engine)}`,
+      "--load-filaments", materializePreset(presets.filament, {}, engine),
+      ...bedArgs(engine, presets.bedType),
       "--slice", "0",
       "--outputdir", work,
       "--export-3mf", "estimate.3mf",
       input,
     ];
-    const run = await runCli(args, { cwd: work, timeoutMs: 10 * 60_000 });
+    const run = await runCli(args, { cwd: work, timeoutMs: 10 * 60_000, engine });
     const out = path.join(work, "estimate.3mf");
     if (run.code !== 0 || !fs.existsSync(out)) {
       throw Object.assign(new Error(`Slicer exited with ${run.code ?? run.signal}`), {
@@ -247,6 +258,7 @@ async function slicePlate(body, job) {
   const output = String(body.output ?? `plates/${crypto.randomUUID()}.3mf`);
   if (!OUTPUT_RE.test(output)) throw Object.assign(new Error("output must be plates/<name>.3mf"), { status: 400 });
   const arrange = body.arrange !== false;
+  const engine = engineOf(body);
 
   const work = path.join(WORK_DIR, `slice-${crypto.randomUUID()}`);
   fs.mkdirSync(work, { recursive: true });
@@ -280,9 +292,9 @@ async function slicePlate(body, job) {
       "--debug", "4",
       "--arrange", spread ? "1" : "0",
       "--ensure-on-bed",
-      "--load-settings", `${materializePreset(body.machine)};${materializePreset(body.process, overrides)}`,
-      "--load-filaments", filaments.map((f) => materializePreset(f)).join(";"),
-      "--curr-bed-type", body.bedType ?? ESTIMATE_DEFAULTS.bedType,
+      "--load-settings", `${materializePreset(body.machine, {}, engine)};${materializePreset(body.process, overrides, engine)}`,
+      "--load-filaments", filaments.map((f) => materializePreset(f, {}, engine)).join(";"),
+      ...bedArgs(engine, body.bedType ?? ESTIMATE_DEFAULTS.bedType),
       "--slice", "0",
       "--outputdir", work,
       "--export-3mf", "plate.3mf",
@@ -290,7 +302,7 @@ async function slicePlate(body, job) {
     if (new Set(slots).size > 1) args.push("--allow-multicolor-oneplate");
     args.push(input);
 
-    const run = await runCli(args, { cwd: work, timeoutMs: 30 * 60_000, onOutput: (l) => job.progress.feed(l) });
+    const run = await runCli(args, { cwd: work, timeoutMs: 30 * 60_000, onOutput: (l) => job.progress.feed(l), engine });
     const out = path.join(work, "plate.3mf");
     if (run.code !== 0 || !fs.existsSync(out)) {
       const result = readResult(work);
@@ -350,6 +362,7 @@ async function arrangePlate(body) {
   if (objects.length > 200) throw Object.assign(new Error("Too many objects to arrange"), { status: 400 });
   if (!body.machine) throw Object.assign(new Error("machine is required"), { status: 400 });
   const rotate = body.rotate === true;
+  const engine = engineOf(body);
 
   const work = path.join(WORK_DIR, `arrange-${crypto.randomUUID()}`);
   fs.mkdirSync(work, { recursive: true });
@@ -374,14 +387,14 @@ async function arrangePlate(body) {
       "--orient", "0",
       // Rotation is on unless told otherwise, and only the "=" form can turn it off.
       `--allow-rotations=${rotate ? 1 : 0}`,
-      "--load-settings", `${materializePreset(body.machine)};${materializePreset(body.process ?? ESTIMATE_DEFAULTS.process)}`,
-      "--load-filaments", materializePreset(body.filament ?? ESTIMATE_DEFAULTS.filament),
-      "--curr-bed-type", body.bedType ?? ESTIMATE_DEFAULTS.bedType,
+      "--load-settings", `${materializePreset(body.machine, {}, engine)};${materializePreset(body.process ?? ESTIMATE_DEFAULTS.process, {}, engine)}`,
+      "--load-filaments", materializePreset(body.filament ?? ESTIMATE_DEFAULTS.filament, {}, engine),
+      ...bedArgs(engine, body.bedType ?? ESTIMATE_DEFAULTS.bedType),
       "--outputdir", work,
       "--export-3mf", "arranged.3mf",
       input,
     ];
-    const run = await runCli(args, { cwd: work, timeoutMs: 2 * 60_000 });
+    const run = await runCli(args, { cwd: work, timeoutMs: 2 * 60_000, engine });
     const out = path.join(work, "arranged.3mf");
     if (run.code !== 0 || !fs.existsSync(out)) {
       throw Object.assign(new Error(`Slicer exited with ${run.code ?? run.signal}`), { status: 422, detail: lastLines(run.output) });
@@ -422,12 +435,18 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://slicer");
   try {
     if (req.method === "GET" && url.pathname === "/health") {
-      versionCache ??= await cliVersion();
-      return send(res, 200, { ok: Boolean(versionCache), version: versionCache, queued: line.length });
+      versionCache ??= { bambu: await cliVersion("bambu"), orca: await cliVersion("orca") };
+      return send(res, 200, { ok: Boolean(versionCache.bambu && versionCache.orca), version: versionCache.bambu, versions: versionCache, queued: line.length });
     }
     if (req.method === "GET" && url.pathname === "/presets") {
       if (url.searchParams.has("reload")) reloadPresets();
+      // With a machine: what goes with that one printer. Without: the old list for the H2C and P2S.
+      const machine = url.searchParams.get("machine");
+      if (machine) return send(res, 200, presetsFor(machine, engineOf({ engine: url.searchParams.get("engine") ?? undefined })));
       return send(res, 200, listPresets());
+    }
+    if (req.method === "GET" && url.pathname === "/catalogue") {
+      return send(res, 200, listCatalogue());
     }
     if (req.method === "POST" && url.pathname === "/estimate") {
       const body = await readBody(req);
