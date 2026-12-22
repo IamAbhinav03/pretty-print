@@ -18,6 +18,8 @@ export type JobMenuActions = {
   reject: () => void;
   /** Tick (true) or untick (false) the print for a plate. */
   pick: (on: boolean) => void;
+  /** Ask to mark a plate failed: the printer said it finished, but it did not. */
+  failPlate?: (code: string) => void;
 };
 
 /** A print's row: open it, approve it, plate it (or print it again), tick it, copy its code, reject it. */
@@ -26,6 +28,8 @@ export function jobMenu(job: JobView, picked: Checked, act: JobMenuActions): Men
   const waiting = job.parts.filter((p) => hasWaiting(job, p));
   const again = job.parts.filter((p) => canPlate(job, p));
   const out = job.parts.filter((p) => p.rejected).length;
+  const printedOn = [...new Set(job.parts.flatMap((p) => p.copies.filter((c) => c.state === "printed" && c.plate).map((c) => c.plate!.code)))];
+  const failPlate = act.failPlate;
   return [
     { label: "Open", icon: "eye", onSelect: act.open },
     job.state === "review" && { label: out > 0 ? `Approve the other ${plural(job.parts.length - out, "file")}` : "Approve", icon: "check", onSelect: act.approve },
@@ -37,6 +41,7 @@ export function jobMenu(job: JobView, picked: Checked, act: JobMenuActions): Men
       : { label: "Select", icon: "check", onSelect: () => act.pick(true), disabled: jobLock(job) },
     { kind: "separator" },
     { kind: "copy", label: `Copy ${job.code}`, icon: "copy", text: job.code },
+    ...(failPlate ? printedOn.map((code): MenuEntry => ({ label: `Mark ${code} failed…`, icon: "warning", danger: true, onSelect: () => failPlate(code) })) : []),
     { kind: "separator" },
     (job.state === "review" || job.state === "active") && { label: "Reject…", icon: "x", danger: true, onSelect: act.reject, disabled: rejectPrintLock(job) },
   ];

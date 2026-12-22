@@ -331,8 +331,8 @@ export const useUpdatePlate = () =>
 
 /** Set a plate's status by hand; "cancelled" takes it apart. No printer starts or stops. */
 export const usePlateStatus = () =>
-  usePlateChange(({ code, status }: { code: string; status: SettablePlateStatus }) =>
-    request<PlateDetail>(`/plates/${encodeURIComponent(code)}/status`, { method: "PATCH", json: { status } }),
+  usePlateChange(({ code, status, reason }: { code: string; status: SettablePlateStatus; reason?: string }) =>
+    request<PlateDetail>(`/plates/${encodeURIComponent(code)}/status`, { method: "PATCH", json: { status, ...(reason ? { reason } : {}) } }),
   );
 
 /** Take a plate apart: its copies go back to waiting. Not while it prints, nor once printed. */

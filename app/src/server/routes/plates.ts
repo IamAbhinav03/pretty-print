@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 
@@ -6,7 +6,7 @@ import { getLink } from "@server/bambu/monitor";
 import { PRINTER_PICTURE, pngSize, printerPictureProblem } from "@server/bambu/printer-picture";
 import { sendCommand } from "@server/bambu/send";
 import { db } from "@server/db";
-import { plateObjects, plateParts, plates } from "@server/db/schema";
+import { jobParts, jobs, plateObjects, plateParts, plates } from "@server/db/schema";
 import { ArrangeBody, arrangeOnBed } from "@server/arrange";
 import { announce } from "@server/events";
 import { HttpError, adminOnly, body, notFound, sendFile, viewer } from "@server/http";
@@ -84,7 +84,11 @@ const PlateInput = z
   .refine((p) => p.after !== "send" || p.send, { message: "Say how to start the print: which spool, and the checks before it starts.", path: ["send"] }) satisfies z.ZodType<NewPlateInput, unknown>;
 
 const NewPlates = z.object({ plates: z.array(PlateInput).min(1, "Make at least one plate.").max(12, "12 plates at most at once.") }) satisfies z.ZodType<NewPlatesInput, unknown>;
-const NewStatus = z.object({ status: z.enum(SETTABLE_PLATE_STATUSES) }) satisfies z.ZodType<PlateStatusInput, unknown>;
+const NewStatus = z.object({
+  status: z.enum(SETTABLE_PLATE_STATUSES),
+  /** Why a plate failed, for the printer's last-print line. Only read when the status is "failed". */
+  reason: z.string().trim().max(300, "Keep the reason shorter: 300 characters at most.").optional(),
+}) satisfies z.ZodType<PlateStatusInput, unknown>;
 const Rename = z.object({ name: z.string().max(200, "Keep the name shorter.") }) satisfies z.ZodType<PlateRename, unknown>;
 /** Slicing a plate that is not sliced; with `send`, it goes to its printer once sliced. The body may be empty. */
 const Slice = z.object({ send: Send.optional() }).nullish() satisfies z.ZodType<SliceInput | null | undefined, unknown>;
@@ -256,7 +260,7 @@ export const plateRoutes = new Hono()
   /** An admin sets a plate's status directly; its copies follow. No printer starts or stops. */
   .patch("/:code/status", async (c) => {
     const plate = await need(c);
-    const { status } = await body(c, NewStatus);
+    const { status, reason } = await body(c, NewStatus);
     if (plate.status === "cancelled") throw new HttpError(409, "This plate was taken apart. Make a new one.");
     if (status === plate.status) return c.json(toPlateDetail(plate));
     if (status === "cancelled") {
@@ -277,9 +281,30 @@ export const plateRoutes = new Hono()
             // Printed by hand, perhaps: an old slicing error no longer says anything.
             ...(status === "printing" ? { sentAt: plate.sentAt ?? new Date(), finishedAt: null, error: null, errorDetail: null } : {}),
             ...(status === "printed" ? { finishedAt: new Date(), progress: null, error: null, errorDetail: null } : {}),
-            ...(status === "failed" ? { finishedAt: new Date(), progress: null, ...(plate.outputPath && !plate.printError ? { printError: "Marked as failed by an admin." } : {}) } : {}),
+            ...(status === "failed"
+              ? {
+                  finishedAt: new Date(),
+                  progress: null,
+                  // A reason that is given replaces an older one.
+                  ...(reason ? { printError: reason } : plate.outputPath && !plate.printError ? { printError: "Marked as failed by an admin." } : {}),
+                }
+              : {}),
           })
           .where(eq(plates.id, plate.id));
+        // A print the printer reported as finished was marked done; it failed, so it is back in the queue.
+        if (status === "failed" && (locked.status === "printed" || locked.status === "printing")) {
+          const done = await tx
+            .selectDistinct({ id: jobs.id })
+            .from(plateObjects)
+            .innerJoin(jobParts, eq(jobParts.id, plateObjects.partId))
+            .innerJoin(jobs, eq(jobs.id, jobParts.jobId))
+            .where(and(eq(plateObjects.plateId, plate.id), eq(plateObjects.extra, false), eq(jobs.state, "done")));
+          if (done.length > 0)
+            await tx
+              .update(jobs)
+              .set({ state: "active", stateChangedAt: new Date() })
+              .where(inArray(jobs.id, done.map((j) => j.id)));
+        }
       });
     }
     announce("plates", "jobs", "queue");

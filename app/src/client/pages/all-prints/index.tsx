@@ -16,6 +16,8 @@ import { useToast } from "@client/ui/toast";
 import { JobDrawer } from "./job-drawer";
 import { jobMenu } from "./menu";
 import { DEFAULT_FILTER, useListParams, useSearchText } from "./params";
+import { FailPlateDialog } from "@client/pages/plates/fail-plate";
+
 import { RejectDialog, type RejectTarget } from "./reject";
 import { jobLock, plural } from "./rules";
 import { useSelection } from "./selection";
@@ -68,6 +70,7 @@ export default function AllPrints() {
   const columns = useMemo(() => jobColumns(draw), [draw]);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [rejecting, setRejecting] = useState<RejectTarget[] | null>(null);
+  const [failing, setFailing] = useState<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
 
   const clearFilters = () => {
@@ -100,6 +103,7 @@ export default function AllPrints() {
       approve: () => approve(job),
       reject: () => setRejecting([{ code: job.code, title: job.title, owner: job.owner.name }]),
       pick: (on) => selection.toggleJob(job, on, false),
+      failPlate: setFailing,
     });
 
   const empty = filtered ? (
@@ -236,6 +240,7 @@ export default function AllPrints() {
         onReject={(job) => setRejecting([job])}
       />
 
+      <FailPlateDialog plates={failing ? [{ code: failing }] : []} open={failing != null} onClose={() => setFailing(null)} />
       <RejectDialog jobs={rejecting} onClose={() => setRejecting(null)} onRejected={(codes) => selection.drop(codes)} />
     </Page>
   );

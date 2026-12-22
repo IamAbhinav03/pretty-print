@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
-import { RequestError, plateFileUrl, usePlate, usePlateStatus, usePrinters } from "@client/lib/api";
+import {
+  RequestError,
+  plateFileUrl,
+  usePlate,
+  usePlateStatus,
+  usePrinters,
+} from "@client/lib/api";
 import { PlateBadge, Tag } from "@client/ui/badge";
 import { Button, ButtonLink } from "@client/ui/button";
 import { useContextMenu } from "@client/ui/context-menu";
@@ -15,6 +21,7 @@ import { useToast } from "@client/ui/toast";
 import type { PlateDetail } from "@shared/api";
 import type { SettablePlateStatus } from "@shared/status";
 
+import { FailPlateDialog } from "../plates/fail-plate";
 import { platePageMenu } from "../plates/menu";
 import { keepPrinterPicture } from "../plates/printer-picture";
 import { PlateFacts } from "./facts";
@@ -28,7 +35,10 @@ import { PlateStage } from "./stage";
 import { objects } from "./words";
 
 const back = (
-  <Link to="/plates" className="inline-flex items-center gap-1 text-quiet no-underline hover:text-text">
+  <Link
+    to="/plates"
+    className="inline-flex items-center gap-1 text-quiet no-underline hover:text-text"
+  >
     <PixelIcon name="left" size={12} />
     Plates
   </Link>
@@ -43,7 +53,9 @@ export default function PlatePage() {
   if (plate.data) return <Plate plate={plate.data} />;
 
   if (plate.error) {
-    const gone = plate.error instanceof RequestError && (plate.error.status === 404 || plate.error.status === 400);
+    const gone =
+      plate.error instanceof RequestError &&
+      (plate.error.status === 404 || plate.error.status === 400);
     return (
       <Page title="Plate" kicker={back} scene="plates">
         <Card className="p-6">
@@ -57,14 +69,19 @@ export default function PlatePage() {
                 </ButtonLink>
               }
             >
-              The code may have a typo, or the link is from somewhere else. Plate codes look like P-4HD2Q.
+              The code may have a typo, or the link is from somewhere else.
+              Plate codes look like P-4HD2Q.
             </EmptyState>
           ) : (
             <EmptyState
               art="error"
               title="Could not get this plate"
               action={
-                <Button icon="refresh" busy={plate.isFetching && "Trying"} onClick={() => void plate.refetch()}>
+                <Button
+                  icon="refresh"
+                  busy={plate.isFetching && "Trying"}
+                  onClick={() => void plate.refetch()}
+                >
                   Try again
                 </Button>
               }
@@ -78,8 +95,17 @@ export default function PlatePage() {
   }
 
   return (
-    <Page title={shown} mono kicker={back} scene="plates" lead="Getting the plate…">
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]" aria-busy>
+    <Page
+      title={shown}
+      mono
+      kicker={back}
+      scene="plates"
+      lead="Getting the plate…"
+    >
+      <div
+        className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]"
+        aria-busy
+      >
         <Card className="grid h-[clamp(260px,68vw,440px)] place-items-center !bg-well lg:h-[520px]">
           <EmptyState art="loading" title="Laying out the plate" size="s" />
         </Card>
@@ -138,7 +164,9 @@ function Plate({ plate }: { plate: PlateDetail }) {
               <PlateBadge status={plate.status} />
               {plate.demo && <Tag>Demo</Tag>}
               <span>
-                {objects(plate.objectCount)} from {prints === 1 ? "1 print" : `${prints} prints`}, on the {plate.printer.name}.
+                {objects(plate.objectCount)} from{" "}
+                {prints === 1 ? "1 print" : `${prints} prints`}, on the{" "}
+                {plate.printer.name}.
               </span>
             </span>
           </span>
@@ -153,7 +181,11 @@ function Plate({ plate }: { plate: PlateDetail }) {
               </ButtonLink>
             )}
             {plate.hasFile && (
-              <ButtonLink href={plateFileUrl(plate.code)} download icon="download">
+              <ButtonLink
+                href={plateFileUrl(plate.code)}
+                download
+                icon="download"
+              >
                 Download
               </ButtonLink>
             )}
@@ -161,13 +193,23 @@ function Plate({ plate }: { plate: PlateDetail }) {
         }
       >
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-          <Card {...menu} className="relative h-[clamp(420px,112vw,580px)] overflow-hidden !bg-well lg:h-auto lg:min-h-[600px]">
+          <Card
+            {...menu}
+            className="relative h-[clamp(420px,112vw,580px)] overflow-hidden !bg-well lg:h-auto lg:min-h-[600px]"
+          >
             <PlateStage plate={plate} />
           </Card>
           <div {...around} className="flex min-w-0 flex-col gap-5">
             <NowCard plate={plate} />
             <Card className="p-5 sm:p-6">
-              <Section title="On this plate" aside={<span className="tnum text-[0.84rem] text-quiet">{objects(plate.objectCount)}</span>}>
+              <Section
+                title="On this plate"
+                aside={
+                  <span className="tnum text-[0.84rem] text-quiet">
+                    {objects(plate.objectCount)}
+                  </span>
+                }
+              >
                 <PlateObjects plate={plate} />
               </Section>
             </Card>
@@ -205,14 +247,22 @@ function SendWhenAsked({ plate }: { plate: PlateDetail }) {
     );
   }, [asked, plate.status, plate.demo]);
 
-  return <SendDialog plate={plate} printer={printers.data?.find((p) => p.id === plate.printer.id)} open={open} onClose={() => setOpen(false)} />;
+  return (
+    <SendDialog
+      plate={plate}
+      printer={printers.data?.find((p) => p.id === plate.printer.id)}
+      open={open}
+      onClose={() => setOpen(false)}
+    />
+  );
 }
 
 const SAID: Record<SettablePlateStatus, (code: string) => string> = {
   ready: (code) => `${code} is ready to print.`,
   printing: (code) => `${code} is marked as printing.`,
   printed: (code) => `${code} is printed. Its copies count as printed.`,
-  failed: (code) => `${code} is marked as failed. Its copies are waiting again.`,
+  failed: (code) =>
+    `${code} is marked as failed. Its copies are waiting again.`,
   cancelled: (code) => `${code} is taken apart.`,
 };
 
@@ -220,10 +270,14 @@ const SAID: Record<SettablePlateStatus, (code: string) => string> = {
 function StatusMenu({ plate }: { plate: PlateDetail }) {
   const toast = useToast();
   const change = usePlateStatus();
+  const [failing, setFailing] = useState(false);
   if (plate.status === "cancelled") return null;
 
   const dot = (status: SettablePlateStatus) => (
-    <span aria-hidden className={`size-[10px] flex-none rounded-full border-[1.5px] border-ink ${TONE_CLASS[PLATE_TONE[status]].dot}`} />
+    <span
+      aria-hidden
+      className={`size-[10px] flex-none rounded-full border-[1.5px] border-ink ${TONE_CLASS[PLATE_TONE[status]].dot}`}
+    />
   );
   const sliced = plate.hasFile || plate.demo;
   const options: Option<SettablePlateStatus>[] = [
@@ -253,23 +307,32 @@ function StatusMenu({ plate }: { plate: PlateDetail }) {
     .map((o) => ({ ...o, lead: dot(o.value) }));
 
   return (
-    <Select
-      label="Change status"
-      hideLabel
-      placeholder={change.isPending ? "Changing…" : "Change status"}
-      value={null}
-      disabled={change.isPending}
-      options={options}
-      className="w-[11.5rem]"
-      onChange={(status) =>
-        change.mutate(
-          { code: plate.code, status },
-          {
-            onSuccess: () => toast.say(SAID[status](plate.code)),
-            onError: (error) => toast.oops(error),
-          },
-        )
-      }
-    />
+    <>
+      <FailPlateDialog
+        plates={[{ code: plate.code, name: plate.name }]}
+        open={failing}
+        onClose={() => setFailing(false)}
+      />
+      <Select
+        label="Change status"
+        hideLabel
+        placeholder={change.isPending ? "Changing…" : "Change status"}
+        value={null}
+        disabled={change.isPending}
+        options={options}
+        className="w-[11.5rem]"
+        onChange={(status) =>
+          status === "failed"
+            ? setFailing(true)
+            : change.mutate(
+                { code: plate.code, status },
+                {
+                  onSuccess: () => toast.say(SAID[status](plate.code)),
+                  onError: (error) => toast.oops(error),
+                },
+              )
+        }
+      />
+    </>
   );
 }

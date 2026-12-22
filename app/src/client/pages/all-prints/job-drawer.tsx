@@ -18,6 +18,8 @@ import { Fact, Skeleton } from "@client/ui/surface";
 import { Tabs, Tip } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
 
+import { FailPlateDialog, type FailablePlate } from "@client/pages/plates/fail-plate";
+
 import { PartEditor } from "./part-editor";
 import type { RejectTarget } from "./reject";
 import { canPlate, hasWaiting, plural, rejectLock, rejectPrintLock } from "./rules";
@@ -391,9 +393,11 @@ function groupCopies(copies: CopyView[]) {
 }
 
 function Copies({ copies }: { copies: CopyView[] }) {
+  const [failing, setFailing] = useState<string | null>(null);
   if (copies.length === 0) return null;
   return (
     <div>
+      <FailPlateDialog plates={failing ? [{ code: failing }] : []} open={failing != null} onClose={() => setFailing(null)} />
       <div className="mb-1.5 text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-faint">Where each copy is</div>
       <ul className="divide-y divide-rule/70 border-y border-rule/70">
         {groupCopies(copies).map(({ from, to, copy }) => {
@@ -409,6 +413,11 @@ function Copies({ copies }: { copies: CopyView[] }) {
                 <span className="flex items-center gap-1.5 text-quiet">
                   {copy.state === "planned" ? "" : "on"} <PlateLink code={copy.plate.code} />
                 </span>
+              )}
+              {copy.state === "printed" && copy.plate && (
+                <Button kind="ghost" size="s" className="ml-auto" title={`Mark ${copy.plate.code} as failed`} onClick={() => setFailing(copy.plate!.code)}>
+                  It failed
+                </Button>
               )}
             </li>
           );
@@ -458,7 +467,15 @@ function Actions({ job, onReject }: { job: JobView; onReject: (job: RejectTarget
   const navigate = useNavigate();
   const update = useUpdateJob();
   const [doing, setDoing] = useState<Move | null>(null);
-  useEffect(() => setDoing(null), [job.code]);
+  const [failing, setFailing] = useState(false);
+  useEffect(() => {
+    setDoing(null);
+    setFailing(false);
+  }, [job.code]);
+  // Every plate a copy was printed on: a plate the printer called finished may not have been.
+  const printedOn: FailablePlate[] = [];
+  for (const part of job.parts)
+    for (const copy of part.copies) if (copy.state === "printed" && copy.plate && !printedOn.some((p) => p.code === copy.plate!.code)) printedOn.push({ code: copy.plate.code });
 
   const setState = (state: Move) => {
     setDoing(state);
@@ -532,9 +549,20 @@ function Actions({ job, onReject }: { job: JobView; onReject: (job: RejectTarget
     );
   }
 
+  // Done only because every copy printed: say so if the printer was wrong.
+  const failed = job.status === "done" && printedOn.length > 0 && (
+    <>
+      <Button icon="warning" title="The printer said it finished, but it did not come out right" onClick={() => setFailing(true)}>
+        It failed…
+      </Button>
+      <FailPlateDialog plates={printedOn} open={failing} onClose={() => setFailing(false)} />
+    </>
+  );
+
   return (
     <>
       <RejectPrintButton job={job} onReject={onReject} />
+      {failed}
       {job.status !== "done" && (
         <Button icon="check" onClick={() => setState("done")} busy={doing === "done" && "Marking"}>
           Mark done

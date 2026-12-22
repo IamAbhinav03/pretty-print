@@ -1,11 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 
 import { keys } from "@client/lib/api";
+import { FailPlateDialog } from "@client/pages/plates/fail-plate";
 import { keepPrinterPicture } from "@client/pages/plates/printer-picture";
 
 import { Badge } from "@client/ui/badge";
+import { Button } from "@client/ui/button";
 import { FilamentChip } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { PercentBar } from "@client/ui/progress";
@@ -86,6 +88,7 @@ function Stats({ job, extra }: { job: PrinterJobView; extra?: string[] }) {
 export function JobSection({ printer }: { printer: PrinterView }) {
   const shown = jobShownOf(printer);
   const online = onlineOf(printer.live);
+  const [failing, setFailing] = useState(false);
   const paused = online?.gcodeState === "PAUSE";
 
   if (shown.kind === "none") {
@@ -161,10 +164,16 @@ export function JobSection({ printer }: { printer: PrinterView }) {
           {end.word}
         </Badge>
       </div>
+      <FailPlateDialog plates={[{ code: job.code, name: job.name }]} open={failing} onClose={() => setFailing(false)} />
       <div className="px mt-2.5 flex gap-4 bg-well p-4 [--px-c:var(--color-rule)]">
         <Picture job={job} />
         <div className="min-w-0 flex-1">
           <Who job={job} />
+          {done && (
+            <Button kind="ghost" size="s" className="mt-1" title="The printer said it finished, but it did not come out right" onClick={() => setFailing(true)}>
+              It failed
+            </Button>
+          )}
           <Stats job={job} extra={[when(job.finishedAt) && `${end.word} ${when(job.finishedAt)}`, took != null ? `Took ${formatDuration(took)}` : null].filter((x): x is string => Boolean(x))} />
         </div>
       </div>

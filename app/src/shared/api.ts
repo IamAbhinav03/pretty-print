@@ -339,7 +339,11 @@ export type NewPlatesInput = { plates: NewPlateInput[] };
 /** Edit: the whole plate as it should be now. It is sliced again, unless `after` is "save". */
 export type PlateUpdate = NewPlateInput;
 
-export type PlateStatusInput = { status: SettablePlateStatus };
+export type PlateStatusInput = {
+  status: SettablePlateStatus;
+  /** Why it failed (300 characters at most). Only used with "failed". */
+  reason?: string;
+};
 export type SendInput = { amsTray: number | null; bedLevelling: boolean; flowCali: boolean; timelapse: boolean };
 /** PATCH /plates/:code. Blank is "Untitled"; a name in use gets " (1)", " (2)"… */
 export type PlateRename = { name: string };
