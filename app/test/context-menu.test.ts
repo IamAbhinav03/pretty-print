@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { jobMenu, partMenu, plateLink } from "@client/pages/all-prints/menu";
+import { rejectLock } from "@client/pages/all-prints/rules";
 import { bedMenu, keyWords, objectMenu } from "@client/pages/plate-builder/menus";
 import { PRINT_WORDS, plateCardMenu, plateJobMenu, platePageMenu, platePartMenu } from "@client/pages/plates/menu";
 import {
@@ -354,5 +355,51 @@ describe("the plates' menus", () => {
     expect(find(plateJobMenu("J-AAAAA"), "Open in All prints")).toMatchObject({ to: "/prints?job=J-AAAAA" });
     // A part row inside the print: its code, then the print's own menu.
     expect(labels(joinMenus([platePartMenu("J-AAAAA-2"), plateJobMenu("J-AAAAA")]))).toEqual(["Copy J-AAAAA-2", "—", "Open in All prints", "—", "Copy J-AAAAA"]);
+  });
+});
+
+describe("printed by hand and rejecting one file, from the All prints menus", () => {
+  const more = () => ({ ...jobActions(), byHand: vi.fn(), rejectFile: vi.fn() });
+
+  it("a print in the queue offers its count by hand, at a part with copies waiting", () => {
+    const j = job("J-AAAAA", "active", [part("J-AAAAA", 1, { printed: 1 }), part("J-AAAAA", 2, { waiting: 2 })]);
+    const a = more();
+    (find(jobMenu(j, false, a), "Printed by hand…") as { onSelect: () => void }).onSelect();
+    expect(a.byHand).toHaveBeenCalledWith(j.parts[1]);
+  });
+  it("no count by hand in review, or with nothing left off a plate", () => {
+    expect(find(jobMenu(job("J-AAAAA", "review", [part("J-AAAAA", 1, { waiting: 2 })]), false, more()), "Printed by hand…")).toBeUndefined();
+    expect(find(jobMenu(job("J-AAAAA", "active", [part("J-AAAAA", 1, { planned: 2 })]), false, more()), "Printed by hand…")).toBeUndefined();
+    // Already marked by hand: it can still be changed.
+    expect(find(jobMenu(job("J-AAAAA", "active", [part("J-AAAAA", 1, { printed: 2 }, { printedByHand: 2 })]), false, more()), "Printed by hand…")).toBeDefined();
+  });
+  it("lists each file to reject on its own, and says why one cannot be", () => {
+    const j = job("J-AAAAA", "active", [part("J-AAAAA", 1, { waiting: 1 }), part("J-AAAAA", 2, { planned: 1 })]);
+    const a = more();
+    const items = jobMenu(j, false, a);
+    expect(labels(tidyMenu(items))).toContain("[Reject one file]");
+    expect(find(items, "thing-2.stl…")?.disabled).toMatch(/on a plate/);
+    (find(items, "thing-1.stl…") as { onSelect: () => void }).onSelect();
+    expect(a.rejectFile).toHaveBeenCalledWith(j.parts[0]);
+  });
+  it("a single file is rejected with the whole print, not listed", () => {
+    const j = job("J-AAAAA", "review", [part("J-AAAAA", 1, { waiting: 1 })]);
+    expect(labels(tidyMenu(jobMenu(j, false, more())))).not.toContain("[Reject one file]");
+  });
+  it("many files: one entry that opens the print", () => {
+    const j = job("J-AAAAA", "review", Array.from({ length: 8 }, (_, i) => part("J-AAAAA", i + 1, { waiting: 1 })));
+    expect(find(jobMenu(j, false, more()), "Reject one file…")).toBeDefined();
+  });
+  it("a part's row: count by hand and reject just that file", () => {
+    const j = job("J-AAAAA", "active", [part("J-AAAAA", 1, { waiting: 1 }), part("J-AAAAA", 2, { printed: 1 })]);
+    const act = { byHand: vi.fn(), reject: vi.fn() };
+    expect(labels(tidyMenu(partMenu(j, j.parts[0]!, false, vi.fn(), act)))).toEqual(["Select", "Add this part to a plate", "Printed by hand…", "—", "Copy J-AAAAA-1", "—", "Reject file…"]);
+    // A copy printed on a plate holds the file, as the server says.
+    expect(find(partMenu(j, j.parts[1]!, false, vi.fn(), act), "Reject file…")?.disabled).toMatch(/on a plate/);
+    expect(find(partMenu(j, j.parts[1]!, false, vi.fn(), act), "Printed by hand…")?.disabled).toBe("Every copy is on a plate");
+  });
+  it("copies on failed or taken-apart plates do not hold the file", () => {
+    const p = part("J-AAAAA", 1, { waiting: 1 }, { copies: [{ state: "waiting", plate: { code: "P-CCCCC", status: "failed" }, objectCode: null }] });
+    expect(rejectLock({ state: "active" }, p)).toBeNull();
   });
 });

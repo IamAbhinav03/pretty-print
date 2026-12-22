@@ -1,5 +1,5 @@
 import type { JobView, PartView } from "@shared/api";
-import type { Counts } from "@shared/progress";
+import { PLATE_COUNTS_AS, type Counts } from "@shared/progress";
 
 /*
  * What an admin may do with a job or part, and the plain reason when not.
@@ -72,9 +72,26 @@ export function rejectPrintLock(job: Pick<JobView, "state" | "counts">): string 
 export function rejectLock(job: Pick<JobView, "state">, part: Pick<PartView, "copies">): string | null {
   if (job.state === "done") return "The print is marked done";
   if (job.state === "withdrawn") return "The print is cancelled";
-  const n = part.copies.filter((c) => c.plate).length;
+  // Only plates that hold a copy (planned, printing or printed) keep the file; failed and taken-apart ones do not, nor copies printed by hand.
+  const n = part.copies.filter((c) => c.plate && PLATE_COUNTS_AS[c.plate.status]).length;
   if (n > 0) return `${n === 1 ? "A copy is" : `${n} copies are`} on a plate. Take ${n === 1 ? "it" : "them"} off first.`;
   return null;
 }
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * Copies of a part that could be marked printed by hand (made outside the
+ * portal): those already marked, plus those not on a plate yet.
+ */
+export const handRoom = (part: Pick<PartView, "printedByHand" | "counts">) => part.printedByHand + part.counts.waiting;
+
+/** Why copies of this part cannot be marked printed by hand, or null if they can. */
+export function handLock(job: Pick<JobView, "state">, part: Pick<Part, "rejected">): string | null {
+  if (job.state === "review") return "In review: approve it first";
+  if (job.state === "rejected" || job.state === "sent_back") return "The print is rejected";
+  if (job.state === "withdrawn") return "The print is cancelled";
+  if (job.state === "done") return "The print is marked done";
+  if (part.rejected) return "This file was rejected";
+  return null;
+}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
-import type { JobView } from "@shared/api";
+import type { JobView, PartView } from "@shared/api";
 import { JOB_FILTER_LABEL, type JobFilter } from "@shared/progress";
 import { useJobs, useUpdateJob } from "@client/lib/api";
 import { Button } from "@client/ui/button";
@@ -13,7 +13,7 @@ import { Page } from "@client/ui/shell";
 import { Card } from "@client/ui/surface";
 import { useToast } from "@client/ui/toast";
 
-import { JobDrawer } from "./job-drawer";
+import { JobDrawer, type DrawerFocus } from "./job-drawer";
 import { jobMenu } from "./menu";
 import { DEFAULT_FILTER, useListParams, useSearchText } from "./params";
 import { FailPlateDialog } from "@client/pages/plates/fail-plate";
@@ -71,6 +71,12 @@ export default function AllPrints() {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [rejecting, setRejecting] = useState<RejectTarget[] | null>(null);
   const [failing, setFailing] = useState<string | null>(null);
+  // A menu asked for one part of a print: open it there, at the count by hand or the reject form.
+  const [focus, setFocus] = useState<DrawerFocus | null>(null);
+  const openAt = (job: JobView, part: PartView, what: DrawerFocus["what"]) => {
+    setFocus({ part: part.code, what, at: Date.now() });
+    set({ job: job.code }, { replace: true });
+  };
   const top = useRef<HTMLDivElement>(null);
 
   const clearFilters = () => {
@@ -104,6 +110,8 @@ export default function AllPrints() {
       reject: () => setRejecting([{ code: job.code, title: job.title, owner: job.owner.name }]),
       pick: (on) => selection.toggleJob(job, on, false),
       failPlate: setFailing,
+      byHand: (part) => openAt(job, part, "hand"),
+      rejectFile: (part) => openAt(job, part, "reject"),
     });
 
   const empty = filtered ? (
@@ -195,7 +203,7 @@ export default function AllPrints() {
               label: (j) => `Pick ${j.code}, ${j.title}, for a plate`,
               disabled: jobLock,
             }}
-            subRows={(j) => partRows(j, selection, draw)}
+            subRows={(j) => partRows(j, selection, draw, (p) => ({ byHand: () => openAt(j, p, "hand"), reject: () => openAt(j, p, "reject") }))}
           />
           {jobs.data && rows.length > 0 && (
             <Pager
@@ -236,6 +244,7 @@ export default function AllPrints() {
       <JobDrawer
         code={params.job}
         seed={rows.find((r) => r.code === params.job)}
+        focus={focus}
         onClose={() => set({ job: null }, { replace: true })}
         onReject={(job) => setRejecting([job])}
       />

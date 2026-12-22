@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router";
 
 import type { CopyView, JobView, PartView } from "@shared/api";
 import { formatBytes, formatGrams, formatSize, placeInLine, relativeTime } from "@shared/format";
-import { RequestError, useJob, useRejectPart, useRestorePart, useUpdateJob } from "@client/lib/api";
+import { RequestError, useJob, usePrintedByHand, useRejectPart, useRestorePart, useUpdateJob } from "@client/lib/api";
 import { IdChip, JobBadge, Tag, WarnTag } from "@client/ui/badge";
 import { Button, ButtonLink } from "@client/ui/button";
 import { Creature, cheerBuddy, sadBuddy } from "@client/ui/creature";
@@ -11,7 +11,7 @@ import { Drawer } from "@client/ui/overlay";
 import { FilamentChip } from "@client/ui/part-thumb";
 import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
 import { BlocksKey, PrintProgress } from "@client/ui/progress";
-import { TextArea } from "@client/ui/fields";
+import { NumberField, TextArea } from "@client/ui/fields";
 import { EmptyState, SpotArt } from "@client/ui/scene";
 import { Swatch } from "@client/ui/select";
 import { Fact, Skeleton } from "@client/ui/surface";
@@ -22,10 +22,14 @@ import { FailPlateDialog, type FailablePlate } from "@client/pages/plates/fail-p
 
 import { PartEditor } from "./part-editor";
 import type { RejectTarget } from "./reject";
-import { canPlate, hasWaiting, plural, rejectLock, rejectPrintLock } from "./rules";
+import { canRejectFile } from "./menu";
+import { canPlate, handLock, handRoom, hasWaiting, plural, rejectLock, rejectPrintLock } from "./rules";
 
 /* One 3D view at a time, and only once a drawer opens: three.js is heavy. */
 const ModelViewer = lazy(() => import("@client/ui/model-viewer"));
+
+/** Open a print at one of its parts, ready to count copies printed by hand or to reject that file. */
+export type DrawerFocus = { part: string; what: "hand" | "reject"; at: number };
 
 /**
  * Everything about one print, for an admin: who sent it, what they said,
@@ -34,7 +38,19 @@ const ModelViewer = lazy(() => import("@client/ui/model-viewer"));
  * be printed (its owner sees the reason, if one is given), then approve it
  * into the queue, or reject the whole print.
  */
-export function JobDrawer({ code, seed, onClose, onReject }: { code: string | null; seed?: JobView; onClose: () => void; onReject: (job: RejectTarget) => void }) {
+export function JobDrawer({
+  code,
+  seed,
+  focus,
+  onClose,
+  onReject,
+}: {
+  code: string | null;
+  seed?: JobView;
+  focus?: DrawerFocus | null;
+  onClose: () => void;
+  onReject: (job: RejectTarget) => void;
+}) {
   // Keep showing the last job while the drawer slides away.
   const last = useRef<string | null>(code);
   if (code) last.current = code;
@@ -59,7 +75,7 @@ export function JobDrawer({ code, seed, onClose, onReject }: { code: string | nu
       footer={job && <Actions job={job} onReject={onReject} />}
     >
       {job ? (
-        <Body job={job} />
+        <Body job={job} focus={focus ?? null} />
       ) : query.error ? (
         <EmptyState art="error" title={query.error instanceof RequestError && query.error.status === 404 ? "This print is not here" : "This print did not load"} size="s">
           {query.error.message}
@@ -75,9 +91,19 @@ export function JobDrawer({ code, seed, onClose, onReject }: { code: string | nu
   );
 }
 
-function Body({ job }: { job: JobView }) {
-  const [tab, setTab] = useState(job.parts[0]?.id ?? "");
+function Body({ job, focus }: { job: JobView; focus: DrawerFocus | null }) {
+  // Opened from a menu at one part: start on its tab.
+  const [tab, setTab] = useState(() => job.parts.find((p) => p.code === focus?.part)?.id ?? job.parts[0]?.id ?? "");
+  const [want, setWant] = useState<DrawerFocus | null>(focus);
+  useEffect(() => setWant(focus), [focus]);
+  useEffect(() => {
+    const at = want && job.parts.find((p) => p.code === want.part);
+    if (at) setTab(at.id);
+    // Only a new request moves the tab, not every refresh of the job.
+  }, [want?.at]);
+  const go = (p: PartView, what: DrawerFocus["what"]) => setWant({ part: p.code, what, at: Date.now() });
   const part = job.parts.find((p) => p.id === tab) ?? job.parts[0];
+  const reviewFiles = job.state === "review" && job.parts.length > 1;
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-3">
@@ -103,6 +129,8 @@ function Body({ job }: { job: JobView }) {
           </div>
         </div>
       )}
+
+      {reviewFiles && <ReviewFiles job={job} current={part?.id} onLook={(p) => setTab(p.id)} onReject={(p) => go(p, "reject")} />}
 
       {job.status === "rejected" && (
         <div className="px flex gap-3 bg-fail-wash px-4 py-3 text-fail-deep [--px-c:transparent]">
@@ -153,6 +181,7 @@ function Body({ job }: { job: JobView }) {
               size="s"
               value={part.id}
               onChange={setTab}
+              scroll
               className="w-full"
               items={job.parts.map((p) => ({
                 value: p.id,
@@ -166,18 +195,26 @@ function Body({ job }: { job: JobView }) {
               }))}
             />
           )}
-          <PartPanel key={part.id} job={job} part={part} />
+          <PartPanel key={part.id} job={job} part={part} want={want?.part === part.code ? want : null} />
         </section>
       )}
     </div>
   );
 }
 
-function PartPanel({ job, part }: { job: JobView; part: PartView }) {
+function PartPanel({ job, part, want }: { job: JobView; part: PartView; want: DrawerFocus | null }) {
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const lock = rejectLock(job, part);
+  const rejectBox = useRef<HTMLDivElement>(null);
+  // Asked from a menu or the review list: open the reject form for this file.
+  useEffect(() => {
+    if (want?.what !== "reject" || part.rejected || lock) return;
+    setEditing(false);
+    setRejecting(true);
+    requestAnimationFrame(() => rejectBox.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+  }, [want?.at]);
   // Just this file on a plate: its waiting copies, or with none, one more copy (a reprint).
   // A print of one file has the same button below, for the whole print.
   const plateIt = job.parts.length > 1 && canPlate(job, part);
@@ -243,7 +280,11 @@ function PartPanel({ job, part }: { job: JobView; part: PartView }) {
       {part.rejected ? (
         <Rejected job={job} part={part} />
       ) : (
-        rejecting && <RejectForm job={job} part={part} onDone={() => setRejecting(false)} />
+        rejecting && (
+          <div ref={rejectBox} className="scroll-my-4">
+            <RejectForm job={job} part={part} onDone={() => setRejecting(false)} />
+          </div>
+        )
       )}
 
       {editing ? (
@@ -272,8 +313,152 @@ function PartPanel({ job, part }: { job: JobView; part: PartView }) {
         </dl>
       )}
 
+      {!part.rejected && <HandCount job={job} part={part} want={want?.what === "hand" ? want.at : null} />}
+
       <Copies copies={part.copies} />
     </div>
+  );
+}
+
+/* ---------- reviewing several files ---------- */
+
+/** Every file of a print in review, each with its own way out: no need to find its tab first. */
+function ReviewFiles({ job, current, onLook, onReject }: { job: JobView; current?: string; onLook: (p: PartView) => void; onReject: (p: PartView) => void }) {
+  return (
+    <div>
+      <div className="mb-1.5 text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-faint">The files</div>
+      <ul className="max-h-[14.5rem] divide-y divide-rule/70 overflow-y-auto border-y border-rule/70">
+        {job.parts.map((p) => {
+          const lock = rejectLock(job, p);
+          return (
+            <li key={p.id} className="flex items-center gap-2 py-1.5 text-[0.9rem]">
+              {p.rejected ? <PixelIcon name="warning" size={12} className="flex-none text-fail-deep" /> : <Swatch hex={p.colourHex} size={10} />}
+              <button
+                type="button"
+                onClick={() => onLook(p)}
+                aria-current={p.id === current || undefined}
+                className={`min-w-0 flex-1 truncate text-left hover:underline ${p.id === current ? "font-semibold" : ""} ${p.rejected ? "text-quiet line-through decoration-fail-deep decoration-2" : ""}`}
+                title={`Look at ${p.modelName}`}
+              >
+                {p.modelName}
+                {p.rejected && <span className="sr-only"> (rejected)</span>}
+              </button>
+              <span className="tnum flex-none text-[0.8rem] text-quiet">× {p.quantity}</span>
+              {p.rejected ? (
+                <span className="w-[5.5rem] flex-none text-right text-[0.8rem] font-semibold text-fail-deep">Rejected</span>
+              ) : canRejectFile(job, p) && lock ? (
+                <Tip text={lock}>
+                  <span className="inline-flex w-[5.5rem] flex-none justify-end" tabIndex={0} aria-label={`Reject ${p.modelName}: ${lock}`}>
+                    <Button kind="ghost" size="s" icon="x" disabled tabIndex={-1}>
+                      Reject
+                    </Button>
+                  </span>
+                </Tip>
+              ) : (
+                <span className="inline-flex w-[5.5rem] flex-none justify-end">
+                  <Button kind="ghost" size="s" icon="x" title={`Reject ${p.modelName} only`} onClick={() => onReject(p)}>
+                    Reject
+                  </Button>
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/* ---------- copies printed by hand ---------- */
+
+/**
+ * Copies made outside the portal: they count as printed without a plate.
+ * The number is set, not added to; it can go up to the copies not on a plate.
+ */
+function HandCount({ job, part, want }: { job: JobView; part: PartView; want: number | null }) {
+  const toast = useToast();
+  const save = usePrintedByHand();
+  const [count, setCount] = useState(part.printedByHand);
+  const [sending, setSending] = useState<"count" | "rest" | null>(null);
+  const box = useRef<HTMLFormElement>(null);
+  // Someone else (or the other button) changed it: show the new number.
+  useEffect(() => setCount(part.printedByHand), [part.printedByHand]);
+  // Asked from a menu: bring the number into view, ready to type.
+  useEffect(() => {
+    if (want == null) return;
+    requestAnimationFrame(() => {
+      box.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      box.current?.querySelector<HTMLInputElement>("input:not(:disabled)")?.focus();
+    });
+  }, [want]);
+
+  const lock = handLock(job, part);
+  const room = handRoom(part);
+  const waiting = part.counts.waiting;
+  const changed = count !== part.printedByHand;
+
+  const send = (n: number, how: "count" | "rest") => {
+    setSending(how);
+    save.mutate(
+      { jobCode: job.code, n: part.n, count: n },
+      {
+        onSuccess: (after) => {
+          const added = n - part.printedByHand;
+          const said =
+            how === "rest" ? `${plural(added, "copy", "copies")} of ${part.code} marked as printed by hand.` : n === 0 ? `No copies of ${part.code} are marked as printed by hand now.` : `${plural(n, "copy", "copies")} of ${part.code} marked as printed by hand.`;
+          if (after.status === "done" && job.status !== "done") {
+            cheerBuddy();
+            toast.say(`${said} Every copy of ${job.code} is printed.`);
+          } else toast.say(said);
+        },
+        onError: (e) => {
+          sadBuddy();
+          toast.oops(e);
+          setCount(part.printedByHand);
+        },
+        onSettled: () => setSending(null),
+      },
+    );
+  };
+
+  const hint = lock ?? (waiting > 0 ? `${waiting} not on a plate yet` : room > part.printedByHand ? undefined : part.printedByHand > 0 ? "The rest are on plates" : "Every copy is on a plate");
+
+  return (
+    <form
+      ref={box}
+      className="scroll-my-4 bg-well px-4 py-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (changed && !lock) send(count, "count");
+      }}
+    >
+      <fieldset disabled={Boolean(lock) || save.isPending} className="flex flex-wrap items-end gap-x-3 gap-y-2">
+        <NumberField label="Printed by hand" compact className="w-[7.5rem] flex-none" value={count} min={0} max={lock ? count : Math.max(room, part.printedByHand)} onChange={setCount} />
+        <div className="flex min-h-9 flex-wrap items-center gap-2">
+          {changed ? (
+            <>
+              <Button kind="ghost" size="s" onClick={() => setCount(part.printedByHand)}>
+                Undo
+              </Button>
+              <Button type="submit" size="s" icon="check" busy={sending === "count" && "Saving"}>
+                Save
+              </Button>
+            </>
+          ) : (
+            !lock &&
+            waiting > 0 && (
+              <Button kind="ghost" size="s" icon="pencil" title={`Count the ${plural(waiting, "copy", "copies")} not on a plate as printed by hand`} busy={sending === "rest" && "Saving"} onClick={() => send(part.printedByHand + waiting, "rest")}>
+                Mark the rest printed by hand
+              </Button>
+            )
+          )}
+        </div>
+      </fieldset>
+      <p className="m-0 mt-1.5 text-[0.8rem] text-quiet">
+        {hint && <span className={lock ? "font-semibold text-text" : "font-semibold text-wait-deep"}>{hint}. </span>}
+        Copies made outside the portal count as printed, with no plate.
+      </p>
+    </form>
   );
 }
 
@@ -386,7 +571,7 @@ function groupCopies(copies: CopyView[]) {
   const runs: Array<{ from: number; to: number; copy: CopyView }> = [];
   copies.forEach((copy, i) => {
     const prev = runs[runs.length - 1];
-    if (prev && prev.copy.state === copy.state && prev.copy.plate?.code === copy.plate?.code) prev.to = i + 1;
+    if (prev && prev.copy.state === copy.state && prev.copy.plate?.code === copy.plate?.code && Boolean(prev.copy.byHand) === Boolean(copy.byHand)) prev.to = i + 1;
     else runs.push({ from: i + 1, to: i + 1, copy });
   });
   return runs;
@@ -409,6 +594,14 @@ function Copies({ copies }: { copies: CopyView[] }) {
                 <PixelIcon name={look.icon} size={12} />
                 {look.word}
               </span>
+              {copy.byHand && (
+                <Tip text="Printed by hand, outside the portal">
+                  <span className="flex items-center gap-1.5 text-quiet" tabIndex={0}>
+                    <PixelIcon name="pencil" size={12} />
+                    by hand
+                  </span>
+                </Tip>
+              )}
               {copy.plate && (
                 <span className="flex items-center gap-1.5 text-quiet">
                   {copy.state === "planned" ? "" : "on"} <PlateLink code={copy.plate.code} />
