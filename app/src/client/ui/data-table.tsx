@@ -4,6 +4,7 @@ import { Fragment, type ReactNode } from "react";
 import { Button, IconButton } from "./button";
 import { Checkbox, type Checked } from "./checkbox";
 import { PixelIcon } from "./pixel/icons";
+import { Tip } from "./tabs";
 
 /*
  * The table for long lists. Optional tick boxes on every row, a tick box for
@@ -24,7 +25,26 @@ export type Column<T> = {
   wide?: boolean;
 };
 
-export type SubRow = { key: string; checked?: Checked; onToggle?: (next: boolean) => void; label?: string; cells: Record<string, ReactNode> };
+export type SubRow = {
+  key: string;
+  checked?: Checked;
+  onToggle?: (next: boolean) => void;
+  label?: string;
+  /** Why this one cannot be picked: shows a locked tick box with this on hover. */
+  disabled?: string | null;
+  cells: Record<string, ReactNode>;
+};
+
+/** A tick box that cannot be used, saying why on hover. */
+function LockedBox({ label, reason }: { label: string; reason: string }) {
+  return (
+    <Tip text={reason}>
+      <span className="inline-flex">
+        <Checkbox checked={false} disabled onChange={() => {}} label={`${label}: ${reason}`} />
+      </span>
+    </Tip>
+  );
+}
 
 export type Sort = { key: string; dir: "asc" | "desc" };
 
@@ -43,6 +63,7 @@ export function DataTable<T>({
   empty,
   loading,
   caption,
+  minWidth = "56rem",
 }: {
   rows: T[];
   rowKey: (row: T) => string;
@@ -53,6 +74,10 @@ export function DataTable<T>({
     all: Checked;
     onAll: (next: boolean) => void;
     label: (row: T) => string;
+    /** Why a row cannot be picked, or nothing when it can. */
+    disabled?: (row: T) => string | null | undefined | false;
+    /** Nothing on this page can be picked. */
+    allDisabled?: boolean;
   };
   /** Rows under a row, shown when it is open. */
   subRows?: (row: T) => SubRow[];
@@ -66,18 +91,20 @@ export function DataTable<T>({
   empty?: ReactNode;
   loading?: boolean;
   caption: string;
+  /** Narrower than this, the table scrolls sideways inside its card. */
+  minWidth?: string;
 }) {
   const align = (a?: Column<T>["align"]) => (a === "right" ? "text-right" : a === "center" ? "text-center" : "text-left");
   const lead = (select ? 1 : 0) + (subRows ? 1 : 0);
   return (
     <div className="px px-card overflow-x-auto">
-      <table className="w-full min-w-[56rem] border-collapse text-[0.9rem]">
+      <table className="w-full border-collapse text-[0.9rem]" style={{ minWidth }}>
         <caption className="sr-only">{caption}</caption>
         <thead className="sticky top-0 z-10 bg-well">
           <tr className="border-b border-rule text-[0.78rem] font-semibold uppercase tracking-[0.05em] text-quiet">
             {select && (
               <th className="w-11 py-2.5 pl-4 pr-1">
-                <Checkbox checked={select.all} onChange={(next) => select.onAll(next)} label="Pick every row on this page" />
+                <Checkbox checked={select.all} onChange={(next) => select.onAll(next)} label="Pick every row on this page" disabled={select.allDisabled} />
               </th>
             )}
             {subRows && <th className="w-8" aria-label="Open" />}
@@ -115,6 +142,7 @@ export function DataTable<T>({
                 const key = rowKey(row);
                 const isOpen = open?.has(key) ?? false;
                 const checked = select?.checked(row) ?? false;
+                const locked = select?.disabled?.(row) || null;
                 const subs = isOpen && subRows ? subRows(row) : [];
                 return (
                   <Fragment key={key}>
@@ -127,7 +155,7 @@ export function DataTable<T>({
                     >
                       {select && (
                         <td className="py-2 pl-4 pr-1 align-middle" onClick={(e) => e.stopPropagation()}>
-                          <Checkbox checked={checked} onChange={(next, e) => select.onToggle(row, next, e.shiftKey)} label={select.label(row)} />
+                          {locked ? <LockedBox label={select.label(row)} reason={locked} /> : <Checkbox checked={checked} onChange={(next, e) => select.onToggle(row, next, e.shiftKey)} label={select.label(row)} />}
                         </td>
                       )}
                       {subRows && (
@@ -153,7 +181,11 @@ export function DataTable<T>({
                         >
                           {select && (
                             <td className="py-1.5 pl-4 pr-1">
-                              {s.onToggle && <Checkbox checked={s.checked ?? false} onChange={(next) => s.onToggle!(next)} label={s.label ?? s.key} />}
+                              {s.disabled ? (
+                                <LockedBox label={s.label ?? s.key} reason={s.disabled} />
+                              ) : (
+                                s.onToggle && <Checkbox checked={s.checked ?? false} onChange={(next) => s.onToggle!(next)} label={s.label ?? s.key} />
+                              )}
                             </td>
                           )}
                           {subRows && (
@@ -205,7 +237,7 @@ export function SelectionBar({ count, summary, children, onClear }: { count: num
     <AnimatePresence>
       {count > 0 && (
         <motion.div
-          className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center px-4"
+          className="pointer-events-none fixed inset-x-0 bottom-[5.25rem] z-30 flex justify-center px-4 sm:bottom-5"
           initial={{ y: 90, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: 90, opacity: 0 }}

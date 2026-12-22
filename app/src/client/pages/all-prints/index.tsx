@@ -1,13 +1,201 @@
-import { Page } from "@client/ui/shell";
-import { EmptyState } from "@client/ui/scene";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useNavigate } from "react-router";
 
-/** Placeholder while the v2 screen is built. */
-export default function Screen() {
+import type { JobView } from "@shared/api";
+import { JOB_FILTER_LABEL } from "@shared/progress";
+import { useJobs } from "@client/lib/api";
+import { Button } from "@client/ui/button";
+import { DataTable, Pager, SelectionBar } from "@client/ui/data-table";
+import { EmptyState } from "@client/ui/scene";
+import { Page } from "@client/ui/shell";
+import { Card } from "@client/ui/surface";
+
+import { JobDrawer } from "./job-drawer";
+import { DEFAULT_FILTER, useListParams, useSearchText } from "./params";
+import { jobLock, plural } from "./rules";
+import { useSelection } from "./selection";
+import { SendBackDialog, type SendBackTarget } from "./send-back";
+import { headingSort, jobColumns, partRows, sortFromHeading } from "./table";
+import { useDrawPart } from "./thumbs";
+import { Toolbar } from "./toolbar";
+
+const NO_ROWS: JobView[] = [];
+
+/**
+ * Admins: every print from everyone. Filter, search, open one to see it in
+ * full, or tick parts and put them on a plate.
+ */
+export default function AllPrints() {
+  const navigate = useNavigate();
+  const { params, set, filtered } = useListParams();
+  const [text, setText] = useSearchText(params.q, (q) => set({ q }, { replace: true }));
+
+  const jobs = useJobs({
+    scope: "all",
+    status: params.filter,
+    q: params.q || undefined,
+    material: params.material ?? undefined,
+    colour: params.colour ?? undefined,
+    sort: params.sort,
+    page: params.page,
+  });
+  const rows = jobs.data?.items ?? NO_ROWS;
+  const pages = jobs.data ? Math.max(1, Math.ceil(jobs.data.total / jobs.data.pageSize)) : 1;
+
+  // A page past the end (the list shrank, or an old link): go to the last one.
+  useEffect(() => {
+    if (jobs.data && !jobs.isPlaceholderData && params.page > pages) set({ page: pages }, { replace: true });
+  }, [jobs.data, jobs.isPlaceholderData, params.page, pages, set]);
+
+  const selection = useSelection(rows);
+  const draw = useDrawPart();
+  const columns = useMemo(() => jobColumns(draw), [draw]);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [sendBack, setSendBack] = useState<SendBackTarget[] | null>(null);
+  const top = useRef<HTMLDivElement>(null);
+
+  const clearFilters = () => {
+    setText("");
+    set({ q: "", material: null, colour: null });
+  };
+
+  const addToPlate = () => navigate(`/plates/new?parts=${[...selection.picked.keys()].join(",")}`);
+
+  const empty = filtered ? (
+    <EmptyState
+      art="no-results"
+      title="No prints match"
+      size="s"
+      action={
+        <Button icon="x" onClick={clearFilters}>
+          Clear filters
+        </Button>
+      }
+    >
+      Nothing {params.filter === "all" ? "" : `${JOB_FILTER_LABEL[params.filter].toLowerCase()} `}matches that search. Try another name or code.
+    </EmptyState>
+  ) : (
+    <EmptyState
+      art={params.filter === DEFAULT_FILTER ? "queue-empty" : "no-results"}
+      title={params.filter === DEFAULT_FILTER ? "Nothing to review" : `No prints are ${JOB_FILTER_LABEL[params.filter].toLowerCase()}`}
+      size="s"
+      action={
+        params.filter !== "all" && (
+          <Button icon="table" onClick={() => set({ filter: "all" })}>
+            Show all prints
+          </Button>
+        )
+      }
+    >
+      {params.filter === DEFAULT_FILTER ? "Every print has a plate. New ones show up here as people send them." : "They show up here when there are some."}
+    </EmptyState>
+  );
+
   return (
-    <Page title="All prints" scene="prints">
-      <EmptyState art="loading" title="This screen is being rebuilt">
-        It will be back in a moment.
-      </EmptyState>
+    <Page title="All prints" lead="Every print from everyone. Tick parts with copies waiting to put them on a plate." scene="prints" wide>
+      <div ref={top} className="scroll-mt-6" />
+      <Toolbar
+        params={params}
+        counts={jobs.data?.counts}
+        text={text}
+        onText={setText}
+        set={(patch) => set(patch)}
+        filtered={filtered}
+        onClear={clearFilters}
+      />
+
+      {jobs.error && !jobs.data ? (
+        <Card className="p-6">
+          <EmptyState
+            art="error"
+            title="The prints did not load"
+            action={
+              <Button icon="refresh" onClick={() => void jobs.refetch()} busy={jobs.isFetching && "Trying"}>
+                Try again
+              </Button>
+            }
+          >
+            {jobs.error.message}
+          </EmptyState>
+        </Card>
+      ) : (
+        <div className={`transition-opacity ${jobs.isPlaceholderData ? "opacity-60" : ""}`} aria-busy={jobs.isFetching || undefined}>
+          <DataTable
+            caption={`All prints: ${JOB_FILTER_LABEL[params.filter]}`}
+            minWidth="52rem"
+            rows={rows}
+            rowKey={(j) => j.code}
+            columns={columns}
+            loading={jobs.isPending}
+            empty={empty}
+            sort={headingSort(params.sort)}
+            onSort={(s) => set({ sort: sortFromHeading(s) })}
+            active={params.job}
+            onRowClick={(j) => set({ job: j.code }, { replace: true })}
+            open={open}
+            onOpenToggle={(key) =>
+              setOpen((s) => {
+                const next = new Set(s);
+                if (!next.delete(key)) next.add(key);
+                return next;
+              })
+            }
+            select={{
+              checked: selection.jobChecked,
+              onToggle: selection.toggleJob,
+              all: selection.all,
+              onAll: selection.onAll,
+              allDisabled: selection.allDisabled,
+              label: (j) => `Pick the waiting parts of ${j.code}, ${j.title}`,
+              disabled: jobLock,
+            }}
+            subRows={(j) => partRows(j, selection, draw)}
+          />
+          {jobs.data && rows.length > 0 && (
+            <Pager
+              page={params.page}
+              pages={pages}
+              total={jobs.data.total}
+              noun={jobs.data.total === 1 ? "print" : "prints"}
+              onPage={(page) => {
+                set({ page });
+                top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {/* On the body, so it rides above the walking buddy (the page is its own layer). */}
+      {createPortal(
+        <SelectionBar
+          count={selection.count}
+          onClear={selection.clear}
+          summary={
+            <span>
+              {selection.count === 1 ? "part" : "parts"} from <b>{plural(selection.jobs.length, "print")}</b>
+            </span>
+          }
+        >
+          <Button kind="main" size="s" icon="plate" onClick={addToPlate}>
+            Add to plate
+          </Button>
+          <Button kind="dark" size="s" icon="back" onClick={() => setSendBack(selection.jobs)}>
+            Send back
+          </Button>
+        </SelectionBar>,
+        document.body,
+      )}
+
+      <JobDrawer
+        code={params.job}
+        seed={rows.find((r) => r.code === params.job)}
+        onClose={() => set({ job: null }, { replace: true })}
+        onSendBack={(job) => setSendBack([job])}
+      />
+
+      <SendBackDialog jobs={sendBack} onClose={() => setSendBack(null)} onSent={(codes) => selection.drop(codes)} />
     </Page>
   );
 }
