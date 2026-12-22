@@ -1,7 +1,7 @@
 import { OrbitControls } from "@react-three/drei";
 import { Canvas, useThree } from "@react-three/fiber";
-import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
-import { Vector3, type Mesh, type PerspectiveCamera } from "three";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import type { Mesh, PerspectiveCamera, Vector3 } from "three";
 
 import { BED_MARGIN, makeBed } from "@client/three/bed";
 import { BED_VIEW, FOV, frame } from "@client/three/framing";
@@ -67,21 +67,21 @@ function Bed({ bed, onReady }: { bed: PrinterBed; onReady?: () => void }) {
 function View({ bed, roomOnRight, justLooking }: { bed: PrinterBed; roomOnRight: number; justLooking?: boolean }) {
   const get = useThree((s) => s.get);
   const invalidate = useThree((s) => s.invalidate);
-  const target = useMemo(() => new Vector3(bed.width / 2, bed.depth / 2, 0), [bed]);
+  // Null at first: the controls only turn up once they have drawn, and they look where we say from then on.
+  const controls = useThree((s) => s.controls) as { target?: Vector3; update?: () => void } | null;
   // Turning the page sideways changes what fits; small resizes should not undo the person's own view.
   const tall = useThree((s) => s.size.width < s.size.height);
 
   useLayoutEffect(() => {
-    const { camera, controls } = get();
+    const { camera } = get();
     const at = frame(camera as PerspectiveCamera, { min: [-BED_MARGIN, -BED_MARGIN, 0], max: [bed.width + BED_MARGIN + roomOnRight, bed.depth + BED_MARGIN, 10] }, BED_VIEW, 1.05);
     // Turn round a point on the bed itself, not one floating over it.
     const sight = at.clone().sub(camera.position);
     at.addScaledVector(sight, -at.z / sight.z);
-    target.copy(at);
-    (controls as { target?: Vector3; update?: () => void } | null)?.target?.copy(at);
-    (controls as { update?: () => void } | null)?.update?.();
+    controls?.target?.copy(at);
+    controls?.update?.();
     invalidate();
-  }, [bed, roomOnRight, tall, get, invalidate, target]);
+  }, [bed, roomOnRight, tall, get, invalidate, controls]);
 
-  return <OrbitControls makeDefault target={target} enableZoom={!justLooking} enablePan={!justLooking} enableDamping dampingFactor={0.16} minDistance={60} maxDistance={2400} maxPolarAngle={Math.PI * 0.46} />;
+  return <OrbitControls makeDefault enableZoom={!justLooking} enablePan={!justLooking} enableDamping dampingFactor={0.16} minDistance={60} maxDistance={2400} maxPolarAngle={Math.PI * 0.46} />;
 }
