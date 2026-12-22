@@ -54,7 +54,8 @@ export const isFree = (live: PrinterView["live"]) => live?.connection === "onlin
 /** What stands between this printer and a print, or null when nothing does. */
 export function printerProblem(printer: PrinterView | undefined, name: string): string | null {
   if (!printer) return null;
-  if (!printer.configured) return `The ${name} is not set up here yet. Add its details on the Printers page, or download the file and print it from a USB stick.`;
+  if (printer.maintenance.on) return `${name} is under maintenance.`;
+  if (!printer.configured) return `${name} is not set up. Add its details on its printer page, or download the file and print it from a USB stick.`;
   const live = printer.live;
   if (!live || live.connection === "connecting") return `Still connecting to the ${name}.`;
   if (live.connection !== "online") return `The ${name} is not answering. Is it switched on?`;

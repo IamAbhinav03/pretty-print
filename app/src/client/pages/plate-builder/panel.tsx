@@ -61,7 +61,7 @@ export function Panel({ options, material, choices, onChoose }: Props) {
           label="Printer"
           value={printer.code}
           onChange={(code) => onChoose(onPrinter(choices, options.find((p) => p.code === code)!, material))}
-          options={options.map((p) => ({ value: p.code, label: p.name, hint: `Bed ${p.bed.width} × ${p.bed.depth} mm, ${p.bed.height} mm tall` }))}
+          options={options.map((p) => ({ value: p.code, label: p.name, disabled: p.maintenance && p.code !== printer.code, hint: p.maintenance ? "Under maintenance" : `Bed ${p.bed.width} × ${p.bed.depth} mm, ${p.bed.height} mm tall` }))}
         />
         <Select
           label="Filament profile"

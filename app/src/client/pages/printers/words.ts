@@ -133,8 +133,8 @@ export function minutesLeft(minutes: number | null | undefined) {
 }
 
 /** What is missing before it can be reached, as a list: "an address and a serial number". */
-export function missingOf(p: Pick<PrinterView, "host" | "serial" | "hasAccessCode">) {
-  const gaps = [!p.host && "an address", !p.serial && "a serial number", !p.hasAccessCode && "an access code"].filter(Boolean) as string[];
+export function missingOf(p: Pick<PrinterView, "host" | "serial" | "hasAccessCode" | "link">) {
+  const gaps = [!p.host && "an address", p.link === "bambu" && !p.serial && "a serial number", p.link === "bambu" && !p.hasAccessCode && "an access code"].filter(Boolean) as string[];
   if (gaps.length < 2) return gaps.join("");
   return `${gaps.slice(0, -1).join(", ")} and ${gaps.at(-1)}`;
 }

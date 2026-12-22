@@ -33,7 +33,7 @@ function startPrinter(options: PrintOptions, pieces: Piece[]): Printer {
     const boxes = pieces.flatMap((piece, i) => (piece.size ? Array.from({ length: piece.copies }, (_, k) => ({ id: `${i}-${k}`, size: [piece.size!.x, piece.size!.y] as [number, number] })) : []));
     return pieces.every((piece) => !piece.size || piece.size.z <= bed.height) && autoArrange(boxes, bed).overflow.length === 0;
   };
-  const smallFirst = [...options].sort((a, b) => a.bed.width - b.bed.width);
+  const smallFirst = [...(options.some((p) => !p.maintenance) ? options.filter((p) => !p.maintenance) : options)].sort((a, b) => a.bed.width - b.bed.width);
   return smallFirst.find(fits) ?? smallFirst.at(-1)!;
 }
 

@@ -106,6 +106,8 @@ const PlatePage = lazy(() => import("@client/pages/plate"));
 const PlateBuilder = lazy(() => import("@client/pages/plate-builder"));
 const Sliced = lazy(() => import("@client/pages/sliced"));
 const Printers = lazy(() => import("@client/pages/printers"));
+const PrinterPage = lazy(() => import("@client/pages/printer"));
+const Settings = lazy(() => import("@client/pages/settings"));
 const Kit = lazy(() => import("@client/pages/kit"));
 
 export const router = createBrowserRouter([
@@ -129,6 +131,8 @@ export const router = createBrowserRouter([
               { path: "/plates/:code", element: <PlatePage /> },
               { path: "/plates/:code/edit", element: <PlateBuilder /> },
               { path: "/printers", element: <Printers /> },
+              { path: "/printers/:code", element: <PrinterPage /> },
+              { path: "/settings", element: <Settings /> },
             ],
           },
           { path: "*", element: <Lost /> },

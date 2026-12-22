@@ -13,6 +13,7 @@ import type {
   ApiError,
   ArrangeInput,
   ArrangeResult,
+  CatalogueModel,
   ControlInput,
   JobPage,
   JobQuery,
@@ -22,12 +23,14 @@ import type {
   MeInput,
   NewJobInput,
   NewPlatesInput,
+  NewPrinterInput,
   PartRejection,
   PartUpdate,
   PlateDetail,
   PlateUpdate,
   PlateView,
   PrinterInput,
+  PrinterPatch,
   PrinterView,
   PrintAgainResult,
   PrintOptions,
@@ -120,6 +123,7 @@ export const keys = {
   plate: (code: string) => ["plates", "one", code] as const,
   printers: ["printers"] as const,
   printOptions: ["print-options"] as const,
+  catalogue: ["printer-catalogue"] as const,
 };
 
 /* ---------- live updates ---------- */
@@ -453,5 +457,43 @@ export function useForgetAccessCode() {
   return useMutation({
     mutationFn: (code: string) => request<PrinterView>(`/printers/${encodeURIComponent(code)}/access-code`, { method: "DELETE" }),
     onSettled: () => client.invalidateQueries({ queryKey: keys.printers }),
+  });
+}
+
+export function useForgetApiKey() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (code: string) => request<PrinterView>(`/printers/${encodeURIComponent(code)}/api-key`, { method: "DELETE" }),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.printers }),
+  });
+}
+
+/** The printers an admin can add, from the slicer's list. Slow to change, so kept a while. */
+export const useCatalogue = () => useQuery({ queryKey: keys.catalogue, queryFn: () => request<CatalogueModel[]>("/printers/catalogue"), staleTime: 10 * 60_000, retry: false });
+
+/** Add a printer from the catalogue. */
+export function useAddPrinter() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: NewPrinterInput) => request<PrinterView>("/printers", { method: "POST", json: input }),
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: keys.printers }), client.invalidateQueries({ queryKey: keys.printOptions })]),
+  });
+}
+
+/** Rename, recolour, or put a printer into or out of maintenance. */
+export function useUpdatePrinter() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ code, ...patch }: { code: string } & PrinterPatch) => request<PrinterView>(`/printers/${encodeURIComponent(code)}`, { method: "PATCH", json: patch }),
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: keys.printers }), client.invalidateQueries({ queryKey: keys.printOptions })]),
+  });
+}
+
+/** Take a printer away: archived when plates point at it, deleted otherwise. */
+export function useRemovePrinter() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (code: string) => request<{ archived: true } | { deleted: true }>(`/printers/${encodeURIComponent(code)}`, { method: "DELETE" }),
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: keys.printers }), client.invalidateQueries({ queryKey: keys.printOptions }), client.invalidateQueries({ queryKey: ["plates"] })]),
   });
 }
