@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 
-import { useControlPlate, usePrinters, useRetryPlate, useSlicePlate, useSlicing } from "@client/lib/api";
+import { useControlPlate, usePlateStatus, usePrinters, useRetryPlate, useSlicePlate, useSlicing } from "@client/lib/api";
 import { Button, ButtonLink } from "@client/ui/button";
 import { cheerBuddy, sadBuddy } from "@client/ui/creature";
 import { Dialog } from "@client/ui/overlay";
@@ -341,6 +341,7 @@ function Controls({ plate, paused, sending }: { plate: PlateDetail; paused: bool
 function Failed({ plate }: { plate: PlateDetail }) {
   const toast = useToast();
   const retry = useRetryPlate();
+  const status = usePlateStatus();
   // With a sliced file (or a printer's complaint) the slicer did its part, so it was the print that failed.
   const printFailed = plate.hasFile || plate.printError !== null;
   const again = () =>
@@ -352,15 +353,28 @@ function Failed({ plate }: { plate: PlateDetail }) {
     label: printFailed ? "Make it ready again" : "Slice it again",
     run: again,
   });
+  // It came off the printer fine after all (a false alarm, or finished by hand): count it as printed.
+  const printedAfterAll = () =>
+    status.mutate(
+      { code: plate.code, status: "printed" },
+      { onSuccess: () => toast.say(`${plate.code} is marked as printed.`), onError: (error) => toast.oops(error) },
+    );
   const raw = printFailed ? null : [plate.error, plate.errorDetail].filter(Boolean).join("\n");
   return (
     <div className="flex flex-col items-start gap-4">
       <Headline icon="warning" tone="back" title={printFailed ? "The print failed" : "Slicing failed"}>
         {printFailed ? (plate.printError ?? "Clear the bed, then print it again.") : plainSliceError(plate.error, plate.errorDetail)} Until then, its copies count as waiting.
       </Headline>
-      <Button icon="refresh" busy={retry.isPending && "Trying again"} onClick={again}>
-        {printFailed ? "Make it ready again" : "Slice it again"}
-      </Button>
+      <div className="flex flex-wrap gap-3">
+        <Button icon="refresh" busy={retry.isPending && "Trying again"} onClick={again}>
+          {printFailed ? "Make it ready again" : "Slice it again"}
+        </Button>
+        {printFailed && (
+          <Button icon="check" busy={status.isPending && "Marking"} onClick={printedAfterAll} title="It came off the printer fine: its copies count as printed">
+            It printed fine
+          </Button>
+        )}
+      </div>
       {raw && (
         <details className="group w-full min-w-0">
           <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[0.86rem] font-semibold text-quiet hover:text-text [&::-webkit-details-marker]:hidden">
