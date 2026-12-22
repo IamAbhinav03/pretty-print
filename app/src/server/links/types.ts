@@ -1,0 +1,52 @@
+import type { PrinterState } from "@shared/printer-state";
+
+/**
+ * What the app needs from any printer, whatever it speaks. state.subtask is the
+ * current job's file name without folder or extension, so it matches a plate's
+ * taskName; state.gcodeState uses Bambu's words so the tracker works unchanged.
+ */
+export interface Link {
+  readonly kind: "bambu" | "moonraker" | "prusalink";
+  state: PrinterState;
+  start(): void;
+  stop(): void;
+  onChange(listener: (s: PrinterState) => void): () => void;
+  /** Upload a G-code file and start printing it. remoteName is the file name the printer will report back as the job (without folder). */
+  printFile(localPath: string, remoteName: string): Promise<void>;
+  control(action: "pause" | "resume" | "stop"): Promise<void>;
+  /** Optional abilities: undefined when the printer cannot. */
+  home?(): Promise<void>;
+  jog?(axis: "x" | "y" | "z", mm: number): Promise<void>;
+  extrude?(mm: number): Promise<void>;
+  setTemp?(heater: "nozzle" | "bed", celsius: number, tool?: number): Promise<void>;
+  /** Where its camera is, if it has one. */
+  camera(): Promise<{ kind: "mjpeg"; url: string } | { kind: "rtsp"; url: string } | null>;
+}
+
+/** A state with nothing known yet, for a link that has not heard from its printer. */
+export function blankState(): PrinterState {
+  return {
+    connection: "connecting",
+    error: null,
+    lastReportAt: null,
+    gcodeState: null,
+    percent: null,
+    remainingMinutes: null,
+    layer: null,
+    totalLayers: null,
+    subtask: null,
+    printError: null,
+    nozzleTemp: null,
+    bedTemp: null,
+    trays: [],
+    trayNow: null,
+    commandsAllowed: null,
+  };
+}
+
+/** "folder/P-AB12CD.gcode" → "P-AB12CD". */
+export function jobName(file: unknown): string | null {
+  if (typeof file !== "string" || !file) return null;
+  const base = file.split("/").pop()!;
+  return base.replace(/\.(gcode|gco|g|bgcode)$/i, "") || null;
+}

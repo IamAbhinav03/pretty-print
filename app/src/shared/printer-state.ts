@@ -29,6 +29,14 @@ export type NozzleReading = {
   target: number;
 };
 
+export type ToolheadReading = {
+  index: number;
+  temp: number | null;
+  target: number | null;
+  active: boolean;
+  filament: { type: string | null; colour: string | null; name: string | null } | null;
+};
+
 export type PrinterState = {
   connection: "connecting" | "online" | "offline" | "error";
   error: string | null;
@@ -64,6 +72,8 @@ export type PrinterState = {
   tempRanges?: { nozzle: [number, number] | null; bed: [number, number] | null };
   /** Which axes know where they are since it was switched on (home_flag). Null if it has not said. */
   homed?: { x: boolean; y: boolean; z: boolean } | null;
+  /** Each toolhead of a Klipper printer with several (the Snapmaker U1), with the filament loaded in it when known. */
+  toolheads?: ToolheadReading[];
   trays: AmsTray[];
   /** Tray feeding now, as an ams_mapping index, or null. */
   trayNow: number | null;
