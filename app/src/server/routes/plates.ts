@@ -401,6 +401,13 @@ export const plateRoutes = new Hono()
     return sendFile(dataPath(plate.thumbPath), { "content-type": "image/png", "cache-control": "private, max-age=31536000, immutable" });
   })
 
+  /** The objects alone, 512 px, on a clear background: what a printer's card shows. */
+  .get("/:code/printer-picture", async (c) => {
+    const plate = await need(c);
+    if (!plate.printPicturePath) throw notFound();
+    return sendFile(dataPath(plate.printPicturePath), { "content-type": "image/png", "cache-control": "private, max-age=31536000, immutable" });
+  })
+
   .put("/:code/picture", async (c) => {
     const plate = await need(c);
     const path = savePicture(`plate-${plate.code}`, new Uint8Array(await c.req.arrayBuffer()));

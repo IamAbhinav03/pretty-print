@@ -39,6 +39,7 @@ export type JobRow = Pick<
   | "status"
   | "revision"
   | "thumbPath"
+  | "printPicturePath"
   | "material"
   | "colourName"
   | "colourHex"
@@ -58,8 +59,11 @@ export function toJobView(row: JobRow): PrinterJobView {
     status: row.status,
     ended: endedOf(row.status, row.printError),
     revision: row.revision,
+    // The plate with its bed: only a fallback until the objects-only picture below exists.
     // The same picture the plates pages show (toPlateView).
     pictureUrl: row.thumbPath ? `/api/plates/${row.code}/picture?v=${versionOf(row.thumbPath)}` : null,
+    printerPictureUrl: row.printPicturePath ? `/api/plates/${row.code}/printer-picture?v=${versionOf(row.printPicturePath)}` : null,
+    hasPrinterPicture: Boolean(row.printPicturePath),
     objectCount: row.objectCount,
     filament: row.material,
     colourName: row.colourName,
@@ -89,6 +93,7 @@ export async function printerJobs(printerIds?: string[]): Promise<Map<string, Pr
       status: plates.status,
       revision: plates.revision,
       thumbPath: plates.thumbPath,
+      printPicturePath: plates.printPicturePath,
       material: plates.material,
       colourName: plates.colourName,
       colourHex: plates.colourHex,
@@ -99,7 +104,7 @@ export async function printerJobs(printerIds?: string[]): Promise<Map<string, Pr
       printError: plates.printError,
       sentAt: plates.sentAt,
       finishedAt: plates.finishedAt,
-      objectCount: sql<number>`(select count(*)::int from ${plateObjects} where ${plateObjects.plateId} = ${plates.id})`,
+      objectCount: sql<number>`(select count(*)::int from ${plateObjects} where ${plateObjects.plateId} = ${sql.raw('"plates"."id"')})`,
     })
     .from(plates)
     .where(

@@ -1,4 +1,9 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { Link } from "react-router";
+
+import { keys } from "@client/lib/api";
+import { keepPrinterPicture } from "@client/pages/plates/printer-picture";
 
 import { Badge } from "@client/ui/badge";
 import { FilamentChip } from "@client/ui/part-thumb";
@@ -16,12 +21,29 @@ const when = (iso: string | null) =>
 
 const Heading = ({ children }: { children: string }) => <h3 className="m-0 text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-faint">{children}</h3>;
 
-/** The plate's drawing, or a blank bed until it has one. */
+/**
+ * The objects alone, filling the box. Plates made before those pictures
+ * existed get theirs drawn once in the background; the plate's own picture
+ * stands in until then.
+ */
 function Picture({ job }: { job: PrinterJobView }) {
+  const queryClient = useQueryClient();
+  const { code, revision, objectCount, hasPrinterPicture } = job;
+  useEffect(() => {
+    if (hasPrinterPicture) return;
+    let live = true;
+    void keepPrinterPicture({ code, revision, objectCount, hasPrinterPicture: false, demo: false }).then(() => {
+      if (live) void queryClient.invalidateQueries({ queryKey: keys.printers });
+    });
+    return () => {
+      live = false;
+    };
+  }, [code, revision, objectCount, hasPrinterPicture, queryClient]);
+  const url = job.printerPictureUrl ?? job.pictureUrl;
   return (
     <span className="px grid size-[5.5rem] flex-none place-items-center overflow-hidden bg-card [--px-c:var(--color-rule)] sm:size-24">
-      {job.pictureUrl ? (
-        <img src={job.pictureUrl} alt={`Drawing of ${job.code} with ${job.objectCount === 1 ? "1 object" : `${job.objectCount} objects`} on it`} draggable={false} className="size-full object-contain" />
+      {url ? (
+        <img src={url} alt={`${job.code}: ${job.objectCount === 1 ? "1 object" : `${job.objectCount} objects`} on the plate`} draggable={false} className="size-full object-contain" />
       ) : (
         <PixelIcon name="plate" size={28} className="text-faint" />
       )}

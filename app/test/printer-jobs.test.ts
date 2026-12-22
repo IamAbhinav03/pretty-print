@@ -15,6 +15,7 @@ const row: JobRow = {
   status: "printed",
   revision: 2,
   thumbPath: null,
+  printPicturePath: null,
   material: "PLA",
   colourName: "Black",
   colourHex: "#111111",
@@ -49,6 +50,15 @@ describe("a job as the card shows it", () => {
     expect(view).toMatchObject({ code: "P-ABCDE", ended: "printed", objectCount: 3, grams: 42, finishedAt: "2026-01-01T11:30:00.000Z" });
     expect(view.pictureUrl).toMatch(/^\/api\/plates\/P-ABCDE\/picture\?v=/);
     expect(toJobView(row).pictureUrl).toBeNull();
+  });
+  it("gives the objects-only picture when one is kept, and says when it is not", () => {
+    const kept = toJobView({ ...row, thumbPath: "plates/p.png", printPicturePath: "plates/printer-p.png" });
+    expect(kept.hasPrinterPicture).toBe(true);
+    expect(kept.printerPictureUrl).toMatch(/^\/api\/plates\/P-ABCDE\/printer-picture\?v=/);
+    const none = toJobView({ ...row, thumbPath: "plates/p.png", printPicturePath: null });
+    expect(none.hasPrinterPicture).toBe(false);
+    expect(none.printerPictureUrl).toBeNull();
+    expect(none.pictureUrl).not.toBeNull();
   });
 });
 

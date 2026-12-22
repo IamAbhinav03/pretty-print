@@ -399,7 +399,11 @@ export type PrinterJobView = {
   /** How it ended. Null while it is still on the printer (sending or printing). */
   ended: PrintEnd | null;
   revision: number;
+  /** The plate with its bed. A fallback for when there is no printer picture yet. */
   pictureUrl: string | null;
+  /** The objects alone, filling the picture: what the card shows. */
+  printerPictureUrl: string | null;
+  hasPrinterPicture: boolean;
   objectCount: number;
   filament: string;
   colourName: string;
