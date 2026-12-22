@@ -1,0 +1,300 @@
+import { useState, type ReactNode } from "react";
+import { useNavigate } from "react-router";
+
+import { useControlPlate, usePrinters, useRetryPlate, useTakeApart } from "@client/lib/api";
+import { Button, ButtonLink } from "@client/ui/button";
+import { Dialog } from "@client/ui/overlay";
+import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
+import { PercentBar } from "@client/ui/progress";
+import { Card } from "@client/ui/surface";
+import { TONE_CLASS, type Tone } from "@client/ui/status";
+import { useToast } from "@client/ui/toast";
+import type { PlateDetail, PlateProgressView, PrinterView } from "@shared/api";
+import { relativeTime } from "@shared/format";
+
+import { SendDialog } from "./send";
+import { minutesLeft, objects, plainSliceError, printerProblem } from "./words";
+
+/** Taking apart is for plates that have not reached the printer. */
+const CAN_TAKE_APART = new Set(["slicing", "ready", "failed"]);
+
+/** Where the plate is up to, and the one thing to do about it. */
+export function NowCard({ plate }: { plate: PlateDetail }) {
+  const printers = usePrinters();
+  const printer = printers.data?.find((p) => p.id === plate.printer.id);
+  return (
+    <Card className="flex flex-col">
+      <div className="p-5 sm:p-6">
+        <Body plate={plate} printer={printer} printersLoading={printers.isPending} />
+      </div>
+      {CAN_TAKE_APART.has(plate.status) && <TakeApart plate={plate} />}
+    </Card>
+  );
+}
+
+function Body({ plate, printer, printersLoading }: { plate: PlateDetail; printer: PrinterView | undefined; printersLoading: boolean }) {
+  const name = plate.printer.name;
+  switch (plate.status) {
+    case "slicing":
+      return (
+        <div className="flex flex-col gap-4">
+          <Headline icon="refresh" tone="plan" title={plate.revision > 1 ? "Slicing it again" : "Slicing it now"}>
+            This takes a few minutes. You can leave this page; it updates by itself.
+          </Headline>
+          <Marching tone="plan" label="Slicing" />
+        </div>
+      );
+    case "ready":
+      return <Ready plate={plate} printer={printer} printersLoading={printersLoading} />;
+    case "sending":
+      return (
+        <div className="flex flex-col gap-4">
+          <Headline icon="send" tone="run" title={`Sending it to the ${name}`}>
+            It starts by itself once the file is there.
+          </Headline>
+          <Marching tone="run" label="Sending" />
+          <Controls plate={plate} paused={false} sending />
+        </div>
+      );
+    case "printing":
+      return <Printing plate={plate} printer={printer} />;
+    case "failed":
+      return <Failed plate={plate} />;
+    case "printed":
+      return (
+        <Headline icon="check" tone="done" title="Printed">
+          {plate.finishedAt ? `Finished ${relativeTime(plate.finishedAt)}. ` : ""}Its {objects(plate.objectCount)} count as printed.
+        </Headline>
+      );
+    case "cancelled":
+      return (
+        <div className="flex flex-col items-start gap-4">
+          <Headline icon="x" tone="off" title="Taken apart">
+            Its copies went back to waiting. Make a new plate from All prints.
+          </Headline>
+          <ButtonLink to="/prints" icon="table" size="s">
+            Go to All prints
+          </ButtonLink>
+        </div>
+      );
+  }
+}
+
+/** A tinted square with an icon, a title and a line under it. */
+function Headline({ icon, tone, title, aside, children }: { icon: IconName; tone: Tone; title: string; aside?: ReactNode; children?: ReactNode }) {
+  const t = TONE_CLASS[tone];
+  return (
+    <div className="flex items-start gap-3.5">
+      <span className={`px grid size-10 flex-none place-items-center [--px-c:transparent] ${t.wash} ${t.text}`}>
+        <PixelIcon name={icon} size={18} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h2 className="text-[1.15rem] font-bold leading-tight">{title}</h2>
+        {children && <p className="mt-1 text-[0.92rem] leading-snug text-quiet">{children}</p>}
+      </div>
+      {aside}
+    </div>
+  );
+}
+
+/** Something is under way with no telling how far: blocks that march. */
+function Marching({ tone, label }: { tone: "plan" | "run"; label: string }) {
+  return (
+    <span
+      role="progressbar"
+      aria-label={label}
+      className={`block h-[8px] bg-[repeating-linear-gradient(90deg,transparent_0_6px,rgb(255_255_255/0.8)_6px_8px)] bg-[length:8px_100%] motion-safe:animate-[px-march_600ms_steps(4,end)_infinite] ${tone === "plan" ? "bg-plan/60" : "bg-run"}`}
+    />
+  );
+}
+
+function Ready({ plate, printer, printersLoading }: { plate: PlateDetail; printer: PrinterView | undefined; printersLoading: boolean }) {
+  const [sending, setSending] = useState(false);
+  const name = plate.printer.name;
+  const problem = printersLoading ? null : printerProblem(printer, name);
+  return (
+    <div className="flex flex-col gap-4">
+      <Headline icon="plate" tone="plan" title="Ready to print">
+        {plate.demo
+          ? "A demo plate: it was never really sliced, so the printer will turn it away."
+          : plate.hasFile
+            ? `Send it to the ${name}, or download the file and print it from a USB stick.`
+            : `Send it to the ${name} when the bed is clear.`}
+      </Headline>
+      {problem && !plate.demo && (
+        <p className="flex items-start gap-2 text-[0.86rem] leading-snug text-run-deep">
+          <PixelIcon name="info" size={12} className="mt-[3px] flex-none" />
+          {problem}
+        </p>
+      )}
+      <Button kind="main" size="l" icon="send" onClick={() => setSending(true)} className="self-start max-sm:w-full">
+        Send to the {name}
+      </Button>
+      <SendDialog plate={plate} printer={printer} open={sending} onClose={() => setSending(false)} />
+    </div>
+  );
+}
+
+function Printing({ plate, printer }: { plate: PlateDetail; printer: PrinterView | undefined }) {
+  const live = printer?.live;
+  // The printer's own news is fresher, but only if it is printing this plate.
+  const ours = live?.connection === "online" && plate.taskName && live.subtask === plate.taskName ? live : null;
+  const progress: PlateProgressView | null = ours ? { percent: ours.percent, layer: ours.layer, totalLayers: ours.totalLayers, remainingMinutes: ours.remainingMinutes } : plate.progress;
+  const paused = ours?.gcodeState === "PAUSE";
+  const percent = progress?.percent;
+  const left = minutesLeft(progress?.remainingMinutes);
+  const name = plate.printer.name;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Headline
+        icon={paused ? "pause" : "printer"}
+        tone="run"
+        title={paused ? `Paused on the ${name}` : `Printing on the ${name}`}
+        aside={percent != null && <span className="tnum font-pixel text-[2rem] leading-none">{Math.round(percent)}%</span>}
+      >
+        {progress ? null : plate.taskName ? "Waiting for news from the printer." : "Marked as printing by hand. Change the status when it is done."}
+      </Headline>
+      {progress && (
+        <div className="flex flex-col gap-2">
+          <PercentBar percent={percent ?? 0} />
+          <p className="tnum flex flex-wrap justify-between gap-x-4 font-mono text-[0.82rem] text-quiet">
+            <span>{progress.layer != null && progress.totalLayers ? `Layer ${progress.layer} of ${progress.totalLayers}` : "Getting started"}</span>
+            {left && <span>{left}</span>}
+          </p>
+        </div>
+      )}
+      <Controls plate={plate} paused={paused} />
+    </div>
+  );
+}
+
+/** Pause, resume and stop: they go to the printer itself. */
+function Controls({ plate, paused, sending }: { plate: PlateDetail; paused: boolean; sending?: boolean }) {
+  const toast = useToast();
+  const control = useControlPlate();
+  const [stopping, setStopping] = useState(false);
+  const tell = (action: "pause" | "resume" | "stop", words: string) =>
+    // A promise, not mutate's callbacks: stopping turns the plate to failed, which takes these buttons away.
+    control.mutateAsync({ code: plate.code, action }).then(
+      () => {
+        toast.say(words);
+        setStopping(false);
+      },
+      (error: unknown) => toast.oops(error),
+    );
+  const busy = control.isPending ? control.variables?.action : null;
+
+  return (
+    <div className="flex flex-wrap gap-2.5">
+      {!sending && (
+        <Button size="s" icon={paused ? "play" : "pause"} busy={(busy === "pause" || busy === "resume") && "One moment"} onClick={() => void tell(paused ? "resume" : "pause", paused ? "Carrying on." : "Pausing the print.")}>
+          {paused ? "Resume" : "Pause"}
+        </Button>
+      )}
+      <Button size="s" kind="danger" icon="stop" onClick={() => setStopping(true)}>
+        Stop
+      </Button>
+      <Dialog
+        open={stopping}
+        onClose={() => setStopping(false)}
+        title="Stop this print?"
+        footer={
+          <>
+            <Button onClick={() => setStopping(false)}>Keep printing</Button>
+            <Button kind="danger" icon="stop" busy={busy === "stop" && "Stopping"} onClick={() => void tell("stop", `Stopped ${plate.code}.`)}>
+              Stop the print
+            </Button>
+          </>
+        }
+      >
+        <p className="text-quiet">A stopped print cannot carry on later. The plate is marked as failed and its copies go back to waiting.</p>
+      </Dialog>
+    </div>
+  );
+}
+
+function Failed({ plate }: { plate: PlateDetail }) {
+  const toast = useToast();
+  const retry = useRetryPlate();
+  // With a sliced file (or a printer's complaint) the slicer did its part, so it was the print that failed.
+  const printFailed = plate.hasFile || plate.printError !== null;
+  const raw = printFailed ? null : [plate.error, plate.errorDetail].filter(Boolean).join("\n");
+  return (
+    <div className="flex flex-col items-start gap-4">
+      <Headline icon="warning" tone="back" title={printFailed ? "The print failed" : "Slicing failed"}>
+        {printFailed ? (plate.printError ?? "Clear the bed, then print it again.") : plainSliceError(plate.error, plate.errorDetail)} Until then, its copies count as waiting.
+      </Headline>
+      <Button
+        icon="refresh"
+        busy={retry.isPending && "Trying again"}
+        onClick={() =>
+          void retry.mutateAsync(plate.code).then(
+            (after) => toast.say(after.status === "ready" ? `${plate.code} is ready to print again.` : `Slicing ${plate.code} again.`),
+            (error: unknown) => toast.oops(error),
+          )
+        }
+      >
+        {printFailed ? "Make it ready again" : "Slice it again"}
+      </Button>
+      {raw && (
+        <details className="group w-full min-w-0">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[0.86rem] font-semibold text-quiet hover:text-text [&::-webkit-details-marker]:hidden">
+            <PixelIcon name="right" size={12} className="transition-transform group-open:rotate-90" />
+            What the slicer said
+          </summary>
+          <pre className="px mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words bg-well p-3 font-mono text-[0.8rem] leading-relaxed text-quiet">{raw}</pre>
+        </details>
+      )}
+    </div>
+  );
+}
+
+/** Not printing it after all: its copies go back to waiting. Asks first. */
+function TakeApart({ plate }: { plate: PlateDetail }) {
+  const toast = useToast();
+  const go = useNavigate();
+  const takeApart = useTakeApart();
+  const [asking, setAsking] = useState(false);
+  const copies = plate.objectCount;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule bg-well px-5 py-3 sm:px-6">
+      <span className="text-[0.84rem] text-quiet">Not printing it after all?</span>
+      <Button kind="danger" size="s" icon="trash" onClick={() => setAsking(true)}>
+        Take apart
+      </Button>
+      <Dialog
+        open={asking}
+        onClose={() => setAsking(false)}
+        title={`Take ${plate.code} apart?`}
+        footer={
+          <>
+            <Button onClick={() => setAsking(false)}>Keep it</Button>
+            <Button
+              kind="danger"
+              icon="trash"
+              busy={takeApart.isPending && "Taking apart"}
+              onClick={() =>
+                // A promise, not mutate's callbacks: we leave this page as soon as it is done.
+                void takeApart.mutateAsync(plate.code).then(
+                  () => {
+                    toast.say(`${plate.code} is taken apart. Its copies are waiting again.`);
+                    setAsking(false);
+                    void go("/plates");
+                  },
+                  (error: unknown) => toast.oops(error),
+                )
+              }
+            >
+              Take apart
+            </Button>
+          </>
+        }
+      >
+        <p className="text-quiet">
+          {copies === 1 ? "Its one copy goes" : `All ${copies} copies on it go`} back to waiting, at their old place in the queue. The plate stays in the list as taken apart, and its sliced file is no longer used.
+        </p>
+      </Dialog>
+    </div>
+  );
+}

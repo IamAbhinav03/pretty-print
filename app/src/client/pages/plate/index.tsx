@@ -1,13 +1,186 @@
-import { Page } from "@client/ui/shell";
-import { EmptyState } from "@client/ui/scene";
+import { Link, useParams } from "react-router";
 
-/** Placeholder while the v2 screen is built. */
-export default function Screen() {
+import { RequestError, plateFileUrl, usePlate, usePlateStatus } from "@client/lib/api";
+import { PlateBadge, Tag } from "@client/ui/badge";
+import { Button, ButtonLink } from "@client/ui/button";
+import { PixelIcon } from "@client/ui/pixel/icons";
+import { EmptyState } from "@client/ui/scene/empty-state";
+import { Select, type Option } from "@client/ui/select";
+import { Page } from "@client/ui/shell";
+import { PLATE_LABEL, PLATE_TONE, TONE_CLASS } from "@client/ui/status";
+import { Card, Section, Skeleton } from "@client/ui/surface";
+import { useToast } from "@client/ui/toast";
+import type { PlateDetail } from "@shared/api";
+import type { SettablePlateStatus } from "@shared/status";
+
+import { PlateFacts } from "./facts";
+import { NowCard } from "./now";
+import { PlateObjects } from "./objects";
+import { PlateStage } from "./stage";
+import { objects } from "./words";
+
+const back = (
+  <Link to="/plates" className="inline-flex items-center gap-1 text-quiet no-underline hover:text-text">
+    <PixelIcon name="left" size={12} />
+    Plates
+  </Link>
+);
+
+/** One plate: the thing in 3D, what is on it, where it is up to, and what to do next. */
+export default function PlatePage() {
+  const { code = "" } = useParams();
+  const plate = usePlate(code);
+  const shown = code.toUpperCase();
+
+  if (plate.data) return <Plate plate={plate.data} />;
+
+  if (plate.error) {
+    const gone = plate.error instanceof RequestError && (plate.error.status === 404 || plate.error.status === 400);
+    return (
+      <Page title="Plate" kicker={back} scene="plates">
+        <Card className="p-6">
+          {gone ? (
+            <EmptyState
+              art="no-results"
+              title={`There is no plate ${shown}`}
+              action={
+                <ButtonLink to="/plates" icon="plate">
+                  See all plates
+                </ButtonLink>
+              }
+            >
+              The code may have a typo, or the link is from somewhere else. Plate codes look like P-4HD2Q.
+            </EmptyState>
+          ) : (
+            <EmptyState
+              art="error"
+              title="Could not get this plate"
+              action={
+                <Button icon="refresh" busy={plate.isFetching && "Trying"} onClick={() => void plate.refetch()}>
+                  Try again
+                </Button>
+              }
+            >
+              {plate.error.message}
+            </EmptyState>
+          )}
+        </Card>
+      </Page>
+    );
+  }
+
   return (
-    <Page title="Plate" scene="plates">
-      <EmptyState art="loading" title="This screen is being rebuilt">
-        It will be back in a moment.
-      </EmptyState>
+    <Page title={shown} kicker={back} scene="plates" lead="Getting the plate…">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]" aria-busy>
+        <Card className="grid h-[clamp(260px,68vw,440px)] place-items-center !bg-well lg:h-[520px]">
+          <EmptyState art="loading" title="Laying out the plate" size="s" />
+        </Card>
+        <div className="flex flex-col gap-5">
+          <Card className="flex flex-col gap-3 p-6">
+            <Skeleton className="h-6 w-1/2" />
+            <Skeleton className="h-4 w-3/4" />
+            <Skeleton className="mt-2 h-10 w-40" />
+          </Card>
+          <Card className="flex flex-col gap-3 p-6">
+            <Skeleton className="h-5 w-1/3" />
+            <Skeleton className="h-11 w-full" />
+            <Skeleton className="h-11 w-full" />
+          </Card>
+        </div>
+      </div>
     </Page>
+  );
+}
+
+function Plate({ plate }: { plate: PlateDetail }) {
+  const prints = new Set(plate.items.map((i) => i.jobCode)).size;
+  return (
+    <Page
+      title={plate.code}
+      kicker={back}
+      scene="plates"
+      lead={
+        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+          <PlateBadge status={plate.status} />
+          {plate.demo && <Tag>Demo</Tag>}
+          <span>
+            {objects(plate.objectCount)} from {prints === 1 ? "1 print" : `${prints} prints`}, on the {plate.printer.name}.
+          </span>
+        </span>
+      }
+      actions={
+        <>
+          <StatusMenu plate={plate} />
+          {plate.editable && (
+            <ButtonLink to={`/plates/${plate.code}/edit`} icon="pencil">
+              Edit plate
+            </ButtonLink>
+          )}
+          {plate.hasFile && (
+            <ButtonLink href={plateFileUrl(plate.code)} download icon="download">
+              Download
+            </ButtonLink>
+          )}
+        </>
+      }
+    >
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+        <Card className="relative h-[clamp(260px,68vw,440px)] overflow-hidden !bg-well lg:h-auto lg:min-h-[520px]">
+          <PlateStage plate={plate} />
+        </Card>
+        <div className="flex min-w-0 flex-col gap-5">
+          <NowCard plate={plate} />
+          <Card className="p-5 sm:p-6">
+            <Section title="On this plate" aside={<span className="tnum text-[0.84rem] text-quiet">{objects(plate.objectCount)}</span>}>
+              <PlateObjects plate={plate} />
+            </Section>
+          </Card>
+        </div>
+        <div className="min-w-0 lg:col-span-2">
+          <PlateFacts plate={plate} />
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+const SAID: Record<SettablePlateStatus, (code: string) => string> = {
+  ready: (code) => `${code} is ready to print.`,
+  printing: (code) => `${code} is marked as printing.`,
+  printed: (code) => `${code} is printed. Its copies count as printed.`,
+  failed: (code) => `${code} is marked as failed. Its copies are waiting again.`,
+  cancelled: (code) => `${code} is taken apart.`,
+};
+
+/** Set the status by hand, for prints started or finished away from here. Taking apart has its own button. */
+function StatusMenu({ plate }: { plate: PlateDetail }) {
+  const toast = useToast();
+  const change = usePlateStatus();
+  if (plate.status === "cancelled") return null;
+
+  const dot = (status: SettablePlateStatus) => <span aria-hidden className={`size-[8px] flex-none ${TONE_CLASS[PLATE_TONE[status]].dot}`} />;
+  const sliced = plate.hasFile || plate.demo;
+  const options: Option<SettablePlateStatus>[] = [
+    { value: "ready" as const, label: PLATE_LABEL.ready, hint: sliced ? "Ready to send again" : "It has not been sliced yet", disabled: !sliced },
+    { value: "printing" as const, label: PLATE_LABEL.printing, hint: "Started by hand, from a USB stick" },
+    { value: "printed" as const, label: PLATE_LABEL.printed, hint: "Its copies count as printed" },
+    { value: "failed" as const, label: PLATE_LABEL.failed, hint: "Its copies go back to waiting" },
+  ]
+    .filter((o) => o.value !== plate.status)
+    .map((o) => ({ ...o, lead: dot(o.value) }));
+
+  return (
+    <Select
+      label="Change status"
+      hideLabel
+      placeholder={change.isPending ? "Changing…" : "Change status"}
+      value={null}
+      disabled={change.isPending}
+      options={options}
+      className="w-[11.5rem]"
+      onChange={(status) =>
+        change.mutate({ code: plate.code, status }, { onSuccess: () => toast.say(SAID[status](plate.code)), onError: (error) => toast.oops(error) })
+      }
+    />
   );
 }
