@@ -155,9 +155,14 @@ function canonicalStl(file) {
 const OUTPUT_RE = /^plates\/[\w.-]+\.3mf$/;
 
 /**
- * Slice a plate: several models, each with its orientation baked in, its
- * painted supports, a copy count and a filament slot; one printer, one
- * process with the admin's overrides, the filaments loaded in the AMS.
+ * Slice a plate: several models, each with its painted supports and a
+ * filament slot; one printer, one process with the admin's overrides, the
+ * filaments loaded in the AMS.
+ *
+ * An object says where its copies go in one of two ways:
+ *   transforms  one matrix per copy: every copy prints exactly there;
+ *   transform   one matrix and a copy count: the slicer spreads them out
+ *               (plates made before copies had their own spots).
  *
  * Writes the sliced 3MF (G-code inside, what the printer is sent) to
  * `output` under the data dir and reports what the slicer predicted.
@@ -174,7 +179,10 @@ async function slicePlate(body) {
   const work = path.join(WORK_DIR, `slice-${crypto.randomUUID()}`);
   fs.mkdirSync(work, { recursive: true });
   try {
-    const copies = objects.map((o) => Math.max(1, Math.min(50, Number(o.copies) || 1)));
+    const spots = objects.map((o) => (Array.isArray(o.transforms) && o.transforms.length ? o.transforms : null));
+    const copies = objects.map((o, i) => (spots[i] ? spots[i].length : Math.max(1, Math.min(50, Number(o.copies) || 1))));
+    // Copies stacked on one spot have to be spread out, whatever the caller asked.
+    const spread = arrange || copies.some((c, i) => c > 1 && !spots[i]);
     const slots = objects.map((o) => Math.max(1, Math.min(filaments.length, Number(o.filament) || 1)));
     const overrides = body.overrides && typeof body.overrides === "object" ? body.overrides : {};
 
@@ -185,7 +193,7 @@ async function slicePlate(body) {
       return Array.from({ length: copies[i] }, (_, k) => ({
         mesh,
         name: copies[i] > 1 ? `${o.name ?? `object ${i + 1}`} (${k + 1})` : o.name,
-        transform: o.transform,
+        transform: spots[i] ? spots[i][k] : o.transform,
         paint: o.paint,
         filament: slots[i],
       }));
@@ -195,7 +203,7 @@ async function slicePlate(body) {
 
     const args = [
       "--debug", "2",
-      "--arrange", arrange || copies.some((c) => c > 1) ? "1" : "0",
+      "--arrange", spread ? "1" : "0",
       "--ensure-on-bed",
       "--load-settings", `${materializePreset(body.machine)};${materializePreset(body.process, overrides)}`,
       "--load-filaments", filaments.map((f) => materializePreset(f)).join(";"),
@@ -234,7 +242,13 @@ async function slicePlate(body) {
       supportUsed: plates.some((p) => p.supportUsed),
       warnings: plates.flatMap((p) => p.warnings),
       objects: (result?.sliced_plates ?? []).flatMap((p) =>
-        (p.objects ?? []).map((o) => ({ name: o.name, plate: p.id, size: o.bbox ? { x: o.bbox.width, y: o.bbox.depth, z: o.bbox.height } : null })),
+        (p.objects ?? []).map((o) => ({
+          name: o.name,
+          plate: p.id,
+          size: o.bbox ? { x: o.bbox.width, y: o.bbox.depth, z: o.bbox.height } : null,
+          // Where it really landed, to check against where it was put.
+          bbox: o.bbox ?? null,
+        })),
       ),
       sliceMs: run.ms,
     };
