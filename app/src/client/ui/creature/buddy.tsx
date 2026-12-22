@@ -183,11 +183,9 @@ export function Buddy({ seed, size = 72 }: { seed: string; size?: number }) {
       const el = box.current;
       if (!el || s.mode === "drag" || s.mode === "fall" || s.mode === "hop") return;
       const r = el.getBoundingClientRect();
-      const points: [number, number][] = [
-        [r.left + r.width / 2, r.top + r.height * 0.55],
-        [r.left + r.width * 0.25, r.top + r.height * 0.7],
-        [r.left + r.width * 0.75, r.top + r.height * 0.7],
-      ];
+      // A 3 × 3 grid over its body: head, middle and feet.
+      const points: [number, number][] = [];
+      for (const fy of [0.25, 0.55, 0.85]) for (const fx of [0.25, 0.5, 0.75]) points.push([r.left + r.width * fx, r.top + r.height * fy]);
       let blocking: Element | null = null;
       for (const [x, y] of points) {
         const under = document.elementsFromPoint(x, y).find((n) => !el.contains(n));
