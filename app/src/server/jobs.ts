@@ -308,7 +308,7 @@ export async function queueView(who: User): Promise<QueueView> {
       .from(plates)
       .where(inArray(plates.status, ["sending", "printing"])),
     // Marked done, rejected or cancelled in the last week.
-    loadJobs(and(inArray(jobs.state, ["done", "rejected", "sent_back", "withdrawn"]), gte(sql`coalesce(${jobs.stateChangedAt}, ${jobs.updatedAt})`, weekAgo))),
+    loadJobs(and(inArray(jobs.state, ["done", "rejected", "sent_back", "withdrawn"]), sql`coalesce(${jobs.stateChangedAt}, ${jobs.updatedAt}) >= ${weekAgo.toISOString()}`)),
   ]);
   const countsOf = (l: LoadedJob) => addCounts(l.parts.map((p) => partCounts(liveQuantity(p), p.objects.map((o) => o.plateStatus))));
   const all = loaded.map((l) => ({ loaded: l, counts: countsOf(l) }));
