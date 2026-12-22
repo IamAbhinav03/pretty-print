@@ -12,7 +12,7 @@ export function panelFor(hex: string | null | undefined): string {
   const most = Math.max(r, g, b);
   const least = Math.min(r, g, b);
   // Black, white and grey go with anything: give each its own.
-  if (most - least < 36) return most < 90 ? PANELS.yellow : most > 215 ? PANELS.sky : PANELS.pink;
+  if (most - least < 36) return most < 90 ? PANELS.orange : most > 215 ? PANELS.sky : PANELS.pink;
   const spread = most - least;
   const hue = (60 * (most === r ? (g - b) / spread : most === g ? 2 + (b - r) / spread : 4 + (r - g) / spread) + 360) % 360;
   if (hue < 18 || hue >= 330) return PANELS.mint; // red
