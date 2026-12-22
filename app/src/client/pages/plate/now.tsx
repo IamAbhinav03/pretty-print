@@ -15,6 +15,7 @@ import { relativeTime } from "@shared/format";
 
 import { Temperatures } from "../printers/temps";
 import { SlicingCard } from "../sliced/slicing-card";
+import { useOffer } from "./actions";
 import { Notice, SendDialog, SendOptionsDialog, sendFor, sliceAndSendWords } from "./send";
 import { cannotSend, minutesLeft, objects, plainSliceError, printerProblem } from "./words";
 
@@ -66,7 +67,8 @@ function Body({ plate, printer, printersLoading }: { plate: PlateDetail; printer
     case "printed":
       return (
         <Headline icon="check" tone="done" title="Printed">
-          {plate.finishedAt ? `Finished ${relativeTime(plate.finishedAt)}. ` : ""}Its {objects(plate.objectCount)} count as printed.
+          {plate.finishedAt ? `Finished ${relativeTime(plate.finishedAt)}. ` : ""}
+          Its {objects(plate.objectCount)} count as printed.
         </Headline>
       );
     case "cancelled":
@@ -118,6 +120,13 @@ function Draft({ plate, printer, printersLoading }: { plate: PlateDetail; printe
       },
     );
 
+  const ask = () => {
+    slice.reset();
+    setAsking(true);
+  };
+  useOffer("slice", { label: "Slice", run: () => void start() });
+  useOffer("send", { label: "Send to print", run: ask, blocked });
+
   return (
     <div className="flex flex-col gap-4">
       <Headline icon="note" tone="wait" title="Not sliced yet">
@@ -127,17 +136,7 @@ function Draft({ plate, printer, printersLoading }: { plate: PlateDetail; printe
         <Button kind="main" size="l" icon="layers" busy={slice.isPending && !asking && "Starting"} onClick={() => void start()} className="max-sm:w-full">
           Slice
         </Button>
-        <Button
-          size="l"
-          icon="send"
-          disabled={Boolean(blocked) || slice.isPending}
-          title={blocked ?? undefined}
-          onClick={() => {
-            slice.reset();
-            setAsking(true);
-          }}
-          className="max-sm:w-full"
-        >
+        <Button size="l" icon="send" disabled={Boolean(blocked) || slice.isPending} title={blocked ?? undefined} onClick={ask} className="max-sm:w-full">
           Send to print
         </Button>
       </div>
@@ -202,6 +201,7 @@ function Ready({ plate, printer, printersLoading }: { plate: PlateDetail; printe
   const [sending, setSending] = useState(false);
   const name = plate.printer.name;
   const problem = printersLoading ? null : printerProblem(printer, name);
+  useOffer("send", plate.demo ? null : { label: `Send to the ${name}`, run: () => setSending(true) });
   return (
     <div className="flex flex-col gap-4">
       <Headline icon="plate" tone="plan" title={plate.demo ? (plate.hasFile ? "Sliced for a preview" : "A demo plate") : "Ready to print"}>
@@ -241,7 +241,14 @@ function Printing({ plate, printer }: { plate: PlateDetail; printer: PrinterView
   const live = printer?.live;
   // The printer's own news is fresher, but only if it is printing this plate.
   const ours = live?.connection === "online" && plate.taskName && live.subtask === plate.taskName ? live : null;
-  const progress: PlateProgressView | null = ours ? { percent: ours.percent, layer: ours.layer, totalLayers: ours.totalLayers, remainingMinutes: ours.remainingMinutes } : plate.progress;
+  const progress: PlateProgressView | null = ours
+    ? {
+        percent: ours.percent,
+        layer: ours.layer,
+        totalLayers: ours.totalLayers,
+        remainingMinutes: ours.remainingMinutes,
+      }
+    : plate.progress;
   const paused = ours?.gcodeState === "PAUSE";
   const percent = progress?.percent;
   const left = minutesLeft(progress?.remainingMinutes);
@@ -287,11 +294,26 @@ function Controls({ plate, paused, sending }: { plate: PlateDetail; paused: bool
       (error: unknown) => toast.oops(error),
     );
   const busy = control.isPending ? control.variables?.action : null;
+  useOffer(
+    paused ? "resume" : "pause",
+    sending
+      ? null
+      : {
+          label: paused ? "Resume" : "Pause",
+          run: () => void tell(paused ? "resume" : "pause", paused ? "Carrying on." : "Pausing the print."),
+        },
+  );
+  useOffer("stop", { label: "Stop", run: () => setStopping(true) });
 
   return (
     <div className="flex flex-wrap gap-2.5">
       {!sending && (
-        <Button size="s" icon={paused ? "play" : "pause"} busy={(busy === "pause" || busy === "resume") && "One moment"} onClick={() => void tell(paused ? "resume" : "pause", paused ? "Carrying on." : "Pausing the print.")}>
+        <Button
+          size="s"
+          icon={paused ? "play" : "pause"}
+          busy={(busy === "pause" || busy === "resume") && "One moment"}
+          onClick={() => void tell(paused ? "resume" : "pause", paused ? "Carrying on." : "Pausing the print.")}
+        >
           {paused ? "Resume" : "Pause"}
         </Button>
       )}
@@ -322,22 +344,22 @@ function Failed({ plate }: { plate: PlateDetail }) {
   const retry = useRetryPlate();
   // With a sliced file (or a printer's complaint) the slicer did its part, so it was the print that failed.
   const printFailed = plate.hasFile || plate.printError !== null;
+  const again = () =>
+    void retry.mutateAsync(plate.code).then(
+      (after) => toast.say(after.status === "ready" ? `${plate.code} is ready to print again.` : `Slicing ${plate.code} again.`),
+      (error: unknown) => toast.oops(error),
+    );
+  useOffer("retry", {
+    label: printFailed ? "Make it ready again" : "Slice it again",
+    run: again,
+  });
   const raw = printFailed ? null : [plate.error, plate.errorDetail].filter(Boolean).join("\n");
   return (
     <div className="flex flex-col items-start gap-4">
       <Headline icon="warning" tone="back" title={printFailed ? "The print failed" : "Slicing failed"}>
         {printFailed ? (plate.printError ?? "Clear the bed, then print it again.") : plainSliceError(plate.error, plate.errorDetail)} Until then, its copies count as waiting.
       </Headline>
-      <Button
-        icon="refresh"
-        busy={retry.isPending && "Trying again"}
-        onClick={() =>
-          void retry.mutateAsync(plate.code).then(
-            (after) => toast.say(after.status === "ready" ? `${plate.code} is ready to print again.` : `Slicing ${plate.code} again.`),
-            (error: unknown) => toast.oops(error),
-          )
-        }
-      >
+      <Button icon="refresh" busy={retry.isPending && "Trying again"} onClick={again}>
         {printFailed ? "Make it ready again" : "Slice it again"}
       </Button>
       {raw && (
@@ -360,6 +382,7 @@ function TakeApart({ plate }: { plate: PlateDetail }) {
   const takeApart = useTakeApart();
   const [asking, setAsking] = useState(false);
   const copies = plate.objectCount;
+  useOffer("takeApart", { label: "Take apart", run: () => setAsking(true) });
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule bg-well px-5 py-3 sm:px-6">
       <span className="text-[0.84rem] text-quiet">Not printing it after all?</span>
@@ -395,7 +418,8 @@ function TakeApart({ plate }: { plate: PlateDetail }) {
         }
       >
         <p className="text-quiet">
-          {copies === 1 ? "Its one copy goes" : `All ${copies} copies on it go`} back to waiting, at their old place in the queue. The plate stays in the list as taken apart, and its sliced file is no longer used.
+          {copies === 1 ? "Its one copy goes" : `All ${copies} copies on it go`} back to waiting, at their old place in the queue. The plate stays in the list as taken apart, and
+          its sliced file is no longer used.
         </p>
       </Dialog>
     </div>

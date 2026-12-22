@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from "react";
 
 import { Button, IconButton } from "./button";
 import { Checkbox, type Checked } from "./checkbox";
+import { useMenu, type MenuEntry } from "./context-menu";
 import { PixelIcon } from "./pixel/icons";
 import { Tip } from "./tabs";
 
@@ -33,6 +34,8 @@ export type SubRow = {
   /** Why this one cannot be picked: shows a locked tick box with this on hover. */
   disabled?: string | null;
   cells: Record<string, ReactNode>;
+  /** Its right-click menu, and the name read out for it. */
+  menu?: { items: () => MenuEntry[]; label: string };
 };
 
 /** A tick box that cannot be used, saying why on hover. */
@@ -57,6 +60,7 @@ export function DataTable<T>({
   open,
   onOpenToggle,
   onRowClick,
+  rowMenu,
   active,
   sort,
   onSort,
@@ -84,6 +88,8 @@ export function DataTable<T>({
   open?: ReadonlySet<string>;
   onOpenToggle?: (key: string) => void;
   onRowClick?: (row: T) => void;
+  /** A row's right-click menu (named by its key). */
+  rowMenu?: (row: T) => MenuEntry[];
   /** The row whose drawer is open. */
   active?: string | null;
   sort?: Sort;
@@ -94,6 +100,7 @@ export function DataTable<T>({
   /** Narrower than this, the table scrolls sideways inside its card. */
   minWidth?: string;
 }) {
+  const menu = useMenu();
   const align = (a?: Column<T>["align"]) => (a === "right" ? "text-right" : a === "center" ? "text-center" : "text-left");
   const lead = (select ? 1 : 0) + (subRows ? 1 : 0);
   return (
@@ -147,6 +154,7 @@ export function DataTable<T>({
                 return (
                   <Fragment key={key}>
                     <tr
+                      {...(rowMenu ? menu.bind(() => rowMenu(row), { label: key }) : {})}
                       onClick={onRowClick ? () => onRowClick(row) : undefined}
                       className={`group border-b border-rule/70 transition-colors motion-safe:animate-[px-rise_220ms_ease-out_both] ${onRowClick ? "cursor-pointer" : ""} ${
                         active === key ? "bg-link-wash" : checked ? "bg-flame-wash/60" : "hover:bg-well"
@@ -173,6 +181,7 @@ export function DataTable<T>({
                       {subs.map((s) => (
                         <motion.tr
                           key={s.key}
+                          {...(s.menu ? menu.bind(s.menu.items, { label: s.menu.label }) : {})}
                           initial={{ opacity: 0, y: -4 }}
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0 }}

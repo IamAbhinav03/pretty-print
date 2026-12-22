@@ -323,6 +323,26 @@
     transform: translateY(-4px);
   }
 }
+/* A right-click menu showing up: a short fade (none under reduced motion: it is only used with motion-safe). */
+@keyframes pp-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+/*
+ * On a touch screen a long press opens an element's own menu, so the
+ * phone's callout and word picking keep out of its way there.
+ */
+@media (hover: none) and (pointer: coarse) {
+  [data-menu] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
 /* A small doodle wiggling, like it was drawn on a flip book. */
 @keyframes pp-wiggle {
   0%,

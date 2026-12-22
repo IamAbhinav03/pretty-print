@@ -11,6 +11,7 @@ import { CopyBlocks, PrintProgress } from "@client/ui/progress";
 import { Swatch } from "@client/ui/select";
 import { Tip } from "@client/ui/tabs";
 
+import { partMenu } from "./menu";
 import { canPlate, partLock } from "./rules";
 import type { Selection } from "./selection";
 import { JobPicture, PartPicture, type DrawPart } from "./thumbs";
@@ -154,6 +155,7 @@ export function partRows(job: JobView, selection: Selection, draw: DrawPart): Su
       label: `Pick ${part.code}, ${part.modelName}`,
       disabled: lock,
       onToggle: canPlate(job, part) ? (on: boolean) => selection.togglePart(job, part, on) : undefined,
+      menu: { label: part.code, items: () => partMenu(job, part, selection.has(part.code), (on) => selection.togglePart(job, part, on)) },
       cells: {
         snippet: <PartPicture part={part} size={32} draw={draw} />,
         print: (

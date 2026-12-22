@@ -3,6 +3,7 @@ import { NavLink, useMatch } from "react-router";
 
 import { Tag } from "./badge";
 import { Button } from "./button";
+import { useMenu, type MenuEntry } from "./context-menu";
 import { Buddy } from "./creature";
 import { Creature } from "./creature";
 import { Tip } from "./tabs";
@@ -46,6 +47,12 @@ export function navFor(role: ShellUser["role"], counts: { queue?: number | null;
   };
 }
 
+/** A page in the nav, right-clicked: go there here, or in a new tab. */
+const navMenu = (item: NavItem): MenuEntry[] => [
+  { kind: "link", label: `Open ${item.label}`, icon: item.icon, to: item.to },
+  { kind: "link", label: "Open in a new tab", icon: "external", to: item.to, newTab: true },
+];
+
 /** The hand-drawn line under the page you are on. It draws itself in. */
 function HereLine({ slim }: { slim: boolean }) {
   return (
@@ -59,8 +66,10 @@ function Item({ item, slim }: { item: NavItem; slim: boolean }) {
   // Worked out here, not by NavLink: in slim mode a tooltip wraps the link and
   // merges props onto it, which would turn a className function into text.
   const isActive = useMatch({ path: item.to, end: Boolean(item.end) }) != null;
+  const menu = useMenu();
   const link = (
     <NavLink
+      {...menu.bind(() => navMenu(item), { label: item.label })}
       to={item.to}
       end={item.end}
       className={`swipe wiggle-on-hover relative flex h-10 items-center gap-3 font-semibold transition-colors ${slim ? "justify-center px-0" : "px-3"} ${
@@ -96,9 +105,17 @@ function Item({ item, slim }: { item: NavItem; slim: boolean }) {
 }
 
 function AccountCard({ me, slim, onLogout }: { me: ShellUser; slim: boolean; onLogout: () => void }) {
+  const menu = useMenu().bind(
+    () => [
+      { kind: "copy", label: `Copy ${me.code}`, icon: "copy", text: me.code },
+      { kind: "separator" },
+      { label: "Log out", icon: "logout", onSelect: onLogout },
+    ],
+    { label: me.name },
+  );
   if (slim) {
     return (
-      <div className="flex flex-col items-center gap-2 pb-3">
+      <div {...menu} className="flex flex-col items-center gap-2 pb-3">
         <Creature seed={me.id} size={48} still />
         <Tip text="Log out" side="right">
           <button type="button" onClick={onLogout} aria-label="Log out" className="grid size-10 place-items-center rounded-[9px_4px_8px_5px/5px_8px_4px_9px] text-on-night-quiet hover:bg-on-night/[0.08] hover:text-on-night">
@@ -110,7 +127,7 @@ function AccountCard({ me, slim, onLogout }: { me: ShellUser; slim: boolean; onL
   }
   return (
     // A card on the sidebar: inked like a sheet on a light sidebar, a soft edge on a dark one.
-    <div className="px m-3 bg-night-2 p-3 [--px-c:var(--color-ink)] [--px-d:4px] [--px-dc:var(--color-drop)] [--px-r:12px] chrome-dark:[--px-c:color-mix(in_oklab,var(--color-on-night)_28%,var(--color-night-2))] chrome-dark:[--px-dc:rgb(0_0_0/0.25)]">
+    <div {...menu} className="px m-3 bg-night-2 p-3 [--px-c:var(--color-ink)] [--px-d:4px] [--px-dc:var(--color-drop)] [--px-r:12px] chrome-dark:[--px-c:color-mix(in_oklab,var(--color-on-night)_28%,var(--color-night-2))] chrome-dark:[--px-dc:rgb(0_0_0/0.25)]">
       <div className="flex items-center gap-3">
         {/* Your creature, as a still profile picture: the buddy itself walks the page. */}
         <span className="px grid size-14 flex-none -rotate-2 place-items-center bg-flame-wash [--px-c:var(--color-ink)] [--px-r:10px] chrome-dark:bg-night-3 chrome-dark:[--px-c:var(--color-flame)]">
@@ -161,6 +178,7 @@ export function AppShell({
   children: ReactNode;
 }) {
   const nav = navFor(me.role, counts);
+  const menu = useMenu();
   const sidebar = (slim: boolean) => (
     <div className="flex h-full flex-col">
       <div className={`flex h-16 flex-none items-center ${slim ? "justify-center" : "px-4"}`}>
@@ -219,7 +237,7 @@ export function AppShell({
       </header>
       <nav aria-label="Pages" className="fixed inset-x-0 bottom-0 z-20 flex h-16 bg-night shadow-[0_-2px_0_0_var(--color-ink),0_-5px_0_0_var(--color-flame)] chrome-dark:shadow-[0_-3px_0_0_var(--color-flame)] sm:hidden">
         {[...nav.everyone, ...nav.admin].map((item) => (
-          <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `relative flex flex-1 flex-col items-center justify-center gap-1 text-[0.68rem] font-semibold ${isActive ? "text-on-night" : "text-on-night-quiet"}`}>
+          <NavLink key={item.to} {...menu.bind(() => navMenu(item), { label: item.label })} to={item.to} end={item.end} className={({ isActive }) => `relative flex flex-1 flex-col items-center justify-center gap-1 text-[0.68rem] font-semibold ${isActive ? "text-on-night" : "text-on-night-quiet"}`}>
             {({ isActive }) => (
               <>
                 <PixelIcon name={item.icon} size={18} className={isActive ? "chrome-dark:text-flame" : ""} />

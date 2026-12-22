@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 
-import { useJobs } from "@client/lib/api";
+import { useJob, useJobs } from "@client/lib/api";
 import { Button } from "@client/ui/button";
 import { EmptyState } from "@client/ui/scene/empty-state";
 import { Card, Skeleton } from "@client/ui/surface";
@@ -8,7 +9,7 @@ import { Tabs } from "@client/ui/tabs";
 import type { JobView } from "@shared/api";
 
 import { JobCard } from "./job-card";
-import { JobDrawer } from "./job-drawer";
+import { CancelDialog, JobDrawer } from "./job-drawer";
 import { useDrawPart } from "./pictures";
 import { isFinished } from "./words";
 
@@ -20,6 +21,34 @@ export function MyPrints({ fresh }: { fresh: string | null }) {
   const [pages, setPages] = useState(1);
   const [open, setOpen] = useState<JobView | null>(null);
   const first = useJobs({ scope: "mine" });
+
+  // Cancel from a card's right-click menu: the drawer's "Cancel this print?".
+  const [cancelling, setCancelling] = useState<JobView | null>(null);
+  const [asking, setAsking] = useState(false);
+  const cancel = (job: JobView) => {
+    setCancelling(job);
+    setAsking(true);
+  };
+
+  // "/?job=J-7K3QX" (Open in My prints, from the queue) opens that print, on the shelf it sits on.
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("job");
+  const askedJob = useJob(asked);
+  useEffect(() => {
+    if (!asked || (!askedJob.data && !askedJob.error)) return;
+    if (askedJob.data) {
+      setOpen(askedJob.data);
+      setShelf(isFinished(askedJob.data) ? "finished" : "going");
+    }
+    setParams(
+      (now) => {
+        const next = new URLSearchParams(now);
+        next.delete("job");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [asked, askedJob.data, askedJob.error, setParams]);
 
   // The "done" count holds cancelled prints too; with rejected ones, that is everything finished.
   const counts = first.data?.counts;
@@ -90,9 +119,9 @@ export function MyPrints({ fresh }: { fresh: string | null }) {
       ) : (
         <>
           <ul className="m-0 flex list-none flex-col gap-3.5 p-0">
-            <Shelved jobs={first.data.items} shelf={shelf} fresh={fresh} onOpen={setOpen} />
+            <Shelved jobs={first.data.items} shelf={shelf} fresh={fresh} onOpen={setOpen} onCancel={cancel} />
             {Array.from({ length: pages - 1 }, (_, i) => (
-              <MorePage key={i + 2} page={i + 2} shelf={shelf} fresh={fresh} onOpen={setOpen} />
+              <MorePage key={i + 2} page={i + 2} shelf={shelf} fresh={fresh} onOpen={setOpen} onCancel={cancel} />
             ))}
           </ul>
           {more && (
@@ -106,19 +135,27 @@ export function MyPrints({ fresh }: { fresh: string | null }) {
       )}
 
       <JobDrawer job={open} onClose={() => setOpen(null)} />
+      {cancelling && (
+        <CancelDialog
+          job={cancelling}
+          open={asking}
+          onClose={() => setAsking(false)}
+          onDone={() => setOpen((o) => (o?.code === cancelling.code ? null : o))}
+        />
+      )}
     </section>
   );
 }
 
-function Shelved({ jobs, shelf, fresh, onOpen }: { jobs: JobView[]; shelf: Shelf; fresh: string | null; onOpen: (job: JobView) => void }) {
+function Shelved({ jobs, shelf, fresh, onOpen, onCancel }: { jobs: JobView[]; shelf: Shelf; fresh: string | null; onOpen: (job: JobView) => void; onCancel: (job: JobView) => void }) {
   const draw = useDrawPart(jobs.flatMap((j) => j.parts));
   return jobs
     .filter((j) => isFinished(j) === (shelf === "finished"))
-    .map((job) => <JobCard key={job.code} job={job} fresh={job.code === fresh} onOpen={() => onOpen(job)} draw={draw} />);
+    .map((job) => <JobCard key={job.code} job={job} fresh={job.code === fresh} onOpen={() => onOpen(job)} onCancel={() => onCancel(job)} draw={draw} />);
 }
 
 /** Older pages, for people with more than one page of prints. */
-function MorePage({ page, ...rest }: { page: number; shelf: Shelf; fresh: string | null; onOpen: (job: JobView) => void }) {
+function MorePage({ page, ...rest }: { page: number; shelf: Shelf; fresh: string | null; onOpen: (job: JobView) => void; onCancel: (job: JobView) => void }) {
   const query = useJobs({ scope: "mine", page });
   if (query.isPending)
     return (

@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 
 import { IdChip, JobBadge, Tag } from "@client/ui/badge";
+import { useContextMenu, type MenuEntry } from "@client/ui/context-menu";
 import { Creature } from "@client/ui/creature";
 import { Card } from "@client/ui/surface";
 import type { FinishedStatus } from "@shared/api";
@@ -42,41 +43,53 @@ export function QueueList({ lane, lines, meId, flash }: { lane: Lane; lines: Lin
         className={`m-0 grid list-none gap-px bg-rule/70 p-0 ${two ? "lg:grid-flow-col lg:grid-cols-2 lg:[grid-template-rows:repeat(var(--rows),auto)]" : ""}`}
         style={{ "--rows": rows } as CSSProperties}
       >
-        {lines.map((line) => {
-          const flashing = flash?.key === line.key;
-          return (
-            <li
-              key={line.key}
-              data-line={line.key}
-              data-again={flashing ? flash.n % 2 : undefined}
-              tabIndex={line.mine ? -1 : undefined}
-              aria-label={line.mine ? `${line.title}, ${line.code}, yours` : undefined}
-              className={`relative flex min-h-[3.25rem] items-center gap-3 px-4 py-2.5 outline-none ${line.mine ? "bg-[color-mix(in_srgb,var(--color-run-wash)_55%,var(--color-card))]" : "bg-card"} ${flashing ? "ppq-flash" : ""}`}
-            >
-              {line.mine && <span aria-hidden className="absolute inset-y-0 left-0 w-[3px] bg-flame" />}
-              <Lead lane={lane} place={line.place} mine={line.mine} />
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
-                <IdChip code={line.code} className="order-2 self-start sm:order-1 sm:self-auto" />
-                <span className="order-1 min-w-0 font-semibold leading-snug sm:order-2 sm:truncate">{line.title}</span>
-              </span>
-              {line.status && (
-                <span className="flex-none">
-                  <JobBadge status={line.status} size="s" />
-                </span>
-              )}
-              {line.mine && (
-                <span className="flex flex-none items-center gap-1.5">
-                  <Creature seed={meId} size={24} pose={flashing ? "cheer" : "idle"} still={!flashing} />
-                  <Tag tone="flame">You</Tag>
-                </span>
-              )}
-            </li>
-          );
-        })}
+        {lines.map((line) => (
+          <Row key={line.key} lane={lane} line={line} meId={meId} flash={flash} />
+        ))}
         {/* Keeps the second column's foot white when the count is odd. */}
         {two && lines.length % 2 === 1 && <li aria-hidden className="hidden bg-card lg:block" />}
       </ol>
     </Card>
+  );
+}
+
+/** A row's right-click menu: its code, and a way to your own print. */
+export const lineMenu = (line: Pick<Line, "code" | "mine">): MenuEntry[] => [
+  line.mine && { kind: "link", label: "Open in My prints", icon: "nozzle", to: `/?job=${encodeURIComponent(line.code)}` },
+  { kind: "separator" },
+  { kind: "copy", label: `Copy ${line.code}`, icon: "copy", text: line.code },
+];
+
+function Row({ lane, line, meId, flash }: { lane: Lane; line: Line; meId: string; flash: { key: string; n: number } | null }) {
+  const flashing = flash?.key === line.key;
+  const menu = useContextMenu(() => lineMenu(line), { label: line.code });
+  return (
+    <li
+      {...menu}
+      data-line={line.key}
+      data-again={flashing ? flash.n % 2 : undefined}
+      tabIndex={line.mine ? -1 : undefined}
+      aria-label={line.mine ? `${line.title}, ${line.code}, yours` : undefined}
+      className={`relative flex min-h-[3.25rem] items-center gap-3 px-4 py-2.5 outline-none ${line.mine ? "bg-[color-mix(in_srgb,var(--color-run-wash)_55%,var(--color-card))]" : "bg-card"} ${flashing ? "ppq-flash" : ""}`}
+    >
+      {line.mine && <span aria-hidden className="absolute inset-y-0 left-0 w-[3px] bg-flame" />}
+      <Lead lane={lane} place={line.place} mine={line.mine} />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
+        <IdChip code={line.code} className="order-2 self-start sm:order-1 sm:self-auto" />
+        <span className="order-1 min-w-0 font-semibold leading-snug sm:order-2 sm:truncate">{line.title}</span>
+      </span>
+      {line.status && (
+        <span className="flex-none">
+          <JobBadge status={line.status} size="s" />
+        </span>
+      )}
+      {line.mine && (
+        <span className="flex flex-none items-center gap-1.5">
+          <Creature seed={meId} size={24} pose={flashing ? "cheer" : "idle"} still={!flashing} />
+          <Tag tone="flame">You</Tag>
+        </span>
+      )}
+    </li>
   );
 }
 

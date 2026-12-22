@@ -7,6 +7,8 @@ import { useToast } from "@client/ui/toast";
 import type { PlateDetail } from "@shared/api";
 import { DEFAULT_PLATE_NAME, PLATE_NAME_MAX, tidyPlateName } from "@shared/plate-name";
 
+import { useOffer } from "./actions";
+
 /**
  * Under the plate's name in its page header: its code, and a pencil to
  * rename it in place. The server keeps names unique, so a name in use comes
@@ -17,6 +19,7 @@ export function PlateName({ plate }: { plate: Pick<PlateDetail, "code" | "name">
   const toast = useToast();
   const rename = useRenamePlate();
   const [draft, setDraft] = useState<string | null>(null);
+  useOffer("rename", { label: "Rename", run: () => setDraft(plate.name) });
 
   const save = () => {
     if (draft === null) return;

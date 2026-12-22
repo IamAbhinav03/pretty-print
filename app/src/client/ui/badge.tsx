@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 
+import { copyText, useContextMenu } from "./context-menu";
 import { PixelIcon, type IconName } from "./pixel/icons";
 import { JOB_LABEL, JOB_TONE, LIVE, PLATE_LABEL, PLATE_TONE, STATUS_ICON, TONE_CLASS, TONE_ICON, type JobStatus, type PlateStatus, type Tone } from "./status";
 
@@ -90,20 +91,29 @@ export function WarnTag({ children = "Rejected", className = "" }: { children?: 
   );
 }
 
-/** A short code people quote: J-7K3QX. Click copies it. */
+/** A short code people quote: J-7K3QX. Click copies it; so does its right-click menu, even where it only shows the code. */
 export function IdChip({ code, copy = true, className = "" }: { code: string; copy?: boolean; className?: string }) {
   const [copied, setCopied] = useState(false);
+  const menu = useContextMenu([{ kind: "copy", label: `Copy ${code}`, icon: "copy", text: code }], { label: code });
   const text = <span className="whitespace-nowrap font-mono text-[0.82rem] font-medium">{code}</span>;
-  if (!copy) return <span className={`text-quiet ${className}`}>{text}</span>;
+  if (!copy)
+    return (
+      <span {...menu} className={`text-quiet ${className}`}>
+        {text}
+      </span>
+    );
   return (
     <button
+      {...menu}
       type="button"
       title="Copy"
       onClick={(e) => {
         e.stopPropagation();
-        void navigator.clipboard?.writeText(code);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1200);
+        void copyText(code).then((ok) => {
+          if (!ok) return;
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1200);
+        });
       }}
       className={`group inline-flex items-center gap-1 rounded-[6px_3px_6px_4px/4px_6px_3px_6px] text-quiet hover:text-text ${className}`}
     >

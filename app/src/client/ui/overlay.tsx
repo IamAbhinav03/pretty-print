@@ -3,6 +3,12 @@ import { AnimatePresence, motion } from "motion/react";
 import { useRef, type ReactNode } from "react";
 
 import { IconButton } from "./button";
+import { isContextMenuOpen } from "./context-menu";
+
+/** Escape with a right-click menu open closes the menu, not the box under it. */
+const keepForMenu = (event: KeyboardEvent) => {
+  if (isContextMenuOpen()) event.preventDefault();
+};
 
 /** Radix restores focus to the trigger; ours open from many places, so remember where we were. */
 function useReturnFocus() {
@@ -50,7 +56,7 @@ export function Drawer({
             <Base.Overlay asChild forceMount>
               <motion.div className="fixed inset-0 z-40 bg-on-marker/40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }} />
             </Base.Overlay>
-            <Base.Content asChild forceMount aria-describedby={undefined} {...focus}>
+            <Base.Content asChild forceMount aria-describedby={undefined} {...focus} onEscapeKeyDown={keepForMenu}>
               <motion.aside
                 className="fixed inset-y-0 right-0 z-40 flex w-full flex-col bg-card shadow-[-2px_0_0_0_var(--color-ink),-7px_0_0_0_var(--color-drop)] outline-none"
                 style={{ maxWidth: width }}
@@ -104,7 +110,7 @@ export function Dialog({
           <Base.Portal forceMount>
             <Base.Overlay asChild forceMount>
               <motion.div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-on-marker/45 p-5" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }}>
-                <Base.Content asChild forceMount aria-describedby={undefined} {...focus}>
+                <Base.Content asChild forceMount aria-describedby={undefined} {...focus} onEscapeKeyDown={keepForMenu}>
                   <motion.div
                     className={`px px-card w-full ${wide ? "max-w-[52rem]" : "max-w-[28rem]"} overflow-hidden outline-none [--px-c:var(--color-ink)] [--px-b:2px] [--px-d:6px] [--px-dc:var(--color-ink)] [--px-r:14px]`}
                     initial={{ y: 18, opacity: 0, scale: 0.96, rotate: -1.5 }}

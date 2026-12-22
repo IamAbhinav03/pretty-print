@@ -1,6 +1,8 @@
+import { useRef } from "react";
 import { Link } from "react-router";
 
 import { PlateBadge } from "@client/ui/badge";
+import { useContextMenu } from "@client/ui/context-menu";
 import { FilamentChip } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { PercentBar } from "@client/ui/progress";
@@ -8,8 +10,10 @@ import { Skeleton } from "@client/ui/surface";
 import type { PlateView, PrinterView } from "@shared/api";
 
 import { minutesLeft, objects } from "../plate/words";
+import { PRINT_WORDS, plateCardMenu } from "./menu";
 import { PlatePicture } from "./plate-picture";
-import { PlatePrintButton } from "./print-button";
+import { printActionOf } from "./print-action";
+import { PlatePrintButton, printBlocked } from "./print-button";
 
 /**
  * One plate: its picture, name over its code, status, what it prints in and
@@ -23,9 +27,19 @@ export function PlateCard({ plate, printer, printersLoading = false }: { plate: 
   const printing = plate.status === "printing" || plate.status === "sending";
   const left = minutesLeft(progress?.remainingMinutes);
   const faded = plate.status === "cancelled";
+  // Right-click: open it, press its print button, edit it, copy its code.
+  const press = useRef<(() => void) | null>(null);
+  const menu = useContextMenu(
+    () => {
+      const action = printActionOf(plate);
+      return plateCardMenu(plate, action ? { ...PRINT_WORDS[action], run: () => press.current?.(), blocked: printBlocked(plate, printer, printersLoading) } : null);
+    },
+    { label: plate.name },
+  );
 
   return (
     <div
+      {...menu}
       className={`px px-card px-card-hover group relative flex h-full flex-col text-text max-sm:flex-row has-[a:focus-visible]:[--px-b:2px] has-[a:focus-visible]:[--px-c:var(--color-link)] ${faded ? "opacity-75" : ""}`}
     >
       <div className="relative aspect-[4/3] overflow-hidden border-b border-rule bg-well max-sm:aspect-auto max-sm:min-h-[8rem] max-sm:w-[36%] max-sm:flex-none max-sm:border-b-0 max-sm:border-r">
@@ -90,7 +104,7 @@ export function PlateCard({ plate, printer, printersLoading = false }: { plate: 
         )}
         {/* Above the stretched link, so it presses itself and does not open the plate. */}
         <div className="pointer-events-none relative z-10 flex justify-end empty:hidden *:pointer-events-auto">
-          <PlatePrintButton plate={plate} printer={printer} printersLoading={printersLoading} />
+          <PlatePrintButton plate={plate} printer={printer} printersLoading={printersLoading} press={press} />
         </div>
       </div>
     </div>

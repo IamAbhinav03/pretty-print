@@ -4,14 +4,17 @@ import { useNavigate } from "react-router";
 
 import type { JobView } from "@shared/api";
 import { JOB_FILTER_LABEL, type JobFilter } from "@shared/progress";
-import { useJobs } from "@client/lib/api";
+import { useJobs, useUpdateJob } from "@client/lib/api";
 import { Button } from "@client/ui/button";
+import { cheerBuddy, sadBuddy } from "@client/ui/creature";
 import { DataTable, Pager, SelectionBar } from "@client/ui/data-table";
 import { EmptyState } from "@client/ui/scene";
 import { Page } from "@client/ui/shell";
 import { Card } from "@client/ui/surface";
+import { useToast } from "@client/ui/toast";
 
 import { JobDrawer } from "./job-drawer";
+import { jobMenu } from "./menu";
 import { DEFAULT_FILTER, useListParams, useSearchText } from "./params";
 import { RejectDialog, type RejectTarget } from "./reject";
 import { jobLock, plural } from "./rules";
@@ -73,6 +76,31 @@ export default function AllPrints() {
   };
 
   const addToPlate = () => navigate(`/plates/new?parts=${[...selection.picked.keys()].join(",")}`);
+
+  // Approving from a row's menu says the same as the drawer's Approve.
+  const toast = useToast();
+  const update = useUpdateJob();
+  const approve = (job: JobView) =>
+    update.mutate(
+      { code: job.code, state: "active" },
+      {
+        onSuccess: () => {
+          cheerBuddy();
+          toast.say(`${job.code} is approved and in the queue.`);
+        },
+        onError: (e) => {
+          sadBuddy();
+          toast.oops(e);
+        },
+      },
+    );
+  const rowMenu = (job: JobView) =>
+    jobMenu(job, selection.jobChecked(job), {
+      open: () => set({ job: job.code }, { replace: true }),
+      approve: () => approve(job),
+      reject: () => setRejecting([{ code: job.code, title: job.title, owner: job.owner.name }]),
+      pick: (on) => selection.toggleJob(job, on, false),
+    });
 
   const empty = filtered ? (
     <EmptyState
@@ -145,6 +173,7 @@ export default function AllPrints() {
             onSort={(s) => set({ sort: sortFromHeading(s) })}
             active={params.job}
             onRowClick={(j) => set({ job: j.code }, { replace: true })}
+            rowMenu={rowMenu}
             open={open}
             onOpenToggle={(key) =>
               setOpen((s) => {

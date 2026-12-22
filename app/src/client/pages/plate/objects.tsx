@@ -4,10 +4,12 @@ import { useCallback } from "react";
 import { useJob } from "@client/lib/api";
 import { drawMissingPart } from "@client/lib/pictures";
 import { IdChip } from "@client/ui/badge";
+import { useMenu } from "@client/ui/context-menu";
 import { Creature } from "@client/ui/creature";
 import { PartThumb } from "@client/ui/part-thumb";
 import type { PlateDetail, Person } from "@shared/api";
 
+import { plateJobMenu, platePartMenu } from "../plates/menu";
 import { copyWords } from "./words";
 
 type Row = {
@@ -65,6 +67,7 @@ export function PlateObjects({ plate }: { plate: PlateDetail }) {
 
 function JobGroup({ group }: { group: Group }) {
   const client = useQueryClient();
+  const menu = useMenu();
   // The print says where each of its copies is, in the same order the All prints drawer counts them.
   const job = useJob(group.jobCode);
   const draw = useCallback(
@@ -82,7 +85,7 @@ function JobGroup({ group }: { group: Group }) {
   };
 
   return (
-    <li className="py-4 first:pt-0 last:pb-0">
+    <li {...menu.bind(() => plateJobMenu(group.jobCode), { label: group.title })} className="py-4 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <IdChip code={group.jobCode} />
         <span className="min-w-0 flex-1 truncate font-semibold">{group.title}</span>
@@ -101,7 +104,7 @@ function JobGroup({ group }: { group: Group }) {
           const ownWords = n ? copyWords(n, row.quantity) : own >= row.quantity ? (own === 1 ? "1 copy" : own === 2 ? "both copies" : `all ${own} copies`) : `${own} of ${row.quantity} copies`;
           const extraWords = row.extras === 1 ? "1 extra copy" : `${row.extras} extra copies`;
           return (
-            <li key={row.partId} className="flex items-center gap-3">
+            <li key={row.partId} {...menu.bind(() => platePartMenu(row.partCode), { label: row.modelName })} className="flex items-center gap-3">
               <PartThumb part={{ id: row.partId, title: row.modelName, pictureUrl: row.pictureUrl, colourHex: row.colourHex }} size={44} draw={() => draw(row)} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[0.92rem] font-medium" title={row.modelName}>

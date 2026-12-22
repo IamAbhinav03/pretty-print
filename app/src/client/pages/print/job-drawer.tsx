@@ -255,7 +255,8 @@ function Where({ copy, stopped }: { copy: CopyView; stopped: boolean }) {
   );
 }
 
-function CancelDialog({ job, open, onClose, onDone }: { job: JobView; open: boolean; onClose: () => void; onDone: () => void }) {
+/** "Cancel this print?": from the drawer, or a card's right-click menu. */
+export function CancelDialog({ job, open, onClose, onDone }: { job: JobView; open: boolean; onClose: () => void; onDone: () => void }) {
   const update = useUpdateJob();
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);

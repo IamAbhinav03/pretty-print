@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { RequestError, plateFileUrl, usePlate, usePlateStatus, usePrinters } from "@client/lib/api";
 import { PlateBadge, Tag } from "@client/ui/badge";
 import { Button, ButtonLink } from "@client/ui/button";
+import { useContextMenu } from "@client/ui/context-menu";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { EmptyState } from "@client/ui/scene/empty-state";
 import { Select, type Option } from "@client/ui/select";
@@ -14,11 +15,13 @@ import { useToast } from "@client/ui/toast";
 import type { PlateDetail } from "@shared/api";
 import type { SettablePlateStatus } from "@shared/status";
 
+import { platePageMenu } from "../plates/menu";
 import { keepPrinterPicture } from "../plates/printer-picture";
 import { PlateFacts } from "./facts";
 import { NowCard } from "./now";
 import { PlateObjects } from "./objects";
-import { PrintAgainButton } from "./print-again";
+import { PrintAgainButton, usePrintAgainFlow } from "./print-again";
+import { PlateActs, type Offers } from "./actions";
 import { PlateName } from "./rename";
 import { SendDialog } from "./send";
 import { PlateStage } from "./stage";
@@ -106,58 +109,76 @@ function Plate({ plate }: { plate: PlateDetail }) {
   useEffect(() => {
     if (ON_THE_WAY.has(plate.status)) void keepPrinterPicture(plate);
   }, [plate.code, plate.revision, plate.status, plate.hasPrinterPicture]);
+  // Right-click on the big picture: the page's buttons, and its code. It waits out a right-drag, which turns the view.
+  const again = usePrintAgainFlow();
+  // What the cards below can do right now: they say so as they show.
+  const offers = useRef<Offers>({});
+  const source = () =>
+    platePageMenu(plate, offers.current, {
+      printAgain: () => void again.start(plate),
+      download: () => {
+        const link = document.createElement("a");
+        link.href = plateFileUrl(plate.code);
+        link.download = "";
+        link.click();
+      },
+    });
+  const menu = useContextMenu(source, { label: plate.name, dragSafe: true });
+  const around = useContextMenu(source, { label: plate.name });
   return (
-    <Page
-      title={plate.name}
-      kicker={back}
-      scene="plates"
-      lead={
-        <span className="flex flex-col gap-2.5">
-          <PlateName plate={plate} />
-          <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-            <PlateBadge status={plate.status} />
-            {plate.demo && <Tag>Demo</Tag>}
-            <span>
-              {objects(plate.objectCount)} from {prints === 1 ? "1 print" : `${prints} prints`}, on the {plate.printer.name}.
+    <PlateActs.Provider value={offers}>
+      <Page
+        title={plate.name}
+        kicker={back}
+        scene="plates"
+        lead={
+          <span {...around} className="flex flex-col gap-2.5">
+            <PlateName plate={plate} />
+            <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+              <PlateBadge status={plate.status} />
+              {plate.demo && <Tag>Demo</Tag>}
+              <span>
+                {objects(plate.objectCount)} from {prints === 1 ? "1 print" : `${prints} prints`}, on the {plate.printer.name}.
+              </span>
             </span>
           </span>
-        </span>
-      }
-      actions={
-        <>
-          <StatusMenu plate={plate} />
-          {plate.status === "printed" && <PrintAgainButton plate={plate} />}
-          {plate.editable && (
-            <ButtonLink to={`/plates/${plate.code}/edit`} icon="pencil">
-              Edit plate
-            </ButtonLink>
-          )}
-          {plate.hasFile && (
-            <ButtonLink href={plateFileUrl(plate.code)} download icon="download">
-              Download
-            </ButtonLink>
-          )}
-        </>
-      }
-    >
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-        <Card className="relative h-[clamp(420px,112vw,580px)] overflow-hidden !bg-well lg:h-auto lg:min-h-[600px]">
-          <PlateStage plate={plate} />
-        </Card>
-        <div className="flex min-w-0 flex-col gap-5">
-          <NowCard plate={plate} />
-          <Card className="p-5 sm:p-6">
-            <Section title="On this plate" aside={<span className="tnum text-[0.84rem] text-quiet">{objects(plate.objectCount)}</span>}>
-              <PlateObjects plate={plate} />
-            </Section>
+        }
+        actions={
+          <>
+            <StatusMenu plate={plate} />
+            {plate.status === "printed" && <PrintAgainButton plate={plate} />}
+            {plate.editable && (
+              <ButtonLink to={`/plates/${plate.code}/edit`} icon="pencil">
+                Edit plate
+              </ButtonLink>
+            )}
+            {plate.hasFile && (
+              <ButtonLink href={plateFileUrl(plate.code)} download icon="download">
+                Download
+              </ButtonLink>
+            )}
+          </>
+        }
+      >
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+          <Card {...menu} className="relative h-[clamp(420px,112vw,580px)] overflow-hidden !bg-well lg:h-auto lg:min-h-[600px]">
+            <PlateStage plate={plate} />
           </Card>
+          <div {...around} className="flex min-w-0 flex-col gap-5">
+            <NowCard plate={plate} />
+            <Card className="p-5 sm:p-6">
+              <Section title="On this plate" aside={<span className="tnum text-[0.84rem] text-quiet">{objects(plate.objectCount)}</span>}>
+                <PlateObjects plate={plate} />
+              </Section>
+            </Card>
+          </div>
+          <div className="min-w-0 lg:col-span-2">
+            <PlateFacts plate={plate} />
+          </div>
         </div>
-        <div className="min-w-0 lg:col-span-2">
-          <PlateFacts plate={plate} />
-        </div>
-      </div>
-      <SendWhenAsked plate={plate} />
-    </Page>
+        <SendWhenAsked plate={plate} />
+      </Page>
+    </PlateActs.Provider>
   );
 }
 
@@ -201,13 +222,32 @@ function StatusMenu({ plate }: { plate: PlateDetail }) {
   const change = usePlateStatus();
   if (plate.status === "cancelled") return null;
 
-  const dot = (status: SettablePlateStatus) => <span aria-hidden className={`size-[10px] flex-none rounded-full border-[1.5px] border-ink ${TONE_CLASS[PLATE_TONE[status]].dot}`} />;
+  const dot = (status: SettablePlateStatus) => (
+    <span aria-hidden className={`size-[10px] flex-none rounded-full border-[1.5px] border-ink ${TONE_CLASS[PLATE_TONE[status]].dot}`} />
+  );
   const sliced = plate.hasFile || plate.demo;
   const options: Option<SettablePlateStatus>[] = [
-    { value: "ready" as const, label: PLATE_LABEL.ready, hint: sliced ? "Ready to send again" : "It has not been sliced yet", disabled: !sliced },
-    { value: "printing" as const, label: PLATE_LABEL.printing, hint: "Started by hand, from a USB stick" },
-    { value: "printed" as const, label: PLATE_LABEL.printed, hint: "Its copies count as printed" },
-    { value: "failed" as const, label: PLATE_LABEL.failed, hint: "Its copies go back to waiting" },
+    {
+      value: "ready" as const,
+      label: PLATE_LABEL.ready,
+      hint: sliced ? "Ready to send again" : "It has not been sliced yet",
+      disabled: !sliced,
+    },
+    {
+      value: "printing" as const,
+      label: PLATE_LABEL.printing,
+      hint: "Started by hand, from a USB stick",
+    },
+    {
+      value: "printed" as const,
+      label: PLATE_LABEL.printed,
+      hint: "Its copies count as printed",
+    },
+    {
+      value: "failed" as const,
+      label: PLATE_LABEL.failed,
+      hint: "Its copies go back to waiting",
+    },
   ]
     .filter((o) => o.value !== plate.status)
     .map((o) => ({ ...o, lead: dot(o.value) }));
@@ -222,7 +262,13 @@ function StatusMenu({ plate }: { plate: PlateDetail }) {
       options={options}
       className="w-[11.5rem]"
       onChange={(status) =>
-        change.mutate({ code: plate.code, status }, { onSuccess: () => toast.say(SAID[status](plate.code)), onError: (error) => toast.oops(error) })
+        change.mutate(
+          { code: plate.code, status },
+          {
+            onSuccess: () => toast.say(SAID[status](plate.code)),
+            onError: (error) => toast.oops(error),
+          },
+        )
       }
     />
   );

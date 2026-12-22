@@ -4,6 +4,7 @@ import { FILAMENTS, filamentById } from "@shared/filaments";
 import { Badge, IdChip, JobBadge, PlateBadge, Tag, WarnTag } from "@client/ui/badge";
 import { Button, IconButton } from "@client/ui/button";
 import { Checkbox, Switch, type Checked } from "@client/ui/checkbox";
+import { MenuPreview, useContextMenu, type MenuEntry } from "@client/ui/context-menu";
 import { BODY_NAMES, Creature, POSES, cheerBuddy, framesOf, genomeOf, paletteOf, sadBuddy, withBody } from "@client/ui/creature";
 import { Sprite } from "@client/ui/pixel/sprite";
 import { DataTable, Pager, SelectionBar, type Column, type Sort } from "@client/ui/data-table";
@@ -70,6 +71,42 @@ const COUNT_EXAMPLES: Array<[string, Counts]> = [
 ];
 
 const SCENES: Scene[] = ["print", "queue", "prints", "plates", "printers", "signin"];
+
+/** Every kind of item: a heading, actions with icons and keys, one switched off with its reason, a link, a copy, a separator and a danger. */
+function menuSample(say: (text: string) => void): MenuEntry[] {
+  return [
+    { kind: "label", label: "J-7K3QX" },
+    { label: "Open", icon: "eye", onSelect: () => say("Opening J-7K3QX.") },
+    { label: "Approve", icon: "check", keys: "A", onSelect: () => say("J-7K3QX is approved and in the queue.") },
+    { label: "Add to plate", icon: "plate", onSelect: () => {}, disabled: "In review: approve it first" },
+    { kind: "link", label: "Open the queue in a new tab", icon: "queue", to: "/queue", newTab: true },
+    { kind: "separator" },
+    { kind: "copy", label: "Copy J-7K3QX", icon: "copy", text: "J-7K3QX" },
+    { kind: "separator" },
+    { label: "Reject…", icon: "x", danger: true, onSelect: () => say("The reject box would open here.") },
+  ];
+}
+
+function MenuSample() {
+  const toast = useToast();
+  const items = menuSample(toast.note);
+  const menu = useContextMenu(items, { label: "J-7K3QX" });
+  return (
+    <div className="grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_auto]">
+      <Card {...menu} tabIndex={0} className="grid min-h-[12rem] place-items-center p-6 text-center outline-none focus-visible:[--px-c:var(--color-link)]">
+        <span className="flex flex-col items-center gap-2 text-quiet">
+          <PixelIcon name="dots" size={24} />
+          <span className="font-semibold text-text">Right-click this card</span>
+          <span className="text-[0.86rem]">Arrow keys move, Enter picks, letters jump, Escape closes.</span>
+        </span>
+      </Card>
+      <div className="flex flex-col gap-2">
+        <span className="text-[0.84rem] text-quiet">As it looks, with the pointer on Approve</span>
+        <MenuPreview items={items} active={2} />
+      </div>
+    </div>
+  );
+}
 
 function Block({ title, children, note }: { title: string; note?: string; children: ReactNode }) {
   return (
@@ -609,6 +646,10 @@ export default function Kit() {
               </div>
             </Card>
           </div>
+        </Block>
+
+        <Block title="Right-click menus" note="Right-click, long-press on a phone, or focus and press Shift F10. Hold Shift for the browser's own menu.">
+          <MenuSample />
         </Block>
 
         <Block title="Drawer, dialog and toasts">

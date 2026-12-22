@@ -1,4 +1,5 @@
 import { IdChip, JobBadge, Tag, WarnTag } from "@client/ui/badge";
+import { useContextMenu } from "@client/ui/context-menu";
 import { ThumbStack, type Thumbable } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { PrintProgress } from "@client/ui/progress";
@@ -7,16 +8,26 @@ import type { JobView } from "@shared/api";
 import { placeInLine } from "@shared/format";
 import { JOB_STATUS_HINT } from "@shared/progress";
 
-import { asWaiting, copiesOf, isMoving, plural, rejectedFiles, thumbOf } from "./words";
+import { asWaiting, canWithdraw, copiesOf, isMoving, plural, rejectedFiles, thumbOf } from "./words";
 
-/** One of your prints: pictures, code, name, status and where it stands. The whole card opens it. */
-export function JobCard({ job, fresh, onOpen, draw }: { job: JobView; fresh?: boolean; onOpen: () => void; draw: (part: Thumbable) => void }) {
+/** One of your prints: pictures, code, name, status and where it stands. The whole card opens it; right-click for Cancel and Copy. */
+export function JobCard({ job, fresh, onOpen, onCancel, draw }: { job: JobView; fresh?: boolean; onOpen: () => void; /** Asks first. Only offered while it can still be cancelled. */ onCancel?: () => void; draw: (part: Thumbable) => void }) {
+  const menu = useContextMenu(
+    () => [
+      { label: "Open", icon: "eye", onSelect: onOpen },
+      { kind: "separator" },
+      { kind: "copy", label: `Copy ${job.code}`, icon: "copy", text: job.code },
+      { kind: "separator" },
+      onCancel && canWithdraw(job) && { label: "Cancel print…", icon: "trash", danger: true, onSelect: onCancel },
+    ],
+    { label: job.code },
+  );
   const moving = isMoving(job);
   const out = rejectedFiles(job);
   // Why it is not printing: the admin's reason for the whole print, else the first rejected file's. Admins may give none.
   const why = job.remarks?.trim() || job.parts.map((p) => p.rejected?.reason.trim()).find(Boolean);
   return (
-    <Card as="li" hover className={`relative flex gap-4 p-4 ${fresh ? "[--px-b:2px] [--px-c:var(--color-flame)]" : ""}`}>
+    <Card as="li" hover {...menu} className={`relative flex gap-4 p-4 ${fresh ? "[--px-b:2px] [--px-c:var(--color-flame)]" : ""}`}>
       <ThumbStack parts={job.parts.map(thumbOf)} size={52} draw={draw} />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="flex items-start justify-between gap-3">
