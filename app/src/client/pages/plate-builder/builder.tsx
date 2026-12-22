@@ -1,6 +1,6 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 
 import {
   RequestError,
@@ -82,7 +82,6 @@ type View = "edit" | "sliced";
 
 export function Builder({ start, options, live, onReload }: { start: Start; options: PrintOptions; live: Map<string, PartView>; onReload: () => void }) {
   const editing = start.plate ?? null;
-  const go = useNavigate();
   const toast = useToast();
   const client = useQueryClient();
   const create = useCreatePlates();
@@ -463,14 +462,13 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     }
   }
 
-  /** Keep the plates as they are, not sliced, and go and look at them. */
+  /** Keep the plates as they are, not sliced, and stay here. */
   const save = () =>
     run("save", async () => {
       const plates = await act(open.map((t) => t.key), "save");
       cheerBuddy();
       const one = plates.length === 1 ? plates[0]! : null;
       toast.say(one ? `${one.name} is saved${one.status === "draft" ? ", not sliced yet" : ""}.` : `${plates.length} plates are saved.`);
-      void go(one ? `/plates/${one.code}` : "/plates");
     });
 
   /** Slice the plates and stay: each one's slice takes the editor's place as it is made. */
@@ -563,9 +561,8 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   return (
     <Page
       wide
-      mono={Boolean(editing)}
       kicker={kicker}
-      title={editing ? `Edit ${editing.code}` : several ? "New plates" : "New plate"}
+      title={plateOf(tab)?.name ?? editing?.name ?? (several ? "New plates" : "New plate")}
       lead={
         editing
           ? "Move, add or remove objects, then save it, slice it here, or send it to print."
@@ -582,7 +579,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
             disabled={Boolean(reason) || (busy !== null && busy !== "save")}
             busy={busy === "save" && "Saving"}
             onClick={() => void save()}
-            title={reason ?? "Keep it as it is, not sliced, and open its page"}
+            title={reason ?? "Save it as it is, without slicing"}
           >
             {open.length > 1 ? "Save all" : "Save"}
           </Button>
