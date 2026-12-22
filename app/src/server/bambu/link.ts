@@ -2,7 +2,7 @@ import mqtt, { type MqttClient } from "mqtt";
 
 import type { AmsTray, PrinterState } from "@shared/printer-state";
 
-import { homedOf, keepBothNozzles, readingsOf, supportOf, type ToolheadSupport } from "./readings";
+import { homedOf, keepBothNozzles, rangesOf, readingsOf, supportOf, type ToolheadSupport } from "./readings";
 
 /**
  * One printer's MQTT session over the LAN (TLS on 8883, user "bblp", the
@@ -119,6 +119,7 @@ export class PrinterLink {
     nozzles: [],
     activeNozzle: null,
     homed: null,
+    tempRanges: { nozzle: null, bed: null },
     trays: [],
     trayNow: null,
     commandsAllowed: null,
@@ -260,6 +261,7 @@ export class PrinterLink {
       printError: num(p.print_error),
       ...readingsOf(p),
       homed: homedOf(p),
+      tempRanges: rangesOf(p),
       trays: traysOf(p),
       trayNow: isObject(p.ams) ? num((p.ams as Json).tray_now) : null,
       commandsAllowed: commandsAllowedOf(p) ?? this.state.commandsAllowed,

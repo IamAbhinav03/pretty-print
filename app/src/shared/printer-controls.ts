@@ -60,9 +60,9 @@ export function controlsShown(live: PrinterState | null): PrinterAction[] {
  * The toolhead, moved by hand as in Bambu Studio's Control panel
  * (DeviceWeb ControlPanel, ViewModelActions.cpp): jog X, Y and the bed (Z)
  * by 1 or 10 mm, push filament out or pull it back 10 mm, and set the
- * nozzle temperature. Only while nothing is printing. The server builds the
- * printer's commands itself from these few choices; no G-code comes from
- * the page.
+ * nozzle and bed temperatures. Only while nothing is printing. The server
+ * builds the printer's commands itself from these few choices; no G-code
+ * comes from the page.
  */
 
 export const JOG_AXES = ["x", "y", "z"] as const;
@@ -77,25 +77,54 @@ export type Direction = 1 | -1;
 export const EXTRUDE_MM = 10;
 /** Bambu Studio will not move filament through a nozzle cooler than this. */
 export const MIN_EXTRUDE_TEMP = 170;
-/** Bambu Studio's default nozzle range when the printer does not give its own. 0 turns the heater off. */
-export const NOZZLE_TEMP_MIN = 20;
-export const NOZZLE_TEMP_MAX = 300;
+
+export type Heater = "nozzle" | "bed";
 
 export type ToolheadInput =
   | { kind: "jog"; axis: JogAxis; step: JogStep; dir: Direction }
   | { kind: "extrude"; dir: Direction }
-  | { kind: "nozzle"; temp: number };
+  | { kind: Heater; temp: number };
 
-export const NOZZLE_TEMP_RANGE = `Pick ${NOZZLE_TEMP_MIN} to ${NOZZLE_TEMP_MAX} °C, or 0 to turn the heater off.`;
+/** The lowest a heater is set to, 0 (off) aside: Bambu Studio's floor when the printer gives no range. */
+export const TEMP_MIN = 20;
+/**
+ * The most a heater can be set to on any printer we know (the H2 series'
+ * nozzles, the bed's BED_TEMP_LIMIT). The server refuses anything above it
+ * before it looks at the printer's own limit.
+ */
+export const TEMP_CEILING: Record<Heater, number> = { nozzle: 350, bed: 120 };
+/** Bambu Studio's limits when neither the printer nor its model says: 300 °C (set_extruder_temp), 120 °C (BED_TEMP_LIMIT). */
+const DEFAULT_MAX: Record<Heater, number> = { nozzle: 300, bed: 120 };
+/** Bambu Studio's printer files (resources/printers): O1C and O1D are the H2C and H2D, N7 the P2S, N6 the X2D. */
+const MODEL_MAX: Array<[RegExp, Record<Heater, number>]> = [
+  [/^\s*H2/i, { nozzle: 350, bed: 120 }],
+  [/^\s*P2S/i, { nozzle: 300, bed: 110 }],
+  [/^\s*X2D/i, { nozzle: 300, bed: 120 }],
+];
 
-/** Null for a nozzle temperature it can be set to, else what to pick. */
-export function nozzleTempProblem(temp: number): string | null {
-  if (!Number.isInteger(temp)) return NOZZLE_TEMP_RANGE;
-  return temp === 0 || (temp >= NOZZLE_TEMP_MIN && temp <= NOZZLE_TEMP_MAX) ? null : NOZZLE_TEMP_RANGE;
+/**
+ * The most `heater` can be set to on this printer: the range the printer
+ * reports (nozzle_temp_range, bed_temp_range), else its model's, else
+ * Bambu Studio's default. Never above TEMP_CEILING.
+ */
+export function heaterMax(heater: Heater, model = "", live?: PrinterState | null): number {
+  const reported = live?.tempRanges?.[heater]?.[1];
+  const max = reported && reported > TEMP_MIN ? reported : (MODEL_MAX.find(([re]) => re.test(model))?.[1][heater] ?? DEFAULT_MAX[heater]);
+  return Math.min(max, TEMP_CEILING[heater]);
 }
 
-/** Why nothing on the toolhead can be used now, or null when it can (what the whole pad hangs on). */
-export function toolheadBlocked(printer: { configured: boolean; live: PrinterState | null }): string | null {
+export const heaterRange = (max: number) => `Pick ${TEMP_MIN} to ${max} °C, or 0 to turn it off.`;
+
+/** Null for a temperature a heater can be set to, else what to pick. */
+export function heaterTempProblem(temp: number, max: number): string | null {
+  if (!Number.isInteger(temp)) return heaterRange(max);
+  return temp === 0 || (temp >= TEMP_MIN && temp <= max) ? null : heaterRange(max);
+}
+
+type ToolheadPrinter = { configured: boolean; live: PrinterState | null; /** For its temperature limits. */ model?: string };
+
+/** Why nothing on the toolhead can be used now, or null when it can (what the whole panel hangs on). */
+export function toolheadBlocked(printer: ToolheadPrinter): string | null {
   const { live } = printer;
   if (!printer.configured) return "Set the printer up first.";
   if (!live || live.connection !== "online") return "The printer is not connected right now.";
@@ -107,7 +136,7 @@ export function toolheadBlocked(printer: { configured: boolean; live: PrinterSta
 }
 
 /** Why `input` can't be done now, in words fit to show, or null when it can. The page and the server both ask. */
-export function toolheadProblem(input: ToolheadInput, printer: { configured: boolean; live: PrinterState | null }): string | null {
+export function toolheadProblem(input: ToolheadInput, printer: ToolheadPrinter): string | null {
   const blocked = toolheadBlocked(printer);
   if (blocked) return blocked;
   const live = printer.live!;
@@ -128,6 +157,8 @@ export function toolheadProblem(input: ToolheadInput, printer: { configured: boo
     }
     case "nozzle":
       if (twoNozzles && live.activeNozzle == null) return "It is changing nozzles. Try again in a moment.";
-      return nozzleTempProblem(input.temp);
+      return heaterTempProblem(input.temp, heaterMax("nozzle", printer.model, live));
+    case "bed":
+      return heaterTempProblem(input.temp, heaterMax("bed", printer.model, live));
   }
 }

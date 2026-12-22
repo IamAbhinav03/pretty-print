@@ -153,15 +153,15 @@ export const printerRoutes = new Hono()
   })
 
   /**
-   * Jog the toolhead or the bed, extrude or retract, or set the nozzle
-   * temperature, while nothing is printing. Same rules as the page.
+   * Jog the toolhead or the bed, extrude or retract, or set the nozzle or
+   * bed temperature, while nothing is printing. Same rules as the page.
    */
   .post("/:code/toolhead", async (c) => {
     const input = await body(c, ToolheadBody);
     const [printer] = await db.select().from(printers).where(eq(printers.code, normaliseCode(c.req.param("code")))).limit(1);
     if (!printer) throw notFound();
     const link = getLink(printer.id);
-    const problem = toolheadProblem(input, { configured: Boolean(printer.host && printer.serial && printer.accessCode), live: link?.state ?? null });
+    const problem = toolheadProblem(input, { configured: Boolean(printer.host && printer.serial && printer.accessCode), live: link?.state ?? null, model: printer.model });
     if (problem || !link) throw new HttpError(409, problem ?? "The printer is not connected right now.");
     try {
       await moveToolhead(link, input, printer.model);

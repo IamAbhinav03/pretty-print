@@ -104,6 +104,18 @@ export function homedOf(print: Json): PrinterState["homed"] {
   return { x: (bits & 1) !== 0, y: (bits & 2) !== 0, z: (bits & 4) !== 0 };
 }
 
+/** A [low, high] range of two whole numbers, or null. */
+function rangeOf(raw: unknown): [number, number] | null {
+  if (!Array.isArray(raw) || raw.length < 2) return null;
+  const [low, high] = [num(raw[0]), num(raw[1])];
+  return low !== null && high !== null && high > low ? [Math.trunc(low), Math.trunc(high)] : null;
+}
+
+/** The heater limits the printer reports, which Bambu Studio clamps to (nozzle_temp_range, bed_temp_range). */
+export function rangesOf(print: Json): NonNullable<PrinterState["tempRanges"]> {
+  return { nozzle: rangeOf(print.nozzle_temp_range), bed: rangeOf(print.bed_temp_range) };
+}
+
 /** Bit `bit` of print.fun, a hex bit field. False when it has not said. */
 export function funBit(print: Json, bit: number): boolean {
   if (typeof print.fun !== "string" || !/^[0-9a-f]+$/i.test(print.fun)) return false;
@@ -116,6 +128,8 @@ export type ToolheadSupport = {
   mqttHoming: boolean;
   /** fun bit 38: jog with "xyz_ctrl" rather than G-code. */
   mqttAxis: boolean;
+  /** fun bit 39: set the bed with "set_bed_temp" rather than M140. */
+  mqttBed: boolean;
   /** The report has cfg, fun, aux and stat ("new protocol"): extrude with "set_extrusion_length". */
   newProtocol: boolean;
   /** How many extruders: 2 on the H2C and H2D, which set nozzle temperatures with "set_nozzle_temp". */
@@ -128,6 +142,7 @@ export function supportOf(print: Json): ToolheadSupport {
   return {
     mqttHoming: funBit(print, 32),
     mqttAxis: funBit(print, 38),
+    mqttBed: funBit(print, 39),
     newProtocol: ["cfg", "fun", "aux", "stat"].every((key) => key in print),
     extruders: counted || nozzlesOf(print).length || 1,
   };

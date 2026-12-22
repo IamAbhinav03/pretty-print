@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { activeNozzleOf, funBit, homedOf, keepBothNozzles, nozzlesOf, readingsOf, supportOf, unpackTemp } from "@server/bambu/readings";
+import { activeNozzleOf, funBit, homedOf, keepBothNozzles, nozzlesOf, rangesOf, readingsOf, supportOf, unpackTemp } from "@server/bambu/readings";
 import type { PrinterState } from "@shared/printer-state";
 import { measuresChamber, tempWords, temperaturesOf } from "@shared/printer-temps";
 
@@ -122,6 +122,18 @@ describe("keepBothNozzles", () => {
   });
 });
 
+describe("rangesOf", () => {
+  it("reads the heater limits the printer reports", () => {
+    expect(rangesOf({ nozzle_temp_range: [0, 350], bed_temp_range: [0, 120] })).toEqual({ nozzle: [0, 350], bed: [0, 120] });
+  });
+
+  it("ignores missing or broken ranges", () => {
+    expect(rangesOf({})).toEqual({ nozzle: null, bed: null });
+    expect(rangesOf({ nozzle_temp_range: [300], bed_temp_range: ["a", 2] })).toEqual({ nozzle: null, bed: null });
+    expect(rangesOf({ nozzle_temp_range: [300, 20] })).toEqual({ nozzle: null, bed: null });
+  });
+});
+
 describe("homedOf", () => {
   it("reads X, Y and Z from bits 0 to 2 of home_flag", () => {
     expect(homedOf({ home_flag: -1066934785 })).toEqual({ x: true, y: true, z: true });
@@ -142,6 +154,12 @@ describe("supportOf", () => {
     expect(supportOf({ fun: bit(32) })).toMatchObject({ mqttHoming: true, mqttAxis: false });
     expect(supportOf({ fun: bit(38) })).toMatchObject({ mqttHoming: false, mqttAxis: true });
     expect(supportOf({ fun: "zz" })).toMatchObject({ mqttHoming: false, mqttAxis: false });
+  });
+
+  it("reads MQTT bed control from bit 39", () => {
+    const bit = (n: number) => (BigInt(1) << BigInt(n)).toString(16);
+    expect(supportOf({ fun: bit(39) }).mqttBed).toBe(true);
+    expect(supportOf({ fun: bit(38) }).mqttBed).toBe(false);
   });
 
   it("calls it the new protocol only with cfg, fun, aux and stat all there", () => {

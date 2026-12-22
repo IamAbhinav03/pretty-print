@@ -60,6 +60,8 @@ export type PrinterState = {
   nozzles?: NozzleReading[];
   /** The nozzle in use: 0 right, 1 left. Null while it is changing nozzles, or if it has not said. */
   activeNozzle?: number | null;
+  /** The lowest and highest each heater may be set to, when the printer says (nozzle_temp_range, bed_temp_range). */
+  tempRanges?: { nozzle: [number, number] | null; bed: [number, number] | null };
   /** Which axes know where they are since it was switched on (home_flag). Null if it has not said. */
   homed?: { x: boolean; y: boolean; z: boolean } | null;
   trays: AmsTray[];
