@@ -27,7 +27,7 @@ const EMPTY: Record<JobFilter, { title: string; text: string; within: string }> 
   in_review: { title: "Nothing to check", text: "New prints show up here as people send them. Approve one to add it to the queue.", within: "in review " },
   in_queue: { title: "The queue is empty", text: "Approved prints wait here until they go on a printer.", within: "in the queue " },
   printing: { title: "Nothing is printing", text: "Prints on a printer show up here.", within: "printing " },
-  done: { title: "Nothing done or cancelled", text: "Finished and cancelled prints show up here.", within: "done or cancelled " },
+  done: { title: "Nothing completed", text: "Finished and cancelled prints show up here.", within: "completed " },
   rejected: { title: "Nothing rejected", text: "Prints that will not be printed show up here.", within: "rejected " },
   all: { title: "No prints yet", text: "Prints show up here as people send them.", within: "" },
   waiting: { title: "Nothing waiting for a plate", text: "Approved prints with copies not on a plate show up here.", within: "waiting for a plate " },

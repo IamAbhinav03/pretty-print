@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   HOLDING_PLATE_STATUSES,
   JOB_FILTERS,
+  JOB_FILTER_LABEL,
   JOB_FILTER_TABS,
   JOB_STATUS_LABEL,
   addCounts,
@@ -96,7 +97,8 @@ describe("job status", () => {
     expect(matchesFilter("rejected", "done")).toBe(false);
   });
   it("has no tabs of its own for sent back, cancelled or partly printed", () => {
-    expect([...JOB_FILTER_TABS]).toEqual(["in_review", "in_queue", "printing", "done", "rejected", "all"]);
+    expect([...JOB_FILTER_TABS]).toEqual(["in_review", "rejected", "in_queue", "printing", "done", "all"]);
+    expect(JOB_FILTER_TABS.map((f) => JOB_FILTER_LABEL[f])).toEqual(["In review", "Rejected", "In queue", "Printing", "Completed", "All"]);
     expect(JOB_FILTERS).not.toContain("sent_back");
     expect(JOB_FILTERS).not.toContain("withdrawn");
     expect(JOB_FILTERS).not.toContain("partly_printed");

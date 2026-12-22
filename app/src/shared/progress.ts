@@ -137,14 +137,14 @@ export function queuePlaces<J extends { id: string; code: string; state: JobStat
 export const JOB_FILTERS = ["in_review", "in_queue", "printing", "done", "rejected", "all", "waiting"] as const;
 export type JobFilter = (typeof JOB_FILTERS)[number];
 
-/** The tabs on All prints, in order. Partly printed counts as printing; cancelled prints sit with the done ones. */
-export const JOB_FILTER_TABS = ["in_review", "in_queue", "printing", "done", "rejected", "all"] as const satisfies readonly JobFilter[];
+/** The tabs on All prints, in order. Partly printed counts as printing; Completed holds done and cancelled prints. */
+export const JOB_FILTER_TABS = ["in_review", "rejected", "in_queue", "printing", "done", "all"] as const satisfies readonly JobFilter[];
 
 export const JOB_FILTER_LABEL: Record<JobFilter, string> = {
   in_review: "In review",
   in_queue: "In queue",
   printing: "Printing",
-  done: "Done / cancelled",
+  done: "Completed",
   rejected: "Rejected",
   all: "All",
   waiting: "Waiting for a plate",
