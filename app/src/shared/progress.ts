@@ -6,7 +6,7 @@ import type { JobState, PlateStatus } from "./status";
  *
  *   printed   its objects on printed plates
  *   printing  on plates being sent or printing
- *   planned   on plates slicing or ready
+ *   planned   on plates not sliced yet, slicing or ready
  *   waiting   the rest of the quantity
  *
  * Failed and taken-apart plates do not count, so their copies are waiting
@@ -19,6 +19,7 @@ export type CopyState = "printed" | "printing" | "planned" | "waiting";
 
 /** What a copy on a plate in each status counts as. Null: it does not count. */
 export const PLATE_COUNTS_AS: Record<PlateStatus, Exclude<CopyState, "waiting"> | null> = {
+  draft: "planned",
   slicing: "planned",
   ready: "planned",
   sending: "printing",

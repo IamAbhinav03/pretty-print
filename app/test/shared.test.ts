@@ -26,7 +26,7 @@ describe("plate statuses", () => {
     expect(SETTABLE_PLATE_STATUSES).not.toContain("sending");
   });
   it("only lets plates that have not started printing be edited", () => {
-    expect(EDITABLE_PLATE_STATUSES).toEqual(["slicing", "ready", "failed"]);
+    expect(EDITABLE_PLATE_STATUSES).toEqual(["draft", "slicing", "ready", "failed"]);
   });
 });
 

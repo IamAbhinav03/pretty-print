@@ -14,7 +14,7 @@ import type { IconName } from "./pixel/icons";
  */
 
 export type JobStatus = "in_review" | "queued" | "partly_planned" | "planned" | "printing" | "partly_printed" | "done" | "rejected" | "withdrawn";
-export type PlateStatus = "slicing" | "ready" | "failed" | "sending" | "printing" | "printed" | "cancelled";
+export type PlateStatus = "draft" | "slicing" | "ready" | "failed" | "sending" | "printing" | "printed" | "cancelled";
 
 export type Tone = "wait" | "plan" | "run" | "part" | "done" | "back" | "fail" | "off";
 
@@ -43,6 +43,7 @@ export const JOB_TONE: Record<JobStatus, Tone> = {
 };
 
 export const PLATE_LABEL: Record<PlateStatus, string> = {
+  draft: "Not sliced",
   slicing: "Slicing",
   ready: "Ready",
   failed: "Failed",
@@ -53,6 +54,7 @@ export const PLATE_LABEL: Record<PlateStatus, string> = {
 };
 
 export const PLATE_TONE: Record<PlateStatus, Tone> = {
+  draft: "wait",
   slicing: "plan",
   ready: "plan",
   failed: "fail",

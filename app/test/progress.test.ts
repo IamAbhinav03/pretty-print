@@ -38,7 +38,7 @@ describe("part counts", () => {
     expect(counts(1, ["printed", "ready"])).toMatchObject({ waiting: 0, printed: 1, planned: 1 });
   });
   it("holds copies only on plates that count", () => {
-    expect(HOLDING_PLATE_STATUSES.sort()).toEqual(["printed", "printing", "ready", "sending", "slicing"]);
+    expect(HOLDING_PLATE_STATUSES.sort()).toEqual(["draft", "printed", "printing", "ready", "sending", "slicing"]);
   });
   it("adds parts together", () => {
     expect(addCounts([counts(2, ["printed"]), counts(3, ["ready"])])).toEqual({ printed: 1, printing: 0, planned: 1, waiting: 3, total: 5 });

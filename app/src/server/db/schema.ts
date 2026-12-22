@@ -1,6 +1,7 @@
 import { boolean, index, integer, jsonb, pgEnum, pgTable, real, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 // Relative, not "@shared/": drizzle-kit loads this file without the app's aliases.
+import type { SendInput } from "../../shared/api";
 import type { PrintSettings } from "../../shared/print-settings";
 import { JOB_STATES, PLATE_STATUSES } from "../../shared/status";
 import { uuidv7 } from "../ids";
@@ -156,6 +157,8 @@ export const plates = pgTable(
       .notNull()
       .references(() => users.id),
     status: plateStatus("status").notNull().default("slicing"),
+    /** What admins call it. New plates start "Untitled"; a name already taken gets " (1)", " (2)"… */
+    name: text("name").notNull().default("Untitled"),
     /** Goes up on every edit, so a slice of an older version is thrown away. */
     revision: integer("revision").notNull().default(1),
 
@@ -170,6 +173,9 @@ export const plates = pgTable(
 
     /** A small PNG of the plate with everything on it. Relative to DATA_DIR. */
     thumbPath: text("thumb_path"),
+    /** The pictures the printer shows on its screen (Metadata/plate_1.png, 512 px, and plate_1_small.png, 128 px). */
+    printPicturePath: text("print_picture_path"),
+    printPictureSmallPath: text("print_picture_small_path"),
 
     // What the slicer made of it.
     outputPath: text("output_path"),
@@ -186,6 +192,10 @@ export const plates = pgTable(
     // subtask_name, which is how its reports are matched to this plate.
     taskName: text("task_name"),
     amsTray: integer("ams_tray"),
+    /** "Send to print" from the builder: send it with these as soon as it is sliced. Cleared once tried. */
+    sendOptions: jsonb("send_options").$type<SendInput>(),
+    /** Why that send did not happen; the plate stays ready. */
+    sendError: text("send_error"),
     printError: text("print_error"),
     progress: jsonb("progress").$type<PlateProgress>(),
 
@@ -231,6 +241,8 @@ export const plateObjects = pgTable(
     n: integer("n").notNull(),
     /** Column-major 4×4: canonical mesh (mm, Z up) → bed (mm, front-left origin). */
     matrix: jsonb("matrix").$type<number[]>().notNull(),
+    /** A copy beyond what the job asked for (a reprint): it does not count towards the job's progress. */
+    extra: boolean("extra").notNull().default(false),
   },
   (t) => [uniqueIndex("plate_objects_plate_n").on(t.plateId, t.n), index("plate_objects_part").on(t.partId)],
 );

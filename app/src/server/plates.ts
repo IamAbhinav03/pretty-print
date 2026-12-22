@@ -80,6 +80,7 @@ export function toPlateView(plate: PlateRow): PlateView {
   return {
     id: plate.id,
     code: plate.code,
+    name: plate.name,
     status: plate.status,
     revision: plate.revision,
     printer: { id: printer.id, code: printer.code, name: printer.name, bed: bedOf(printer), connected: getLink(printer.id)?.state.connection === "online" },
@@ -101,6 +102,8 @@ export function toPlateView(plate: PlateRow): PlateView {
     error: plate.error,
     errorDetail: plate.errorDetail,
     printError: plate.printError,
+    sendQueued: Boolean(plate.sendOptions),
+    sendError: plate.sendError,
     progress: plate.progress ?? null,
     pictureUrl: plate.thumbPath ? `/api/plates/${plate.code}/picture?v=${versionOf(plate.thumbPath)}` : null,
     items: plate.items.map(({ part, job, owner }) => ({

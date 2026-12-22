@@ -1,18 +1,20 @@
 /**
  * The life of a plate:
  *
- *   slicing → ready → sending → printing → printed
+ *   (draft →) slicing → ready → sending → printing → printed
  *
- * with two side exits: failed, and cancelled ("taken apart"). Jobs have no
+ * A draft is saved from the plate builder without slicing; it holds its
+ * copies like any planned plate and is sliced from its page. Two side exits: failed, and cancelled ("taken apart"). Jobs have no
  * stored status of their own any more: shared/progress.ts works it out from
  * where their copies are.
  *
  * No path aliases here: drizzle-kit loads this file without them.
  */
-export const PLATE_STATUSES = ["slicing", "ready", "failed", "sending", "printing", "printed", "cancelled"] as const;
+export const PLATE_STATUSES = ["draft", "slicing", "ready", "failed", "sending", "printing", "printed", "cancelled"] as const;
 export type PlateStatus = (typeof PLATE_STATUSES)[number];
 
 export const PLATE_STATUS_LABEL: Record<PlateStatus, string> = {
+  draft: "Not sliced",
   slicing: "Slicing",
   ready: "Ready",
   failed: "Failed",
@@ -27,7 +29,7 @@ export const SETTABLE_PLATE_STATUSES = ["ready", "printing", "printed", "failed"
 export type SettablePlateStatus = (typeof SETTABLE_PLATE_STATUSES)[number];
 
 /** A plate in one of these may still be changed: its objects moved, added or removed. */
-export const EDITABLE_PLATE_STATUSES = ["slicing", "ready", "failed"] as const satisfies readonly PlateStatus[];
+export const EDITABLE_PLATE_STATUSES = ["draft", "slicing", "ready", "failed"] as const satisfies readonly PlateStatus[];
 
 /**
  * What a person's request is, as the admins decide. Everything else is worked out.

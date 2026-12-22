@@ -209,6 +209,8 @@ export type PlateView = {
   id: string;
   /** "P-4HD2Q" */
   code: string;
+  /** "Untitled", "Untitled (1)"…: unique among plates. Shown above the code. */
+  name: string;
   status: PlateStatus;
   revision: number;
   printer: PrinterRef;
@@ -233,6 +235,10 @@ export type PlateView = {
   errorDetail: string | null;
   /** Why the printer stopped. */
   printError: string | null;
+  /** "Send to print" was asked for: it goes to the printer as soon as it is sliced. */
+  sendQueued: boolean;
+  /** Why that automatic send did not happen (the plate stays ready). */
+  sendError: string | null;
   progress: PlateProgressView | null;
   pictureUrl: string | null;
   items: PlateItemView[];
@@ -286,7 +292,15 @@ export type SlicingView = {
   real: boolean | null;
 };
 
-export type PlatePartInput = { partId: string; paint: { enforce: number[]; block: number[] }; matrices: number[][] };
+/**
+ * One part on a plate. The last `extras` of its matrices are extra copies,
+ * beyond what its job asked for (a reprint): they need no waiting copies and
+ * do not count towards the job. Only for jobs in the queue or done.
+ */
+export type PlatePartInput = { partId: string; paint: { enforce: number[]; block: number[] }; matrices: number[][]; extras?: number };
+
+/** What happens once a plate is saved: keep it unsliced, slice it (the default), or slice it and send it to its printer. */
+export type AfterSave = "save" | "slice" | "send";
 
 export type NewPlateInput = {
   printerCode: string;
@@ -298,12 +312,17 @@ export type NewPlateInput = {
   settings: PrintSettings;
   notes: string;
   parts: PlatePartInput[];
+  /** Blank or missing: "Untitled". A name in use gets " (1)", " (2)"… */
+  name?: string;
+  after?: AfterSave;
+  /** With after "send": how to start the print. */
+  send?: SendInput;
 };
 
 /** Several plates at once: one per material and colour. */
 export type NewPlatesInput = { plates: NewPlateInput[] };
 
-/** Edit: the whole plate as it should be now. It is sliced again. */
+/** Edit: the whole plate as it should be now. It is sliced again, unless `after` is "save". */
 export type PlateUpdate = NewPlateInput;
 
 export type PlateStatusInput = { status: SettablePlateStatus };
