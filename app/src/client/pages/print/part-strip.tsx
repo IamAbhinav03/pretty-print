@@ -59,7 +59,7 @@ export function PartStrip({
                 className="bg-card"
               />
               {d.quantity > 1 && (
-                <span className="tnum absolute -right-1.5 -top-1.5 z-[1] grid h-[20px] min-w-[20px] rotate-6 place-items-center rounded-full border-[1.5px] border-ink bg-flame px-1 text-[0.68rem] font-bold leading-none text-ink">
+                <span className="tnum absolute -bottom-1.5 -right-1.5 z-[1] grid h-[20px] min-w-[20px] rotate-6 place-items-center rounded-full border-[1.5px] border-ink bg-flame px-1 text-[0.68rem] font-bold leading-none text-ink">
                   ×{d.quantity}
                 </span>
               )}
@@ -82,14 +82,14 @@ export function PartStrip({
                 </span>
               ) : null}
             </button>
-            {/* Remove: a small cross on the corner, kept clear of the copies badge. */}
+            {/* Remove: a small cross on the top corner; the copies badge sits below it. */}
             <button
               type="button"
               disabled={disabled}
               aria-label={`Remove ${d.file.name}`}
               title="Remove"
               onClick={() => onRemove(d.key)}
-              className="absolute -bottom-1.5 -right-1.5 z-[2] grid size-[22px] place-items-center rounded-full border-[1.5px] border-ink bg-card text-ink shadow-[1.5px_1.5px_0_0_var(--color-ink)] transition-[transform,background-color] duration-150 hover:scale-110 hover:bg-back focus-visible:scale-110 active:scale-95 disabled:opacity-50"
+              className="absolute -right-1.5 -top-1.5 z-[2] grid size-[22px] place-items-center rounded-full border-[1.5px] border-ink bg-card text-ink shadow-[1.5px_1.5px_0_0_var(--color-ink)] transition-[transform,background-color] duration-150 hover:scale-110 hover:bg-back focus-visible:scale-110 active:scale-95 disabled:opacity-50"
             >
               <PixelIcon name="x" size={12} />
             </button>
