@@ -182,7 +182,7 @@ export function Composer({ onSent }: { onSent: (job: JobView) => void }) {
           <fieldset disabled={sending} className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0">
             <div className="pp-rise flex flex-col gap-3">
               <PartStage draft={shown} index={shownAt} count={drafts.length} />
-              <PartStrip drafts={drafts} selected={shown.key} over={over} disabled={sending} onSelect={setPicked} onBrowse={browse} />
+              <PartStrip drafts={drafts} selected={shown.key} over={over} disabled={sending} onSelect={setPicked} onRemove={drop} onBrowse={browse} />
               {dropError && <DropError error={dropError} />}
             </div>
 

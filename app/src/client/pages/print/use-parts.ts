@@ -99,8 +99,9 @@ export function useParts() {
             upload: null,
             failed: null,
             quantity: 1,
-            material: null,
-            colourName: null,
+            // Most prints are black PLA, so every new part starts as that.
+            material: "PLA",
+            colourName: "Black",
             weight: null,
             size: null,
             picture: null,
