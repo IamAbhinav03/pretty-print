@@ -4,13 +4,15 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 
 /*
- * Models drawn with markers: three flat tones, hatching in the shade, a thick
- * ink line round the outside and a thinner one along sharp edges.
+ * Models drawn like a clean product render: soft studio light in the
+ * plastic's own colour, a thin line round the outside and along sharp edges
+ * in a darker shade of that colour. Picked models get an orange line (the
+ * app's main colour); ones that don't fit turn red.
  */
 
-const INK = "#17142e";
-const PICKED = "#ff3d7f";
-const WRONG = "#c4122f";
+const INK = "#1b1a2e";
+const PICKED = "#f2552c";
+const WRONG = "#d64545";
 /** Edges sharper than this get a line; anything flatter shades as one curve. */
 const CREASE = Math.cos((34 * Math.PI) / 180);
 
@@ -151,13 +153,18 @@ export function prepareInk(geometry: BufferGeometry): Prepared {
   return result;
 }
 
-/** Black plastic is drawn as dark grey, or the ink lines would vanish. */
+/** Black plastic is drawn as dark grey, or its shading and edges would vanish. */
 export function drawnColour(hex: string): Color {
   const c = new Color(hex);
   const { r, g, b } = c.clone().convertLinearToSRGB();
   const light = 0.299 * r + 0.587 * g + 0.114 * b;
   if (light < 0.34) c.lerp(new Color("#8d8d9c"), 0.52 - light);
   return c;
+}
+
+/** The line colour for a model: a deep shade of its own plastic, never pure black. */
+function edgeColour(hex: string): Color {
+  return drawnColour(hex).multiplyScalar(0.38).lerp(new Color(INK), 0.3);
 }
 
 function tones(colour: string) {
@@ -181,14 +188,15 @@ function tones(colour: string) {
       void main() {
         vec3 n = normalize(vNormal);
         if (!gl_FrontFacing) n = -n;
-        // The light hangs over the viewer's left shoulder, whichever way the model turns.
-        float l = dot(n, normalize(vec3(-0.45, 0.78, 0.55)));
-        vec3 base = mix(colour, vec3(1.0, 0.09, 0.05), warn);
-        float tone = l > 0.5 ? 1.0 : l > 0.02 ? 0.72 : 0.48;
-        // Hatching where it is darkest.
-        float stripe = mod(gl_FragCoord.x + gl_FragCoord.y * 0.9, 10.0 * scale);
-        if (l <= 0.02 && stripe < 2.6 * scale) tone *= 0.42;
-        gl_FragColor = vec4(base * tone + (l > 0.93 ? 0.12 : 0.0), 1.0);
+        // A key light over the viewer's left shoulder, a soft fill from the right, whichever way the model turns.
+        vec3 key = normalize(vec3(-0.45, 0.78, 0.55));
+        vec3 fill = normalize(vec3(0.7, -0.15, 0.7));
+        float k = max(dot(n, key), 0.0);
+        float f = max(dot(n, fill), 0.0);
+        vec3 base = mix(colour, vec3(0.84, 0.27, 0.27), warn);
+        float light = 0.46 + 0.46 * k + 0.14 * f;
+        float sheen = pow(max(dot(n, normalize(key + vec3(0.0, 0.0, 1.0))), 0.0), 28.0) * 0.16;
+        gl_FragColor = vec4(base * light + sheen, 1.0);
         #include <colorspace_fragment>
       }`,
   });
@@ -218,7 +226,7 @@ function outline(width: number) {
   });
 }
 
-/** A flat cartoon shadow, thrown across the bed. It slides away as the model lifts. */
+/** A soft flat shadow, thrown across the bed. It slides away as the model lifts. */
 export function makeShadow(geometry: BufferGeometry): Mesh<BufferGeometry, ShaderMaterial> {
   const shadow = new Mesh(
     geometry,
@@ -240,7 +248,7 @@ export function makeShadow(geometry: BufferGeometry): Mesh<BufferGeometry, Shade
         }`,
       fragmentShader: /* glsl */ `
         void main() {
-          gl_FragColor = vec4(0.09, 0.08, 0.18, 0.2);
+          gl_FragColor = vec4(0.11, 0.1, 0.18, 0.12);
         }`,
     }),
   );
@@ -261,13 +269,14 @@ export type InkModel = {
   dispose(): void;
 };
 
-const LINE = 2.6;
+const LINE = 1.5;
 
 /** One drawn model. Many can share a geometry, so copies are cheap. */
 export function makeInkModel(geometry: BufferGeometry, colour: string): InkModel {
   const { creases } = prepareInk(geometry);
   const fill = tones(colour);
   const ink = outline(LINE);
+  ink.uniforms.ink!.value.copy(edgeColour(colour));
   const body = new Mesh(geometry, fill);
   const shell = new Mesh(geometry, ink);
   shell.raycast = () => {};
@@ -287,20 +296,32 @@ export function makeInkModel(geometry: BufferGeometry, colour: string): InkModel
 
   let line: LineMaterial | null = null;
   if (creases) {
-    line = new LineMaterial({ color: INK, linewidth: 1.7 });
+    line = new LineMaterial({ color: edgeColour(colour), linewidth: 1, transparent: true, opacity: 0.6 });
     const edges = new LineSegments2(creases, line);
     edges.raycast = () => {};
     object.add(edges);
   }
 
+  let current = colour;
+  let look: "plain" | "picked" | "wrong" = "plain";
+  const paint = () => {
+    ink.uniforms.width!.value = look === "plain" ? LINE : LINE * 2.2;
+    ink.uniforms.ink!.value.copy(look === "plain" ? edgeColour(current) : new Color(look === "picked" ? PICKED : WRONG));
+    fill.uniforms.warn!.value = look === "wrong" ? 0.8 : 0;
+  };
+
   return {
     object,
     body,
-    setColour: (hex) => fill.uniforms.colour!.value.copy(drawnColour(hex)),
-    setLook: (look) => {
-      ink.uniforms.width!.value = look === "plain" ? LINE : LINE * 1.9;
-      ink.uniforms.ink!.value.set({ plain: INK, picked: PICKED, wrong: WRONG }[look]);
-      fill.uniforms.warn!.value = look === "wrong" ? 0.94 : 0;
+    setColour: (hex) => {
+      current = hex;
+      fill.uniforms.colour!.value.copy(drawnColour(hex));
+      line?.color.copy(edgeColour(hex));
+      paint();
+    },
+    setLook: (next) => {
+      look = next;
+      paint();
     },
     dispose: () => {
       fill.dispose();
