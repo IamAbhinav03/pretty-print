@@ -21,7 +21,6 @@ export default function SignIn() {
   const mode = useSignInMode();
   const [params] = useSearchParams();
   const next = safeNext(params.get("next"));
-  const ranOut = params.get("ran-out") === "1";
 
   // Already signed in: nothing to do here.
   if (me.data) return <Navigate to={next} replace />;
@@ -37,5 +36,5 @@ export default function SignIn() {
       </SignInFrame>
     );
   }
-  return mode.data.mode === "zitadel" ? <ZitadelSignIn next={next} ranOut={ranOut} error={params.get("error")} /> : <PickSignIn next={next} ranOut={ranOut} />;
+  return mode.data.mode === "zitadel" ? <ZitadelSignIn next={next} error={params.get("error")} /> : <PickSignIn next={next} />;
 }

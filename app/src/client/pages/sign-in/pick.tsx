@@ -13,7 +13,7 @@ import type { Account } from "@shared/api";
 import { SignInCard, SignInFrame } from "./frame";
 
 /** Pick who you are. Test mode, only when Zitadel is not set up: there are no passwords. */
-export default function PickSignIn({ next: safeNext, ranOut }: { next: string; ranOut: boolean }) {
+export default function PickSignIn({ next: safeNext }: { next: string }) {
   const accounts = useAccounts();
   const signIn = useSignIn();
   const toast = useToast();
@@ -74,7 +74,6 @@ export default function PickSignIn({ next: safeNext, ranOut }: { next: string; r
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h1 className="font-hand text-[clamp(1.8rem,3.4vw,2.4rem)] leading-tight">Who's printing today?</h1>
-              {ranOut && <p className="mt-1.5 font-semibold text-oops">Your sign-in ran out. Sign in again.</p>}
               <p className="mt-1.5 text-quiet">Pick your account to sign in. These are test accounts for now: there are no passwords yet.</p>
             </div>
             {(accounts.data?.length ?? 0) > 8 && <SearchField value={find} onChange={setFind} placeholder="Find your name" className="w-[16rem] max-w-full" />}

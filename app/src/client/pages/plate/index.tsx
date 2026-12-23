@@ -106,24 +106,22 @@ export default function PlatePage() {
       lead="Getting the plate…"
     >
       <div
-        className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]"
+        className="grid gap-5 lg:grid-cols-2"
         aria-busy
       >
-        <Card className="grid h-[clamp(260px,68vw,440px)] place-items-center !bg-well lg:h-[520px]">
+        <Card className="grid h-[clamp(260px,68vw,440px)] place-items-center !bg-well sm:h-[clamp(460px,62vh,720px)] lg:col-span-2">
           <EmptyState art="loading" title="Laying out the plate" size="s" />
         </Card>
-        <div className="flex flex-col gap-5">
-          <Card className="flex flex-col gap-3 p-6">
-            <Skeleton className="h-6 w-1/2" />
-            <Skeleton className="h-4 w-3/4" />
-            <Skeleton className="mt-2 h-10 w-40" />
-          </Card>
-          <Card className="flex flex-col gap-3 p-6">
-            <Skeleton className="h-5 w-1/3" />
-            <Skeleton className="h-11 w-full" />
-            <Skeleton className="h-11 w-full" />
-          </Card>
-        </div>
+        <Card className="flex flex-col gap-3 p-6">
+          <Skeleton className="h-6 w-1/2" />
+          <Skeleton className="h-4 w-3/4" />
+          <Skeleton className="mt-2 h-10 w-40" />
+        </Card>
+        <Card className="flex flex-col gap-3 p-6">
+          <Skeleton className="h-5 w-1/3" />
+          <Skeleton className="h-11 w-full" />
+          <Skeleton className="h-11 w-full" />
+        </Card>
       </div>
     </Page>
   );
@@ -196,15 +194,17 @@ function Plate({ plate }: { plate: PlateDetail }) {
           </>
         }
       >
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+        <div className="grid gap-5 lg:grid-cols-2">
           <Card
             {...menu}
-            className="relative h-[clamp(420px,112vw,580px)] overflow-hidden !bg-well lg:h-auto lg:min-h-[600px]"
+            className="relative h-[clamp(420px,112vw,580px)] overflow-hidden !bg-well sm:h-[clamp(460px,62vh,720px)] lg:col-span-2"
           >
             <PlateStage plate={plate} />
           </Card>
-          <div {...around} className="flex min-w-0 flex-col gap-5">
+          <div {...around} className="min-w-0">
             <NowCard plate={plate} />
+          </div>
+          <div {...around} className="flex min-w-0 flex-col gap-5">
             <Card className="p-5 sm:p-6">
               <Section
                 title="On this plate"
