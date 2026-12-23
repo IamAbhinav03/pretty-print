@@ -7,7 +7,7 @@ import { Button } from "@client/ui/button";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { Skeleton, StatTile, Stats } from "@client/ui/surface";
 
-import { MaterialsChart, TimelineChart, hoursText, percentText } from "./charts";
+import { HeatmapChart, MaterialsChart, hoursText, percentText } from "./charts";
 
 const HIDDEN_KEY = "pp.history.stats-hidden";
 
@@ -92,7 +92,7 @@ export function HistoryStatsSection({ query }: { query: HistoryStatsQuery }) {
           <div className={`flex flex-col gap-4 transition-opacity ${stats.isPlaceholderData ? "opacity-60" : ""}`} aria-busy={stats.isFetching || undefined}>
             <Tiles s={s} />
             <div className="grid gap-4 lg:grid-cols-3">
-              <TimelineChart timeline={s.timeline} />
+              <HeatmapChart heatmap={s.heatmap} zone={s.zone} />
               <MaterialsChart materials={s.materials} />
             </div>
           </div>

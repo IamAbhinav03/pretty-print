@@ -344,7 +344,7 @@ const DAYS_LONG = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", 
 /** Five steps of one blue, paler to deeper (mixed with the card, so every theme gets its own). */
 const STEPS = [22, 40, 58, 78, 100];
 const stepOf = (n: number, max: number) => (n <= 0 ? -1 : Math.min(STEPS.length - 1, Math.ceil((n / max) * STEPS.length) - 1));
-const cellFill = (step: number) => (step < 0 ? "var(--color-rule-2)" : `color-mix(in oklab, var(--color-marker-blue) ${STEPS[step]}%, var(--color-card))`);
+const cellFill = (step: number) => (step < 0 ? "var(--color-rule-2)" : `color-mix(in oklab, var(--color-done) ${STEPS[step]}%, var(--color-card))`);
 const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
 
 /** Starts by weekday and hour, in the makerspace's time. */
