@@ -21,6 +21,8 @@ import { Notice } from "../plate/send";
 import { objects, plainSliceError } from "../plate/words";
 import { SliceWord, SlicingCard } from "./slicing-card";
 
+import { usePlateColour } from "../plate/plate-colour";
+
 const SlicedView = lazy(() => import("@client/ui/sliced-view"));
 
 /*
@@ -170,6 +172,7 @@ function useCheerOnFinish(plates: Array<PlateDetail | undefined>) {
 
 function Result({ plate }: { plate: PlateDetail }) {
   const slicing = useSlicing(plate.code, plate.status === "slicing");
+  const colour = usePlateColour(plate);
 
   if (plate.status === "slicing") {
     return (
@@ -249,7 +252,7 @@ function Result({ plate }: { plate: PlateDetail }) {
             code={plate.code}
             fileKey={`${plate.revision}:${plate.slicedAt ?? ""}`}
             bed={plate.printer.bed}
-            colourHex={plate.colourHex}
+            colourHex={colour}
             filament={`${plate.filament}, ${plate.colourName}`}
             seconds={plate.seconds}
             grams={plate.grams}

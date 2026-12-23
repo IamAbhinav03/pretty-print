@@ -11,6 +11,8 @@ import type { PlateDetail } from "@shared/api";
 import { minutesLeft, plainSliceError } from "../plate/words";
 import { SlicingCard } from "../sliced/slicing-card";
 
+import { usePlateColour } from "../plate/plate-colour";
+
 const SlicedView = lazy(() => import("@client/ui/sliced-view"));
 
 /**
@@ -20,6 +22,7 @@ const SlicedView = lazy(() => import("@client/ui/sliced-view"));
  */
 export function SlicedPane({ plate, onEdit }: { plate: PlateDetail | undefined; onEdit: (() => void) | null }) {
   const slicing = useSlicing(plate?.code, plate?.status === "slicing");
+  const colour = usePlateColour(plate);
 
   if (!plate) {
     return (
@@ -79,7 +82,7 @@ export function SlicedPane({ plate, onEdit }: { plate: PlateDetail | undefined; 
           code={plate.code}
           fileKey={`${plate.revision}:${plate.slicedAt ?? ""}`}
           bed={plate.printer.bed}
-          colourHex={plate.colourHex}
+          colourHex={colour ?? plate.colourHex}
           filament={`${plate.filament}, ${plate.colourName}`}
           seconds={plate.seconds}
           grams={plate.grams}

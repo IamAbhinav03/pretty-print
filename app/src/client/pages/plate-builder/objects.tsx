@@ -24,8 +24,8 @@ export type ObjectRow = {
 };
 
 /**
- * Every copy on this plate, one row each. Click picks one; shift, cmd or
- * ctrl adds to the pick. A row that cannot print says why, in words.
+ * Every copy on this plate, one row each. Click picks one; cmd or ctrl adds
+ * or takes one away; shift picks everything from the last one clicked. A row that cannot print says why, in words.
  */
 export function ObjectList({
   rows,
@@ -39,7 +39,7 @@ export function ObjectList({
   selected: ReadonlySet<string>;
   /** Why a copy cannot print, in a word or two ("Touching"), by copy id. */
   problems: ReadonlyMap<string, string>;
-  onPick: (id: string, adding: boolean) => void;
+  onPick: (id: string, how: "only" | "toggle" | "range") => void;
   draw?: (thumb: Thumbable) => void;
   /** The right-click menu for these copies. */
   menuFor?: (ids: string[]) => MenuEntry[];
@@ -71,7 +71,7 @@ function Row({
   row: ObjectRow;
   selected: ReadonlySet<string>;
   bad: string | undefined;
-  onPick: (id: string, adding: boolean) => void;
+  onPick: (id: string, how: "only" | "toggle" | "range") => void;
   draw?: (thumb: Thumbable) => void;
   menuFor?: (ids: string[]) => MenuEntry[];
 }) {
@@ -80,7 +80,7 @@ function Row({
   const menu = useContextMenu(() => (menuFor ? menuFor(on ? [...selected] : [row.id]) : []), {
     label: `${row.name}, copy ${row.n}`,
     off: !menuFor,
-    onOpen: () => !on && onPick(row.id, false),
+    onOpen: () => !on && onPick(row.id, "only"),
   });
   return (
     <li data-copy={row.id} className="border-b border-rule last:border-b-0">
@@ -88,7 +88,7 @@ function Row({
         {...menu}
         type="button"
         aria-pressed={on}
-        onClick={(e: MouseEvent) => onPick(row.id, e.shiftKey || e.metaKey || e.ctrlKey)}
+        onClick={(e: MouseEvent) => onPick(row.id, e.shiftKey ? "range" : e.metaKey || e.ctrlKey ? "toggle" : "only")}
         className={`relative flex w-full items-center gap-3 px-3 py-2 text-left transition-colors ${
           bad ? (on ? "bg-back-wash" : "bg-back-wash/60 hover:bg-back-wash") : on ? "bg-link-wash" : "hover:bg-well"
         }`}

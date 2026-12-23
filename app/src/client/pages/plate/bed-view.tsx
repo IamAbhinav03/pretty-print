@@ -7,16 +7,11 @@ import { BED_MARGIN, makeBed } from "@client/three/bed";
 import { BED_VIEW, FOV, frame } from "@client/three/framing";
 import { disposeTree, makeInkModel, makeShadow } from "@client/three/ink";
 import { LetScroll } from "@client/three/let-scroll";
-import { usePrintOptions } from "@client/lib/api";
 import type { PlateDetail } from "@shared/api";
-import { colourOf } from "@shared/filaments";
 import type { PrinterBed } from "@shared/geometry/printers";
 
-import { modelColour } from "../plate-builder/choices";
 import { thingsOn, type Thing } from "../plates/draw-plate";
-
-/** Not printed yet: the spools on the printer now say what it will print with. */
-const AHEAD = new Set(["draft", "slicing", "ready", "failed"]);
+import { usePlateColour } from "./plate-colour";
 
 /**
  * The plate with every copy where it prints, in its part's colour, to turn
@@ -38,10 +33,7 @@ export default function BedView({ plate, onReady, onFail }: { plate: PlateDetail
   }, [layout]);
 
   // Drawn in the filament it prints with (a colour picked, or the spool on its nozzle), not the colour asked for.
-  const options = usePrintOptions();
-  const printer = options.data?.find((p) => p.code === plate.printer.code);
-  const colourId = colourOf(plate.filament, plate.colourName)?.id ?? null;
-  const colour = printer ? modelColour(AHEAD.has(plate.status) ? printer : { ...printer, trays: [] }, plate, colourId, plate.colourHex) : plate.colourHex;
+  const colour = usePlateColour(plate);
 
   if (!things) return null;
   return (

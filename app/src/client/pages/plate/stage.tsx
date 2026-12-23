@@ -13,6 +13,8 @@ import { PlatePicture } from "../plates/plate-picture";
 import { SlicingCard } from "../sliced/slicing-card";
 
 const BedView = lazy(() => import("./bed-view"));
+import { usePlateColour } from "./plate-colour";
+
 const SlicedView = lazy(() => import("@client/ui/sliced-view"));
 
 type View = "model" | "sliced";
@@ -25,6 +27,8 @@ type View = "model" | "sliced";
  */
 export function PlateStage({ plate }: { plate: PlateDetail }) {
   const [view, setView] = useState<View>(plate.hasFile ? "sliced" : "model");
+  // The sliced lines in the colour the print settings say, as the 3D model is.
+  const colour = usePlateColour(plate);
   // Asks once on arrival for a demo plate (a preview may be under way), and every second while slicing.
   const slicing = useSlicing(plate.code, plate.status === "slicing" || (plate.demo && !plate.hasFile));
   const sliceDemo = useSliceDemo();
@@ -83,7 +87,7 @@ export function PlateStage({ plate }: { plate: PlateDetail }) {
                 code={plate.code}
                 fileKey={`${plate.revision}:${plate.slicedAt ?? ""}`}
                 bed={plate.printer.bed}
-                colourHex={plate.colourHex}
+                colourHex={colour}
                 filament={`${plate.filament}, ${plate.colourName}`}
                 seconds={plate.seconds}
                 grams={plate.grams}

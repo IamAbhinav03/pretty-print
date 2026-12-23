@@ -23,7 +23,7 @@ import { useModels } from "@client/three/use-model";
 import { PlateBadge } from "@client/ui/badge";
 import { Button, IconButton } from "@client/ui/button";
 import { cheerBuddy, sadBuddy } from "@client/ui/creature";
-import { TextField } from "@client/ui/fields";
+import { NumberField, TextField } from "@client/ui/fields";
 import type { MenuEntry } from "@client/ui/context-menu";
 import { Dialog } from "@client/ui/overlay";
 import { FilamentChip, type Thumbable } from "@client/ui/part-thumb";
@@ -254,6 +254,18 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     });
   }, []);
 
+  /** Shift-click in the list: everything between the last one clicked and this one. */
+  const anchor = useRef<string | null>(null);
+  const pickInList = (id: string, how: "only" | "toggle" | "range", order: string[]) => {
+    if (how === "range" && anchor.current && order.includes(anchor.current)) {
+      const [a, b] = [order.indexOf(anchor.current), order.indexOf(id)].sort((x, y) => x - y);
+      setSelected(new Set(order.slice(a!, b! + 1)));
+      return;
+    }
+    anchor.current = id;
+    pick(id, how === "toggle");
+  };
+
   const switchTab = (key: string) => {
     setTab(key);
     setSelected(new Set());
@@ -276,10 +288,10 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   /* ----- clone ----- */
 
   /** The copy numbers for clones of these objects, or why not. Taken from the waiting copies first, then extras. */
-  const planClone = (copyIds: string[]): { wanted: Array<{ of: string; n: number }> } | { why: string } => {
+  const planClone = (copyIds: string[], times = 1): { wanted: Array<{ of: string; n: number }> } | { why: string } => {
     const wanted: Array<{ of: string; n: number }> = [];
     const added = new Map<string, number[]>();
-    for (const id of copyIds) {
+    for (const id of Array.from({ length: times }, () => copyIds).flat()) {
       const copy = layout.copies.find((c) => c.id === id);
       const part = copy && partOf(copy.partId);
       if (!copy || !part) return { why: "That object is not on the plate." };
@@ -290,8 +302,17 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     }
     return { wanted };
   };
-  const cloneOf = (copyIds: string[]) => {
+  /** Clone asks how many first. */
+  const [cloning, setCloning] = useState<string[] | null>(null);
+  const [cloneCount, setCloneCount] = useState(1);
+  const askClone = (copyIds: string[]) => {
     const plan = planClone(copyIds);
+    if ("why" in plan) return toast.note(plan.why);
+    setCloneCount(1);
+    setCloning(copyIds);
+  };
+  const cloneOf = (copyIds: string[], times = 1) => {
+    const plan = planClone(copyIds, times);
     if ("why" in plan) return toast.note(plan.why);
     const { wanted } = plan;
     setKnown((before) => {
@@ -408,7 +429,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       const wanted = toolForKey(key)!;
       if (wanted === "clone") {
         if (!picked.size) return;
-        cloneOf([...picked]);
+        askClone([...picked]);
       } else if (picked.size === 1) setTool(tool === wanted ? null : wanted);
       else return;
     }
@@ -718,7 +739,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   /** Right-click menus: on objects (on the bed or in the list), or on the empty bed (null). */
   const menuFor = (ids: string[] | null): MenuEntry[] =>
     ids
-      ? objectMenu(ids.length, { tools: view === "edit", keys: KEYS, onTool: setTool, onClone: () => cloneOf(ids), cloneWhy: cloneWhyOf(ids), onRemove: () => remove(ids) })
+      ? objectMenu(ids.length, { tools: view === "edit", keys: KEYS, onTool: setTool, onClone: () => askClone(ids), cloneWhy: cloneWhyOf(ids), onRemove: () => remove(ids) })
       : bedMenu(
           {
             objects: layout.copies.length,
@@ -882,7 +903,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
               tool={tool}
               onTool={setTool}
               cloneWhy={picked.size ? cloneWhyOf([...picked]) : null}
-              onClone={() => cloneOf([...picked])}
+              onClone={() => askClone([...picked])}
               onRemove={() => remove([...picked])}
               canUndo={canUndo(tab)}
               canRedo={canRedo(tab)}
@@ -972,7 +993,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
             </div>
             {rows.length ? (
               <div className="max-h-[min(24rem,40dvh)] overflow-y-auto">
-                <ObjectList rows={rows} selected={picked} problems={problems} onPick={pick} draw={draw} menuFor={menuFor} />
+                <ObjectList rows={rows} selected={picked} problems={problems} onPick={(id, how) => pickInList(id, how, rows.map((r) => r.id))} draw={draw} menuFor={menuFor} />
               </div>
             ) : (
               <p className="px-4 py-6 text-center text-[0.9rem] text-quiet">No objects on this plate.</p>
@@ -1048,6 +1069,44 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
         onSend={(options) => void sendToPrint(options)}
       />
 
+      <Dialog
+        open={cloning !== null}
+        onClose={() => setCloning(null)}
+        title={cloning && cloning.length > 1 ? `Clone ${cloning.length} objects` : "Clone it"}
+        footer={
+          <>
+            <Button kind="ghost" onClick={() => setCloning(null)}>
+              Cancel
+            </Button>
+            <Button
+              kind="main"
+              icon="clone"
+              onClick={() => {
+                const ids = cloning!;
+                setCloning(null);
+                cloneOf(ids, cloneCount);
+              }}
+            >
+              {cloneCount * (cloning?.length ?? 1) === 1 ? "Add 1 clone" : `Add ${cloneCount * (cloning?.length ?? 1)} clones`}
+            </Button>
+          </>
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const ids = cloning!;
+            setCloning(null);
+            cloneOf(ids, cloneCount);
+          }}
+          className="flex flex-col gap-3"
+        >
+          <NumberField label={cloning && cloning.length > 1 ? "Clones of each" : "How many clones"} value={cloneCount} min={1} max={100} onChange={setCloneCount} />
+          <p className="m-0 text-[0.86rem] leading-snug text-quiet">
+            Copies still waiting to print are used first; past what the print asked for, they are extra copies. Ones that do not fit wait beside the bed.
+          </p>
+        </form>
+      </Dialog>
       <Dialog
         open={conflict !== null}
         onClose={() => setConflict(null)}
