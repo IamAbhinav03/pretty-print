@@ -71,6 +71,8 @@ export { waitingNumbers } from "./copies";
 const QUIET_OFF = "disabled:bg-transparent! disabled:shadow-none! disabled:opacity-60";
 
 const TURN_KEY = "pp-arrange-turn";
+const SPACING_KEY = "pp-arrange-spacing";
+const SPACING = 8;
 
 const thumbOf = (part: PartView): Thumbable => ({ id: part.id, title: part.modelName, pictureUrl: part.pictureUrl, colourHex: part.colourHex });
 
@@ -335,6 +337,21 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
 
   /* ----- auto-arrange ----- */
 
+  // The space Arrange leaves between objects, kept on this computer.
+  const [spacing, setSpacing] = useState(() => {
+    try {
+      const n = Number(localStorage.getItem(SPACING_KEY));
+      return n >= 2 && n <= 40 ? n : SPACING;
+    } catch {
+      return SPACING;
+    }
+  });
+  const rememberSpacing = (mm: number) => {
+    setSpacing(mm);
+    try {
+      localStorage.setItem(SPACING_KEY, String(mm));
+    } catch {}
+  };
   const [turnToFit, setTurnToFit] = useState(() => {
     try {
       return sessionStorage.getItem(TURN_KEY) === "1";
@@ -358,6 +375,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       const input: ArrangeInput = {
         printerCode: choices[key]!.printerCode,
         rotate: turnToFit,
+        spacing,
         objects: items.map((p) => ({ key: p.copy.id, partId: p.copy.partId, matrix: matrixOf(p.transform) })),
       };
       const result = await arrangePlate(input);
@@ -919,7 +937,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
               canRedo={canRedo(tab)}
               onUndo={() => undo(tab)}
               onRedo={() => redo(tab)}
-              arrange={{ off: arrangeOff, slicer: slicerName(printer.engine), turn: turnToFit, onTurn: rememberTurn, run: arrange }}
+              arrange={{ off: arrangeOff, slicer: slicerName(printer.engine), turn: turnToFit, onTurn: rememberTurn, spacing, onSpacing: rememberSpacing, run: arrange }}
               status={barStatus}
             />
           )}

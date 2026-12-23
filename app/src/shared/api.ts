@@ -397,6 +397,8 @@ export type ArrangeInput = {
   printerCode: string;
   /** May the arranger turn objects round the vertical to fit them better? Tilts are always kept. */
   rotate: boolean;
+  /** The space left between objects, in mm. Missing: the slicer service's own (8 mm). */
+  spacing?: number;
   /** Every object on the plate: a key of the caller's own, its part, and where it is now (raw mesh → plate, as in PlatePartInput.matrices). */
   objects: Array<{ key: string; partId: string; matrix: number[] }>;
 };

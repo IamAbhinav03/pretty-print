@@ -14,6 +14,7 @@ const MAX_OBJECTS = 200;
 export const ArrangeBody = z.object({
   printerCode: z.string().min(1, "Pick a printer."),
   rotate: z.boolean(),
+  spacing: z.number().finite().min(0).max(50).optional(),
   objects: z
     .array(
       z.object({
@@ -53,6 +54,7 @@ export async function arrangeOnBed(input: ArrangeInput): Promise<ArrangeResult> 
       process: printer.defaultProcess,
       bedType: bedTypeOf(printer.bedType),
       rotate: input.rotate,
+      ...(input.spacing !== undefined ? { spacing: input.spacing } : {}),
       objects: input.objects.map((o) => ({ file: files.get(o.partId)!, matrix: o.matrix })),
     });
     return {

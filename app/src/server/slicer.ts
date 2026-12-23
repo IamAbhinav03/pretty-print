@@ -216,6 +216,8 @@ export type ArrangeRequest = {
   process: string;
   bedType: string;
   rotate: boolean;
+  /** The space between objects, in mm. */
+  spacing?: number;
   objects: Array<{ file: string; matrix: number[] }>;
 };
 

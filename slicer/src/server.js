@@ -356,6 +356,8 @@ async function slicePlate(body, job) {
 
 /** The space arranging leaves between objects, in mm (the CLIs' own is about 2): room for brims and the nozzle. */
 const ARRANGE_GAP = Number(process.env.ARRANGE_GAP ?? 6);
+/** What the Bambu and Orca arrangers leave between objects by themselves, in mm. */
+const CLI_GAP = 2;
 
 /**
  * The matrix for arranging an object with `gap` mm round it: its footprint stretched about its own middle,
@@ -404,7 +406,7 @@ function arrangeProfiles(machine, process, filament, engine) {
  * them (turning them round Z only if `rotate`; the CLI's own default is to turn them), and exports a 3MF, which is
  * read back for where each one went.
  *
- * Takes { machine, process?, bedType?, rotate, objects: [{ file, matrix }] }
+ * Takes { machine, process?, bedType?, rotate, spacing?, objects: [{ file, matrix }] } (spacing: mm between objects)
  * (matrix: raw mesh -> plate, column-major, as in a slice). Answers
  * { placements: [{ index, matrix }], left: [index] }, by position in
  * `objects`; `left` did not fit the first plate, and has no placement.
@@ -419,7 +421,8 @@ async function arrangePlate(body) {
 
   const fit = arrangeProfiles(body.machine, body.process, body.filament, engine);
   // The CLIs leave about 2 mm between objects, with no setting for it: each goes in a little bigger instead.
-  const gap = Number.isFinite(body.gap) ? Math.max(0, Math.min(50, body.gap)) : ARRANGE_GAP;
+  // `spacing` is the gap wanted between objects: the CLIs leave about 2 mm of their own, the rest is padding.
+  const gap = Number.isFinite(body.spacing) ? Math.max(0, Math.min(50, body.spacing) - CLI_GAP) : ARRANGE_GAP;
   const work = path.join(WORK_DIR, `arrange-${crypto.randomUUID()}`);
   fs.mkdirSync(work, { recursive: true });
   try {
