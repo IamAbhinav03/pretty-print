@@ -60,6 +60,15 @@ export default function AllPrints() {
   const rows = jobs.data?.items ?? NO_ROWS;
   const pages = jobs.data ? Math.max(1, Math.ceil(jobs.data.total / jobs.data.pageSize)) : 1;
 
+  // Opened on the default tab with nothing in review: start on In queue instead. Only on arrival, so
+  // clicking In review later still shows the empty tab.
+  const arrivedOnDefault = useRef(!new URLSearchParams(window.location.search).has("status"));
+  useEffect(() => {
+    if (!arrivedOnDefault.current || !jobs.data || jobs.isPlaceholderData) return;
+    arrivedOnDefault.current = false;
+    if (params.filter === "in_review" && jobs.data.counts.in_review === 0) set({ filter: "in_queue" }, { replace: true });
+  }, [jobs.data, jobs.isPlaceholderData, params.filter, set]);
+
   // A page past the end (the list shrank, or an old link): go to the last one.
   useEffect(() => {
     if (jobs.data && !jobs.isPlaceholderData && params.page > pages) set({ page: pages }, { replace: true });
