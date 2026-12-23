@@ -3,11 +3,12 @@ import { useEffect, type ReactNode } from "react";
 
 import { Switch } from "@client/ui/checkbox";
 import { NumberField, TextArea } from "@client/ui/fields";
+import { PixelIcon } from "@client/ui/pixel/icons";
 import { Select } from "@client/ui/select";
 import { useToast } from "@client/ui/toast";
 import type { PrintOptions, PrinterView } from "@shared/api";
 import { colourOf } from "@shared/filaments";
-import { NO_COLOUR_SETTINGS, colourLabel, loadedSpool, profileColourFor, settingsColourId } from "@shared/profile-colours";
+import { NO_COLOUR_SETTINGS, colourLabel, hexOfColourId, loadedSpool, profileColourFor, settingsColourId } from "@shared/profile-colours";
 import { hasNozzleChoice, mm, nozzleBlock, nozzleChoices, nozzleNoun, sameNozzleSize } from "@shared/nozzles";
 import { BED_TYPES, BRIM_MODES, INFILL_PATTERNS, type PrintSettings } from "@shared/print-settings";
 
@@ -186,19 +187,19 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
           options={profiles.map((p) => ({ value: p.name, label: profileLabel(p.name), hint: p.mine ? "Set up by the makerspace" : undefined }))}
         />
         {chosenProfile && hasColours && (
-          <Select
-            label="Colour settings"
-            value={spoolChoice ?? AUTO}
+          <ColourDots
             hint={colourHint}
+            value={spoolChoice ?? AUTO}
             onChange={(v) => set({ spoolColourId: v === AUTO ? null : v })}
-            options={[
+            dots={[
               {
                 value: AUTO,
-                label: spool ? `The loaded spool: ${colourLabel(spool.colourId!)}` : `Follow the loaded spool`,
-                hint: spool ? `In ${spool.label}` : `None loaded: uses ${colourName}, the plate's colour`,
+                hex: spool ? hexOfColourId(spool.colourId) : null,
+                name: spool ? `The loaded spool: ${colourLabel(spool.colourId!)} (${spool.label})` : `Follow the loaded spool (none loaded: ${colourName})`,
+                mark: "spool",
               },
-              ...chosenProfile.colours!.map((id) => ({ value: id, label: colourLabel(id) })),
-              { value: NO_COLOUR_SETTINGS, label: "None", hint: "The profile's own values" },
+              ...chosenProfile.colours!.map((id) => ({ value: id, hex: hexOfColourId(id), name: colourLabel(id) })),
+              { value: NO_COLOUR_SETTINGS, hex: null, name: "None: the profile's own values", mark: "none" as const },
             ]}
           />
         )}
@@ -283,3 +284,50 @@ function AddOnPage({ code }: { code: string }) {
     </Link>
   );
 }
+
+/**
+ * The colour to print in, as dots of the real colours: hover or focus says each one's name, a click picks it
+ * (and the models on the bed take that colour). The first follows the spool loaded on the printer; the last
+ * uses none of the colours' own settings.
+ */
+function ColourDots({ dots, value, onChange, hint }: { dots: Array<{ value: string; hex: string | null; name: string; mark?: "spool" | "none" }>; value: string; onChange: (value: string) => void; hint: string }) {
+  const chosen = dots.find((d) => d.value === value) ?? dots[0]!;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[0.86rem] font-semibold text-text">Colour</span>
+      <div role="radiogroup" aria-label="Colour" className="flex flex-wrap gap-2">
+        {dots.map((d) => {
+          const on = d.value === value;
+          return (
+            <button
+              key={d.value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              aria-label={d.name}
+              title={d.name}
+              onClick={() => onChange(d.value)}
+              className={`group relative grid size-8 place-items-center rounded-full outline-none transition-transform motion-reduce:transition-none hover:scale-110 focus-visible:ring-[3px] focus-visible:ring-link/60 ${on ? "ring-[3px] ring-link ring-offset-2 ring-offset-card" : ""}`}
+            >
+              <span
+                aria-hidden
+                className="absolute inset-0 rounded-full border-2 border-text"
+                style={{ background: d.hex ?? "repeating-linear-gradient(45deg,var(--color-rule) 0 3px,var(--color-card) 3px 6px)" }}
+              />
+              {d.mark === "spool" && (
+                <span aria-hidden className="absolute -bottom-1 -right-1 grid size-4 place-items-center rounded-full border-2 border-text bg-card text-text">
+                  <PixelIcon name="spool" size={9} />
+                </span>
+              )}
+              {d.mark === "none" && <span aria-hidden className="absolute h-[2px] w-[70%] rotate-45 rounded-full bg-text" />}
+            </button>
+          );
+        })}
+      </div>
+      <span className="text-[0.8rem] leading-snug text-quiet">
+        <span className="font-semibold text-text">{chosen.name}.</span> {hint}
+      </span>
+    </div>
+  );
+}
+

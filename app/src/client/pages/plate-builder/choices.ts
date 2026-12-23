@@ -86,7 +86,6 @@ export function modelColour(printer: Printer, choices: Pick<Choices, "filamentPr
 
 /** The profile a plate starts on: none where it must be picked, else what is loaded, else the best. */
 export function bestFilament(printer: Printer, material: string, colourId?: string | null): string {
-  if (mustPickFilament(printer)) return "";
   return trayProfile(printer, material, colourId) ?? profilesOf(printer, material)[0]?.name ?? "";
 }
 
@@ -175,12 +174,15 @@ export function qualityOf(process: string): { label: string; hint: string } {
  * the same kind (or the same sort of kind: plain or neater), else that
  * printer's default.
  */
+/** The quality a plate starts on: the printer's default, else its first. */
+export const startProcess = (printer: Printer): string => printer.defaultProcess || printer.processes[0] || "";
+
 export function nearestProcess(process: string, printer: Printer): string {
   if (printer.processes.includes(process)) return process;
   const from = parseProcess(process);
-  if (!from) return printer.defaultProcess;
+  if (!from) return startProcess(printer);
   const sameHeight = printer.processes.filter((p) => parseProcess(p)?.height === from.height);
-  if (sameHeight.length === 0) return printer.defaultProcess;
+  if (sameHeight.length === 0) return startProcess(printer);
   const kindOf = (p: string) => parseProcess(p)!.kind;
   const group = (kind: string) => (NEAT.test(kind) ? "neat" : PLAIN.test(kind) ? "plain" : kind.toLowerCase());
   const exact = sameHeight.find((p) => kindOf(p).toLowerCase() === from.kind.toLowerCase());
@@ -224,12 +226,12 @@ export function startChoices(options: PrintOptions, material: string, pieces: Pi
   const printer = last && !last.maintenance && (last.canSend || !options.some((p) => p.canSend)) && fitsOn(last, pieces) ? last : startPrinter(options, pieces);
   const plain: Choices = {
     printerCode: printer.code,
-    processPreset: printer.defaultProcess,
+    processPreset: startProcess(printer),
     filamentPreset: bestFilament(printer, material, colourId),
     extruder: null,
     nozzle: null,
     bedType: startBed(printer),
-    settings: presetSettings(printer, printer.defaultProcess),
+    settings: presetSettings(printer, startProcess(printer)),
     notes: "",
   };
   if (!remembered) return plain;
@@ -255,7 +257,7 @@ export function startChoices(options: PrintOptions, material: string, pieces: Pi
   // What is loaded beats what was used last; a printer that cannot tell is always asked.
   const loaded = trayProfile(printer, material, colourId);
   if (loaded) next = { ...next, filamentPreset: loaded };
-  if (!next.filamentPreset || mustPickFilament(printer)) next = { ...next, filamentPreset: plain.filamentPreset };
+  if (!next.filamentPreset) next = { ...next, filamentPreset: plain.filamentPreset };
   next = { ...next, extruder: remembered.extruders[printer.code] ?? null, nozzle: remembered.nozzles?.[printer.code] || null };
   return settle(next, printer, material, colourId);
 }
@@ -381,7 +383,6 @@ export function choicesOf(plate: PlateDetail): Choices {
  * what is loaded there; the same one if it has it and it was picked on purpose; else its best.
  */
 function nearestFilament(current: string, from: Printer, to: Printer, material: string, colourId: string | null): string {
-  if (mustPickFilament(to)) return "";
   const loaded = trayProfile(to, material, colourId);
   if (loaded) return loaded;
   const best = profilesOf(to, material)[0]?.name ?? "";
@@ -428,7 +429,7 @@ export function settle(choices: Choices, printer: Printer, material: string, col
   if (profiles.length > 0 && !profiles.some((p) => p.name === next.filamentPreset)) {
     const alike = next.filamentPreset ? profiles.find((p) => profileLabel(p.name) === profileLabel(next.filamentPreset))?.name : undefined;
     // Where it must be picked, only the same profile under another name stands in; otherwise it waits to be picked.
-    next.filamentPreset = mustPickFilament(printer) ? (alike ?? "") : (alike ?? trayProfile(printer, material, colourId) ?? profiles[0]!.name);
+    next.filamentPreset = alike ?? trayProfile(printer, material, colourId) ?? profiles[0]!.name;
   }
   if (!isBedSheet(next.bedType)) next.bedType = startBed(printer);
   // A nozzle size the printer does not have (or one that is its own) is the printer's own.

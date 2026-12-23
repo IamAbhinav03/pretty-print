@@ -345,9 +345,10 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
           ? `Arranged what fits. ${plural(result.left.length, "object")} did not fit on the bed and ${result.left.length === 1 ? "waits" : "wait"} beside it. Undo puts everything back.`
           : `Arranged ${plural(items.length, "object")}. Undo puts them back.`,
       );
-    } catch {
+    } catch (error) {
       change(key, (l) => settle(tidy(l), models, bedOf(key)));
-      toast.note(`${slicer}'s arranger was not available, so the objects were tidied here instead. Undo puts them back.`);
+      const why = error instanceof Error && error.message ? ` (${error.message.replace(/\.$/, "")})` : "";
+      toast.note(`${slicer}'s arranger could not run${why}, so the objects were tidied here instead. Undo puts them back.`);
     }
   };
 

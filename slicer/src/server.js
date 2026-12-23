@@ -355,6 +355,20 @@ async function slicePlate(body, job) {
 }
 
 /**
+ * A process and filament the CLI accepts with this machine, for arranging only: the ones asked for when they
+ * fit it, else the machine's own defaults, else its first PLA (any filament at all). A P2S filament on a U1, or
+ * a process for another printer, makes the CLI refuse to run.
+ */
+function arrangeProfiles(machine, process, filament, engine) {
+  const own = presetsFor(machine, engine);
+  const has = (list, name) => Boolean(name) && list.some((p) => p.name === name);
+  const pickProcess = has(own.processes, process) ? process : has(own.processes, own.defaultProcess) ? own.defaultProcess : own.processes[0]?.name;
+  const pla = own.filaments.find((f) => f.filamentType === "PLA");
+  const pickFilament = has(own.filaments, filament) ? filament : has(own.filaments, own.defaultFilament) ? own.defaultFilament : (pla ?? own.filaments[0])?.name;
+  return { process: pickProcess ?? process ?? ESTIMATE_DEFAULTS.process, filament: pickFilament ?? filament ?? ESTIMATE_DEFAULTS.filament };
+}
+
+/**
  * Lay objects out on a printer's bed with Bambu Studio's own arranger.
  * Nothing is sliced: the CLI loads the objects where they are, arranges
  * them (turning them round Z only if `rotate`; the CLI's own default is to turn them), and exports a 3MF, which is
@@ -373,6 +387,7 @@ async function arrangePlate(body) {
   const rotate = body.rotate === true;
   const engine = engineOf(body);
 
+  const fit = arrangeProfiles(body.machine, body.process, body.filament, engine);
   const work = path.join(WORK_DIR, `arrange-${crypto.randomUUID()}`);
   fs.mkdirSync(work, { recursive: true });
   try {
@@ -396,8 +411,8 @@ async function arrangePlate(body) {
       "--orient", "0",
       // Rotation is on unless told otherwise, and only the "=" form can turn it off.
       `--allow-rotations=${rotate ? 1 : 0}`,
-      "--load-settings", `${materializePreset(body.machine, {}, engine)};${materializePreset(body.process ?? ESTIMATE_DEFAULTS.process, {}, engine)}`,
-      "--load-filaments", materializePreset(body.filament ?? ESTIMATE_DEFAULTS.filament, {}, engine),
+      "--load-settings", `${materializePreset(body.machine, {}, engine)};${materializePreset(fit.process, {}, engine)}`,
+      "--load-filaments", materializePreset(fit.filament, {}, engine),
       ...bedArgs(engine, body.bedType ?? ESTIMATE_DEFAULTS.bedType),
       "--outputdir", work,
       "--export-3mf", "arranged.3mf",

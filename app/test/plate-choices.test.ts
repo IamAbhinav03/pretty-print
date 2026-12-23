@@ -261,19 +261,19 @@ describe("the nozzle or toolhead", () => {
 
 describe("printers that cannot say what is loaded", () => {
   const blind = { ...u1, reportsFilament: false } as Printer;
-  it("start with no filament profile, even with one remembered, so it must be picked", () => {
-    expect(startChoices([blind], "PLA", []).filamentPreset).toBe("");
+  it("start on the first profile, or the one used last on that printer", () => {
+    expect(startChoices([blind], "PLA", []).filamentPreset).toBe("Snapmaker PLA Basic @U1");
     const last = remember(null, { ...startChoices([u1], "PLA", []), filamentPreset: "Generic PLA @System" }, "PLA");
-    expect(startChoices([blind], "PLA", [], last).filamentPreset).toBe("");
+    expect(startChoices([blind], "PLA", [], last).filamentPreset).toBe("Generic PLA @System");
   });
-  it("settling leaves it empty instead of filling in the best", () => {
+  it("settling fills an empty one with the first and keeps a pick", () => {
     const c = { ...startChoices([blind], "PLA", []), filamentPreset: "" };
-    expect(settle(c, blind, "PLA").filamentPreset).toBe("");
+    expect(settle(c, blind, "PLA").filamentPreset).toBe("Snapmaker PLA Basic @U1");
     const picked = { ...c, filamentPreset: "Generic PLA @System" };
     expect(settle(picked, blind, "PLA")).toBe(picked);
   });
-  it("moving onto one clears the profile; moving off one keeps a pick the other printer has", () => {
-    expect(onPrinter(fresh(), p2s, blind, "PLA").filamentPreset).toBe("");
+  it("moving onto one picks its first profile; moving off one keeps a pick the other printer has", () => {
+    expect(onPrinter(fresh(), p2s, blind, "PLA").filamentPreset).toBe("Snapmaker PLA Basic @U1");
     const picked = { ...startChoices([blind], "PLA", []), filamentPreset: "Bambu PLA Matte @System" };
     expect(onPrinter(picked, blind, p2s, "PLA").filamentPreset).toBe("Bambu PLA Matte @BBL P2S");
   });
