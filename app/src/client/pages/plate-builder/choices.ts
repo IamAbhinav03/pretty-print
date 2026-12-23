@@ -139,7 +139,10 @@ function fitsOn(printer: Printer, pieces: Piece[]): boolean {
 /** The small printer if everything fits on it, otherwise the big one. */
 function startPrinter(options: PrintOptions, pieces: Piece[]): Printer {
   const fits = (p: Printer) => fitsOn(p, pieces);
-  const smallFirst = [...(options.some((p) => !p.maintenance) ? options.filter((p) => !p.maintenance) : options)].sort((a, b) => a.bed.width - b.bed.width);
+  // Ready printers first (set up, not under maintenance), then any not under maintenance, then any at all.
+  const ready = options.filter((p) => p.canSend);
+  const working = options.filter((p) => !p.maintenance);
+  const smallFirst = [...(ready.length ? ready : working.length ? working : options)].sort((a, b) => a.bed.width - b.bed.width);
   return smallFirst.find(fits) ?? smallFirst.at(-1)!;
 }
 
@@ -151,7 +154,7 @@ function startPrinter(options: PrintOptions, pieces: Piece[]): Printer {
  */
 export function startChoices(options: PrintOptions, material: string, pieces: Piece[], remembered: Remembered | null = null): Choices {
   const last = remembered ? options.find((p) => p.code === remembered.printerCode) : undefined;
-  const printer = last && !last.maintenance && fitsOn(last, pieces) ? last : startPrinter(options, pieces);
+  const printer = last && !last.maintenance && (last.canSend || !options.some((p) => p.canSend)) && fitsOn(last, pieces) ? last : startPrinter(options, pieces);
   const plain: Choices = {
     printerCode: printer.code,
     processPreset: printer.defaultProcess,

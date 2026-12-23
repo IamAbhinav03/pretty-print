@@ -7,6 +7,7 @@ import { useToast } from "@client/ui/toast";
 import type { PrintOptions, PrinterView } from "@shared/api";
 import { BED_TYPES, BRIM_MODES, INFILL_PATTERNS, type PrintSettings } from "@shared/print-settings";
 
+import { pickable } from "./pickable";
 import { isCustom, onPrinter, profileLabel, profilesOf, qualityOf, settle, settleNozzle, withProfile, type Choices } from "./choices";
 
 /** The Quality select's value while the settings differ from the profile's. Never stored. */
@@ -27,6 +28,8 @@ type Props = {
   colourHex: string;
   /** The chosen printer as it is now (nozzles, what is loaded), once known: the nozzle is picked from it, out of sight. */
   printerView: PrinterView | undefined;
+  /** Every printer as it is now, for each one's status in the list. */
+  printerViews?: PrinterView[];
   /** Fill an empty nozzle choice with the best one. */
   pickNozzle: boolean;
   choices: Choices;
@@ -57,7 +60,7 @@ function Section({ tone, title, children }: { tone: keyof typeof SECTION_TONE; t
 }
 
 /** How one plate prints, in sections: everything is in view, nothing folded away. */
-export function Panel({ options, material, colourHex, printerView, pickNozzle, choices: asGiven, onChoose }: Props) {
+export function Panel({ options, material, colourHex, printerView, printerViews, pickNozzle, choices: asGiven, onChoose }: Props) {
   const toast = useToast();
   const printer = options.find((p) => p.code === asGiven.printerCode) ?? options[0]!;
   // A value no select offers (another printer's profile, an old plate's) shows as the nearest one it does, never blank.
@@ -85,7 +88,10 @@ export function Panel({ options, material, colourHex, printerView, pickNozzle, c
           label="Printer"
           value={printer.code}
           onChange={(code) => onChoose(onPrinter(choices, printer, options.find((p) => p.code === code)!, material))}
-          options={options.map((p) => ({ value: p.code, label: p.name, disabled: p.maintenance && p.code !== printer.code, hint: p.maintenance ? "Under maintenance" : `Bed ${p.bed.width} × ${p.bed.depth} mm, ${p.bed.height} mm tall` }))}
+          options={options.map((p) => {
+            const pick = pickable(p, printerViews?.find((v) => v.code === p.code));
+            return { value: p.code, label: p.name, disabled: !pick.ok && p.code !== printer.code, hint: `${pick.words} · Bed ${p.bed.width} × ${p.bed.depth} mm, ${p.bed.height} mm tall` };
+          })}
         />
         {profiles.length > 0 ? (
           <Select
