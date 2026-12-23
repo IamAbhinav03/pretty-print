@@ -31,6 +31,7 @@ import {
   wanted,
   writeContents,
   type PlateRow,
+  type Tx,
 } from "@server/plates";
 import { printAgain } from "@server/print-again";
 import { IDLE, sendPlate, sendWarning } from "@server/send-plate";
@@ -104,6 +105,21 @@ const Control = z.object({ action: z.enum(["pause", "resume", "stop"]) }) satisf
 
 const editable = (status: PlateStatus) => (EDITABLE_PLATE_STATUSES as readonly PlateStatus[]).includes(status);
 const holds = (status: PlateStatus) => PLATE_COUNTS_AS[status] != null;
+
+/** Jobs marked done because this plate printed go back in the queue. */
+async function reopenJobs(tx: Tx, plateId: string) {
+  const done = await tx
+    .selectDistinct({ id: jobs.id })
+    .from(plateObjects)
+    .innerJoin(jobParts, eq(jobParts.id, plateObjects.partId))
+    .innerJoin(jobs, eq(jobs.id, jobParts.jobId))
+    .where(and(eq(plateObjects.plateId, plateId), eq(plateObjects.extra, false), eq(jobs.state, "done")));
+  if (done.length > 0)
+    await tx
+      .update(jobs)
+      .set({ state: "active", stateChangedAt: new Date() })
+      .where(inArray(jobs.id, done.map((j) => j.id)));
+}
 
 async function need(c: Context): Promise<PlateRow> {
   const plate = await getPlate(normaliseCode(c.req.param("code") ?? ""));
@@ -229,19 +245,22 @@ export const plateRoutes = new Hono()
   .get("/:code", async (c) => c.json(toPlateDetail(await need(c))))
 
   /**
-   * Change a plate that has not started printing: everything on it, its
-   * settings and its name. It is sliced again, unless `after` is "save"
+   * Change a plate: everything on it, its settings and its name. A plate that is
+   * printing or printed may be changed too; it lets go of that print (which goes
+   * on, and stays in the history) and becomes a plate to print again. It is sliced again, unless `after` is "save"
    * (it is kept unsliced) or "send" (sliced, then sent).
    */
   .put("/:code", async (c) => {
     const plate = await need(c);
-    if (!editable(plate.status)) throw new HttpError(409, "It is printing or printed, so it cannot be changed.");
+    if (!editable(plate.status)) throw new HttpError(409, "It was taken apart, so it cannot be changed.");
     const input = await body(c, PlateInput);
     if (input.after === "send" && plate.demo) throw new HttpError(409, DEMO_NEVER_SENT);
     const { printer, colour } = await resolvePlateInput(input);
     await inTransaction(async (tx) => {
       const locked = await lock(tx, plate.id);
-      if (!editable(locked.status)) throw new HttpError(409, "It started printing a moment ago, so it cannot be changed.");
+      if (!editable(locked.status)) throw new HttpError(409, "It was taken apart a moment ago, so it cannot be changed.");
+      // Printed: its jobs were marked done. They are not any more, as it will be printed again.
+      if (locked.status === "printed") await reopenJobs(tx, plate.id);
       await claimCopies(tx, wanted([input]), plate.id);
       // No name keeps the one it has.
       const name = input.name === undefined ? plate.name : (await namesFor(tx, [input.name], plate.id))[0]!;
@@ -342,19 +361,7 @@ export const plateRoutes = new Hono()
           })
           .where(eq(plates.id, plate.id));
         // A print the printer reported as finished was marked done; it failed, so it is back in the queue.
-        if (status === "failed" && (locked.status === "printed" || locked.status === "printing")) {
-          const done = await tx
-            .selectDistinct({ id: jobs.id })
-            .from(plateObjects)
-            .innerJoin(jobParts, eq(jobParts.id, plateObjects.partId))
-            .innerJoin(jobs, eq(jobs.id, jobParts.jobId))
-            .where(and(eq(plateObjects.plateId, plate.id), eq(plateObjects.extra, false), eq(jobs.state, "done")));
-          if (done.length > 0)
-            await tx
-              .update(jobs)
-              .set({ state: "active", stateChangedAt: new Date() })
-              .where(inArray(jobs.id, done.map((j) => j.id)));
-        }
+        if (status === "failed" && (locked.status === "printed" || locked.status === "printing")) await reopenJobs(tx, plate.id);
       });
     }
     announce("plates", "jobs", "queue");

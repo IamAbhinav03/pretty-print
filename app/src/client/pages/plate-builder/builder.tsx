@@ -118,8 +118,15 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     })),
   });
   const plateOf = (key: string): PlateDetail | undefined => (codes[key] ? plateQueries[tabs.findIndex((t) => t.key === key)]?.data : undefined);
-  // Sending, printing, printed or taken apart: nothing more to change or send from here.
-  const lockedOf = (key: string) => plateOf(key)?.editable === false;
+  // Sent from here (or taken apart): nothing more to change or send from here. A plate opened while it
+  // was on a print stays open until it is sent again.
+  const lockedOf = (key: string) => {
+    const plate = plateOf(key);
+    if (!plate) return false;
+    if (!plate.editable) return true;
+    const sent = plate.status === "sending" || plate.status === "printing" || plate.status === "printed";
+    return sent && !(editing?.code === plate.code && plate.sentAt === editing.sentAt);
+  };
   const viewOf = (key: string): View => (lockedOf(key) ? "sliced" : (views[key] ?? "edit"));
   const showAs = (list: string[], view: View) => setViews((all) => ({ ...all, ...Object.fromEntries(list.map((key) => [key, view])) }));
 

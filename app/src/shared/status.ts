@@ -28,8 +28,12 @@ export const PLATE_STATUS_LABEL: Record<PlateStatus, string> = {
 export const SETTABLE_PLATE_STATUSES = ["ready", "printing", "printed", "failed", "cancelled"] as const satisfies readonly PlateStatus[];
 export type SettablePlateStatus = (typeof SETTABLE_PLATE_STATUSES)[number];
 
-/** A plate in one of these may still be changed: its objects moved, added or removed. */
-export const EDITABLE_PLATE_STATUSES = ["draft", "slicing", "ready", "failed"] as const satisfies readonly PlateStatus[];
+/**
+ * A plate in one of these may still be changed: its objects moved, added or removed. One that is
+ * sending, printing or printed can be too (the print on the printer goes on); saving it makes it
+ * a plate to slice and print again.
+ */
+export const EDITABLE_PLATE_STATUSES = ["draft", "slicing", "ready", "failed", "sending", "printing", "printed"] as const satisfies readonly PlateStatus[];
 
 /**
  * What a person's request is, as the admins decide. Everything else is worked out.

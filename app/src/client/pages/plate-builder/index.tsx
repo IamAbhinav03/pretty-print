@@ -136,6 +136,7 @@ function EditPlate({ code }: { code: string }) {
   const jobCodes = useMemo(() => [...new Set((plate.data?.parts ?? []).map((p) => p.jobCode))], [plate.data]);
   const queries = useJobsByCode(jobCodes);
   const [round, setRound] = useState(0);
+  const [anyway, setAnyway] = useState(false);
   // What the builder opened with. Saving, slicing or sending from it changes the plate (it may stop being
   // editable, or gain a job), and the builder must stay put through that, so only the first load decides.
   const opened = useRef<{ plate: PlateDetail; jobs: JobView[]; options: PrintOptions } | null>(null);
@@ -144,6 +145,7 @@ function EditPlate({ code }: { code: string }) {
   const jobs = queries.flatMap((q) => (q.data ? [q.data] : []));
   if (!opened.current) {
     if (plate.data && !plate.data.editable) return <Refused plate={plate.data} />;
+    if (plate.data && ON_A_PRINT.includes(plate.data.status) && !anyway) return <EditAnyway plate={plate.data} onEdit={() => setAnyway(true)} />;
     const failed = (plate.error && !plate.data ? plate.error : null) ?? queries.find((q) => q.error && !q.data)?.error ?? (options.error && !options.data ? options.error : null);
     if (failed) return <Broken title={title} error={failed} onRetry={() => void Promise.all([plate.refetch(), options.refetch(), ...queries.map((q) => q.refetch())])} />;
     if (!plate.data || jobs.length < jobCodes.length || !options.data) return <Loading title={title} />;
@@ -185,11 +187,37 @@ function StartEdit({ plate, jobs, options, live, onReload }: { plate: PlateDetai
   return <Builder start={start} options={options} live={live} onReload={onReload} />;
 }
 
+/** These are on a print already; editing one lets go of that print. */
+const ON_A_PRINT: PlateDetail["status"][] = ["sending", "printing", "printed"];
+
+function EditAnyway({ plate, onEdit }: { plate: PlateDetail; onEdit: () => void }) {
+  const what = plate.status === "printed" ? "has already been printed" : plate.status === "sending" ? "is being sent to the printer" : "is printing right now";
+  return (
+    <Shell title={`Edit ${plate.code}`} scene>
+      <EmptyState
+        art="no-prints"
+        size="l"
+        title={`This plate ${what}`}
+        action={
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button kind="main" icon="pencil" onClick={onEdit}>
+              Edit anyway
+            </Button>
+            <ButtonLink to={`/plates/${plate.code}`} icon="plate">
+              Back to {plate.code}
+            </ButtonLink>
+          </div>
+        }
+      >
+        You can still change it. Saving makes it a plate to slice and print again
+        {plate.status === "printed" ? ", and its jobs go back in the queue" : ""}. {plate.status === "printed" ? "The print already made" : "The print on the printer goes on, and it"} stays in the history.
+      </EmptyState>
+    </Shell>
+  );
+}
+
 function Refused({ plate }: { plate: PlateDetail }) {
   const why: Partial<Record<PlateDetail["status"], string>> = {
-    sending: "It is being sent to the printer.",
-    printing: "It is printing right now.",
-    printed: "It has already been printed.",
     cancelled: "It was taken apart, and its copies went back to waiting.",
   };
   return (
@@ -204,7 +232,7 @@ function Refused({ plate }: { plate: PlateDetail }) {
           </ButtonLink>
         }
       >
-        {why[plate.status] ?? `It is ${PLATE_LABEL[plate.status].toLowerCase()}.`} Plates can only be edited until printing starts.
+        {why[plate.status] ?? `It is ${PLATE_LABEL[plate.status].toLowerCase()}.`} Make a new plate instead.
       </EmptyState>
     </Shell>
   );
