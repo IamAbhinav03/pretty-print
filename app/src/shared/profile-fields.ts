@@ -244,6 +244,35 @@ export function fieldsOf(kind: ProfileKind, keys: Iterable<string>): ProfileFiel
   return [...curated, ...rest];
 }
 
+/**
+ * The few settings a colour of a filament profile can change, in order, with
+ * the bed temperatures grouped under their own heading. Only those the
+ * resolved preset sets are shown.
+ */
+export const COLOUR_GROUPS: ReadonlyArray<{ title: string | null; keys: readonly string[] }> = [
+  { title: null, keys: ["enable_pressure_advance", "pressure_advance", "filament_flow_ratio", "nozzle_temperature", "nozzle_temperature_initial_layer"] },
+  {
+    title: "Bed",
+    keys: [
+      "textured_plate_temp",
+      "textured_plate_temp_initial_layer",
+      "hot_plate_temp",
+      "hot_plate_temp_initial_layer",
+      "cool_plate_temp",
+      "cool_plate_temp_initial_layer",
+      "eng_plate_temp",
+      "eng_plate_temp_initial_layer",
+    ],
+  },
+];
+
+/** The colour editor's groups, keeping only the fields this preset sets. */
+export function colourGroupsOf(keys: Iterable<string>): Array<{ title: string | null; fields: ProfileField[] }> {
+  const present = new Set(keys);
+  const byKey = new Map(FILAMENT.map((f) => [f.key, f]));
+  return COLOUR_GROUPS.map((g) => ({ title: g.title, fields: g.keys.flatMap((k) => (present.has(k) && byKey.has(k) ? [byKey.get(k)!] : [])) })).filter((g) => g.fields.length > 0);
+}
+
 /* ---------- values ---------- */
 
 /** "220" and ["220"] differ in shape; two values are the same only when both shape and contents match. */

@@ -66,6 +66,27 @@ function useProfileChange<In, Out>(code: string, fn: (input: In) => Promise<Out>
 export const useAddProfile = (code: string) =>
   useProfileChange(code, (input: { kind: ProfileKind; base: string; name?: string }) => request<ProfileView>(base(code), { method: "POST", json: input }));
 
+/**
+ * Add several stock presets at once: one POST each, one after another (the
+ * names are made unique on the server, so not side by side), and one refresh
+ * at the end. Stops at the first failure and says how far it got.
+ */
+export const useAddProfiles = (code: string) => {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: async ({ kind, bases }: { kind: ProfileKind; bases: string[] }) => {
+      const added: ProfileView[] = [];
+      try {
+        for (const b of bases) added.push(await request<ProfileView>(base(code), { method: "POST", json: { kind, base: b } }));
+      } catch (error) {
+        throw Object.assign(error instanceof Error ? error : new Error(String(error)), { added });
+      }
+      return added;
+    },
+    onSettled: refresh,
+  });
+};
+
 export const useDuplicateProfile = (code: string) =>
   useProfileChange(code, ({ id, name }: { id: string; name?: string }) => request<ProfileView>(`${base(code)}/${encodeURIComponent(id)}/duplicate`, { method: "POST", json: { name } }));
 

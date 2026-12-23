@@ -24,7 +24,6 @@ import {
   type ProfileRow,
 } from "@server/profiles";
 import { SlicerError, presetsFor, resolveStock, type PresetsFor } from "@server/slicer";
-import { FILAMENT_IDS } from "@shared/filaments";
 import type { Overrides, ProfileKind, ResolvedPreset, StockPresets, SyncInput } from "@shared/profiles";
 
 const Kind = z.enum(["filament", "process"]);
@@ -61,8 +60,11 @@ async function stockOf(printer: Printer): Promise<PresetsFor> {
   }
 }
 
-/** The stock filaments a printer offers: the same list its options used to show. */
-const stockFilaments = (s: PresetsFor) => s.filaments.filter((x) => FILAMENT_IDS.includes(x.filamentType ?? "") && !/support for/i.test(x.name));
+/**
+ * The stock filaments a printer offers: every one that fits it, whatever the
+ * material (ASA, PA, PC, support and so on), not only the ones jobs can ask for.
+ */
+const stockFilaments = (s: PresetsFor) => s.filaments;
 
 /** A profile of this printer's groups, with its colours. */
 async function profileOf(printer: Printer, id: string): Promise<ProfileRow> {

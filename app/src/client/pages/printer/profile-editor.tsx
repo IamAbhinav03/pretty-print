@@ -9,7 +9,7 @@ import { Select, Swatch } from "@client/ui/select";
 import { Skeleton } from "@client/ui/surface";
 import { Tabs } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
-import { OTHERS, diffOverrides, fieldsOf, firstOf, isNumberText, isOn, isSplit, sameValue, tabsFor, writeAll, writeAt, type ProfileField } from "@shared/profile-fields";
+import { OTHERS, colourGroupsOf, diffOverrides, fieldsOf, firstOf, isNumberText, isOn, isSplit, sameValue, tabsFor, writeAll, writeAt, type ProfileField } from "@shared/profile-fields";
 import type { Overrides, ProfileColourView, ProfileValue, ProfileView } from "@shared/profiles";
 
 import { colourById } from "./colours";
@@ -57,6 +57,7 @@ function Editor({ code, target, open, onClose }: { code: string; target: EditTar
   const [query, setQuery] = useState("");
 
   const fields = useMemo(() => fieldsOf(kind, new Set([...Object.keys(inherited), ...Object.keys(draft)])), [kind, inherited, draft]);
+  const colourGroups = useMemo(() => (colour ? colourGroupsOf(Object.keys(inherited)) : []), [colour, inherited]);
   const changed = (key: string) => key in draft && !sameValue(draft[key], inherited[key]);
   const valueOf = (key: string): ProfileValue | undefined => (key in draft ? draft[key] : inherited[key]);
 
@@ -133,21 +134,24 @@ function Editor({ code, target, open, onClose }: { code: string; target: EditTar
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-3">
-          <Tabs
-            size="s"
-            label="Settings"
-            value={q ? "" : tab}
-            onChange={(t) => {
-              setTab(t);
-              setQuery("");
-            }}
-            items={tabs.map((t) => ({ value: t, label: t, count: changedIn(t) || undefined }))}
-          />
-          <SearchField className="min-w-[12rem] flex-1" value={query} onChange={setQuery} placeholder="Search a setting" label="Search a setting" />
-        </div>
+        {/* A colour changes only a few settings, all on one page. */}
+        {!colour && (
+          <div className="flex flex-wrap items-center gap-3">
+            <Tabs
+              size="s"
+              label="Settings"
+              value={q ? "" : tab}
+              onChange={(t) => {
+                setTab(t);
+                setQuery("");
+              }}
+              items={tabs.map((t) => ({ value: t, label: t, count: changedIn(t) || undefined }))}
+            />
+            <SearchField className="min-w-[12rem] flex-1" value={query} onChange={setQuery} placeholder="Search a setting" label="Search a setting" />
+          </div>
+        )}
 
-        <div className="-mx-2 max-h-[min(56vh,32rem)] min-h-[16rem] overflow-y-auto px-2">
+        <div className={`-mx-2 max-h-[min(56vh,32rem)] overflow-y-auto px-2 ${colour ? "" : "min-h-[16rem]"}`}>
           {resolved.error ? (
             <p className="m-0 text-[0.9rem] font-semibold text-back-deep">{resolved.error.message}</p>
           ) : !resolved.data ? (
@@ -156,6 +160,22 @@ function Editor({ code, target, open, onClose }: { code: string; target: EditTar
                 <Skeleton key={i} className="h-9" />
               ))}
             </div>
+          ) : colour ? (
+            colourGroups.length === 0 ? (
+              <p className="m-0 py-6 text-center text-[0.9rem] text-quiet">This profile sets none of the settings a colour can change.</p>
+            ) : (
+              colourGroups.map((g) =>
+                g.title ? (
+                  <Group key={g.title} title={g.title}>
+                    {g.fields.map(row)}
+                  </Group>
+                ) : (
+                  <div key="main" className="mb-3 flex flex-col">
+                    {g.fields.map(row)}
+                  </div>
+                ),
+              )
+            )
           ) : shown.length === 0 ? (
             <p className="m-0 py-6 text-center text-[0.9rem] text-quiet">{q ? `No setting matches “${query.trim()}”.` : `This profile sets nothing under ${tab}.`}</p>
           ) : q ? (

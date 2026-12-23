@@ -3,7 +3,7 @@ import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { useMe, usePrinters } from "@client/lib/api";
 import {
   useAddColour,
-  useAddProfile,
+  useAddProfiles,
   useDuplicateProfile,
   usePatchProfile,
   usePickTray,
@@ -32,9 +32,9 @@ import { ProfileEditor, type EditTarget } from "./profile-editor";
 
 const Heading = ({ children }: { children: string }) => <h3 className="m-0 text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-faint">{children}</h3>;
 
-const WORDS: Record<ProfileKind, { title: string; one: string }> = {
-  filament: { title: "Filament profiles", one: "filament profile" },
-  process: { title: "Process profiles", one: "process profile" },
+const WORDS: Record<ProfileKind, { title: string; one: string; add: string }> = {
+  filament: { title: "Filament profiles", one: "filament profile", add: "Add filament profiles" },
+  process: { title: "Process profiles", one: "process profile", add: "Add process profiles" },
 };
 
 type Confirm = { title: string; body: string; yes: string; run: () => Promise<unknown> };
@@ -138,11 +138,14 @@ function KindSection({
           <Heading>{words.title}</Heading>
           {others.length > 0 && <p className="m-0 mt-1 text-[0.84rem] text-quiet">Shared with {others.map((p) => p.name).join(", ")}</p>}
         </div>
-        <IconButton size="s" icon="link" label={`Sync ${words.title.toLowerCase()} with other printers`} on={others.length > 0} onClick={() => setSyncing(true)} />
+        <div className="flex flex-none items-center gap-1">
+          <IconButton size="s" icon="link" label={`Sync ${words.title.toLowerCase()} with other printers`} on={others.length > 0} onClick={() => setSyncing(true)} />
+          <IconButton size="s" icon="gear" label={words.add} onClick={() => setAdding(true)} />
+        </div>
       </div>
 
       {list.length === 0 ? (
-        <p className="m-0 text-[0.9rem] leading-snug text-quiet">None added yet, so plates can use every stock {words.one} that fits this printer.</p>
+        <p className="m-0 text-[0.9rem] leading-snug text-quiet">None added yet, so plates can use every stock {words.one} that fits this printer. Add some with the gear button above.</p>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {list.map((p) => (
@@ -150,11 +153,6 @@ function KindSection({
           ))}
         </ul>
       )}
-      <div>
-        <Button size="s" icon="plus" onClick={() => setAdding(true)}>
-          Add profile
-        </Button>
-      </div>
       <AddDialog kind={kind} code={printer.code} list={list} open={adding} onClose={() => setAdding(false)} />
       <SyncDialog kind={kind} printer={printer} group={group} open={syncing} onClose={() => setSyncing(false)} />
     </section>
@@ -289,39 +287,82 @@ function ProfileRow({ code, profile, onEdit, onConfirm }: { code: string; profil
 
 function AddDialog({ kind, code, list, open, onClose }: { kind: ProfileKind; code: string; list: ProfileView[]; open: boolean; onClose: () => void }) {
   const stock = useStockPresets(code, open);
-  const add = useAddProfile(code);
+  const add = useAddProfiles(code);
   const toast = useToast();
   const [query, setQuery] = useState("");
   const [material, setMaterial] = useState("all");
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const bases = new Set(list.map((p) => p.base));
 
   const rows = useMemo(() => {
     if (!stock.data) return [];
-    if (kind === "filament") return stock.data.filaments.map((f) => ({ name: f.name, mine: f.mine, group: f.filamentType ?? "Other", hint: f.filamentType ?? "" }));
+    if (kind === "filament")
+      return [...stock.data.filaments].sort((a, b) => a.name.localeCompare(b.name)).map((f) => ({ name: f.name, mine: f.mine, group: f.filamentType ?? "Other", hint: f.filamentType ?? "" }));
     return [...stock.data.processes]
       .sort((a, b) => Number(a.layerHeight ?? 99) - Number(b.layerHeight ?? 99) || a.name.localeCompare(b.name))
       .map((p) => ({ name: p.name, mine: p.mine, group: "", hint: p.layerHeight ? `${Number(p.layerHeight).toFixed(2)} mm layers` : "" }));
   }, [stock.data, kind]);
-  const materials = kind === "filament" ? [...new Set(rows.map((r) => r.group))].sort() : [];
+  // Every material present, "Other" (no type given) last.
+  const materials = kind === "filament" ? [...new Set(rows.map((r) => r.group))].sort((a, b) => Number(a === "Other") - Number(b === "Other") || a.localeCompare(b)) : [];
   const q = query.trim().toLowerCase();
   const shown = rows.filter((r) => (material === "all" || r.group === material) && (!q || r.name.toLowerCase().includes(q)));
+  const chosen = [...picked].filter((n) => !bases.has(n));
+  const n = chosen.length;
 
-  const pick = (name: string) =>
+  const toggle = (name: string) =>
+    setPicked((now) => {
+      const next = new Set(now);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  const reset = () => {
+    setPicked(new Set());
+    setQuery("");
+  };
+  const close = () => {
+    if (add.isPending) return;
+    reset();
+    onClose();
+  };
+  const addAll = () =>
     add.mutate(
-      { kind, base: name },
+      { kind, bases: chosen },
       {
         onSuccess: (made) => {
-          toast.say(`Added ${made.name}.`);
+          toast.say(made.length === 1 ? `Added ${made[0]!.name}.` : `Added ${made.length} ${WORDS[kind].title.toLowerCase()}.`);
+          reset();
           onClose();
         },
-        onError: (e) => toast.oops(e),
+        onError: (e) => {
+          const done = (e as { added?: ProfileView[] }).added ?? [];
+          // Those added stay added; only the rest stay ticked, to try again.
+          if (done.length) setPicked(new Set(chosen.filter((c) => !done.some((d) => d.base === c))));
+          toast.oops(done.length ? new Error(`Added ${done.length} of ${chosen.length}, then: ${e.message}`) : e);
+        },
       },
     );
 
   return (
-    <Dialog open={open} onClose={onClose} wide title={`Add a ${WORDS[kind].one}`}>
+    <Dialog
+      open={open}
+      onClose={close}
+      wide
+      title={WORDS[kind].add}
+      footer={
+        <>
+          <span className="tnum mr-auto self-center text-[0.86rem] text-quiet">{n === 0 ? "None selected" : `${n} selected`}</span>
+          <Button onClick={close} disabled={add.isPending}>
+            Cancel
+          </Button>
+          <Button kind="main" icon="plus" disabled={n === 0} busy={add.isPending && "Adding"} onClick={addAll}>
+            {n <= 1 ? "Add profile" : `Add ${n} profiles`}
+          </Button>
+        </>
+      }
+    >
       <div className="flex flex-col gap-3">
-        <p className="m-0 text-[0.9rem] text-quiet">Pick a stock profile to start from. You can change its settings and name once it is added.</p>
+        <p className="m-0 text-[0.9rem] text-quiet">Tick the stock profiles to start from. You can change their settings and names once they are added.</p>
         <SearchField value={query} onChange={setQuery} placeholder="Search the profiles" />
         {materials.length > 1 && <Tabs size="s" scroll label="Material" value={material} onChange={setMaterial} items={[{ value: "all", label: "All" }, ...materials.map((m) => ({ value: m, label: m }))]} />}
         <div className="max-h-[min(52vh,26rem)] overflow-y-auto">
@@ -335,20 +376,21 @@ function AddDialog({ kind, code, list, open, onClose }: { kind: ProfileKind; cod
             <ul className="m-0 flex list-none flex-col p-0">
               {shown.map((r) => {
                 const already = bases.has(r.name);
+                const off = already || add.isPending;
                 return (
                   <li key={r.name}>
-                    <button
-                      type="button"
-                      disabled={already || add.isPending}
-                      onClick={() => pick(r.name)}
-                      className="swipe flex w-full cursor-pointer items-center gap-2.5 px-2.5 py-2 text-left disabled:cursor-not-allowed disabled:opacity-55"
+                    {/* The whole row toggles; the tick box is the keyboard's way in. */}
+                    <div
+                      onClick={() => !off && toggle(r.name)}
+                      className={`swipe flex w-full items-center gap-2.5 px-2.5 py-2 text-left ${off ? "cursor-not-allowed" : "cursor-pointer"} ${already ? "opacity-55" : ""}`}
                     >
+                      <Checkbox checked={already || picked.has(r.name)} disabled={off} label={r.name} onChange={() => toggle(r.name)} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[0.92rem] font-medium">{r.name}</span>
                         {(r.hint || r.mine) && <span className="block text-[0.8rem] text-quiet">{[r.hint, r.mine ? "Set up by the makerspace" : ""].filter(Boolean).join(" · ")}</span>}
                       </span>
                       {already && <Tag>Added</Tag>}
-                    </button>
+                    </div>
                   </li>
                 );
               })}
