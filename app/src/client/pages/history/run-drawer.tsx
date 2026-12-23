@@ -1,0 +1,96 @@
+import { useRef } from "react";
+import { Link } from "react-router";
+
+import type { RunView } from "@shared/history";
+import { RequestError } from "@client/lib/api";
+import { useRun } from "@client/lib/history";
+import { Tag } from "@client/ui/badge";
+import { Drawer } from "@client/ui/overlay";
+import { EmptyState } from "@client/ui/scene";
+import { Fact, Skeleton } from "@client/ui/surface";
+
+import { Filaments, Grams, RunStatus, dateLine } from "./table";
+import { keyWords, runLength, valueWords } from "./words";
+
+/**
+ * A print started on the printer itself: what the portal knows about it, and
+ * everything the printer reported, as a list.
+ */
+export function RunDrawer({ id, seed, onClose }: { id: string | null; seed?: RunView; onClose: () => void }) {
+  // Keep showing the last run while the drawer slides away.
+  const last = useRef<string | null>(id);
+  if (id) last.current = id;
+  const shown = id ?? last.current;
+  const query = useRun(shown);
+  const run: RunView | undefined = query.data ?? (seed?.id === shown ? seed : undefined);
+  const reported = query.data?.reported;
+
+  return (
+    <Drawer open={Boolean(id)} onClose={onClose} title={run?.name ?? ""} kicker={run && <Tag>{run.source === "printer" ? "On the printer" : "Portal"}</Tag>}>
+      {run ? (
+        <div className="flex flex-col gap-6">
+          <RunStatus run={run} />
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
+            <Fact label="Printer">
+              <Link to={`/printers/${encodeURIComponent(run.printer.code)}`} className="text-link hover:underline">
+                {run.printer.name}
+              </Link>
+            </Fact>
+            <Fact label="File">{run.file ? <span className="break-all font-mono text-[0.86rem]">{run.file}</span> : "—"}</Fact>
+            <Fact label="Filament">
+              <Filaments filaments={run.filaments} />
+            </Fact>
+            <Fact label="Grams">
+              <Grams run={run} />
+            </Fact>
+            <Fact label="Started">{dateLine(run.startedAt)}</Fact>
+            <Fact label="Ended">{run.endedAt ? dateLine(run.endedAt) : "—"}</Fact>
+            <Fact label="Took">{runLength(run) ?? "—"}</Fact>
+            {run.layer != null && <Fact label="Layer">{run.totalLayers ? `${run.layer} of ${run.totalLayers}` : run.layer}</Fact>}
+            {run.error && (
+              <div className="col-span-2">
+                <Fact label="Error">
+                  <span className="text-fail-deep">{run.error}</span>
+                </Fact>
+              </div>
+            )}
+          </dl>
+
+          <section>
+            <h3 className="mb-2 text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-faint">What the printer said</h3>
+            {reported ? (
+              Object.keys(reported).length === 0 ? (
+                <p className="text-[0.9rem] text-quiet">Nothing more.</p>
+              ) : (
+                <dl className="px px-card divide-y divide-rule/70 text-[0.88rem]">
+                  {Object.entries(reported).map(([key, value]) => (
+                    <div key={key} className="grid grid-cols-[minmax(8rem,40%)_1fr] gap-3 px-3 py-1.5">
+                      <dt className="text-quiet" title={key}>
+                        {keyWords(key)}
+                      </dt>
+                      <dd className="m-0 break-all font-mono text-[0.82rem]">{valueWords(value)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )
+            ) : query.error ? (
+              <p className="text-[0.9rem] text-quiet">{query.error.message}</p>
+            ) : (
+              <Skeleton className="h-24" />
+            )}
+          </section>
+        </div>
+      ) : query.error ? (
+        <EmptyState art="error" title={query.error instanceof RequestError && query.error.status === 404 ? "This print is not here" : "This print did not load"} size="s">
+          {query.error.message}
+        </EmptyState>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <Skeleton className="h-12 w-2/3" />
+          <Skeleton className="h-24" />
+          <Skeleton className="h-40" />
+        </div>
+      )}
+    </Drawer>
+  );
+}

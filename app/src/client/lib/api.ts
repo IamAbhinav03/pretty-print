@@ -2,7 +2,7 @@
  * Every call the screens make to the server, typed against shared/api.ts.
  *
  * Query keys start with the live-update topic they belong to ("jobs",
- * "plates", "printers", "queue"), so one "changed" event refetches all of
+ * "plates", "printers", "queue", "history"), so one "changed" event refetches all of
  * them. A 401 anywhere sends the browser to /sign-in.
  */
 import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

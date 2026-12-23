@@ -68,8 +68,8 @@ export function PrintProgress({ counts, className = "" }: { counts: Counts; clas
   );
 }
 
-/** A marker bar for one plate on a printer: an inked tube filling with hatched orange. */
-export function PercentBar({ percent, tone = "run", className = "" }: { percent: number; tone?: "run" | "done" | "stopped"; className?: string }) {
+/** A marker bar for one plate on a printer: an inked tube filling with hatched orange. Paused: violet, like a paused printer, and still. */
+export function PercentBar({ percent, tone = "run", className = "" }: { percent: number; tone?: "run" | "done" | "stopped" | "paused"; className?: string }) {
   const p = Math.max(0, Math.min(100, percent));
   return (
     <span
@@ -80,7 +80,7 @@ export function PercentBar({ percent, tone = "run", className = "" }: { percent:
       aria-valuemax={100}
     >
       <span
-        className={`absolute inset-y-0 left-0 rounded-[7px_3px_6px_4px/4px_6px_3px_7px] border-r-2 border-ink transition-[width] duration-500 ease-out ${tone === "run" ? "hatch crawl bg-run" : tone === "done" ? "bg-done" : "hatch bg-faint"}`}
+        className={`absolute inset-y-0 left-0 rounded-[7px_3px_6px_4px/4px_6px_3px_7px] border-r-2 border-ink transition-[width] duration-500 ease-out ${tone === "run" ? "hatch crawl bg-run" : tone === "done" ? "bg-done" : tone === "paused" ? "hatch bg-plan" : "hatch bg-faint"}`}
         style={{ width: `${p}%`, borderRightWidth: p > 0 && p < 100 ? 2 : 0 }}
       />
     </span>

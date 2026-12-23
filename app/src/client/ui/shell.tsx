@@ -42,6 +42,7 @@ export function navFor(role: ShellUser["role"], counts: { queue?: number | null;
             { to: "/prints", label: "All prints", icon: "table", count: counts.review },
             { to: "/plates", label: "Plates", icon: "plate" },
             { to: "/printers", label: "Printers", icon: "printer" },
+            { to: "/history", label: "History", icon: "clock" },
           ]
         : [],
   };
