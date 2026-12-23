@@ -140,12 +140,12 @@ function KindSection({
         </div>
         <div className="flex flex-none items-center gap-1">
           <IconButton size="s" icon="link" label={`Sync ${words.title.toLowerCase()} with other printers`} on={others.length > 0} onClick={() => setSyncing(true)} />
-          <IconButton size="s" icon="gear" label={words.add} onClick={() => setAdding(true)} />
+          <IconButton icon="gear" label={words.add} onClick={() => setAdding(true)} />
         </div>
       </div>
 
       {list.length === 0 ? (
-        <p className="m-0 text-[0.9rem] leading-snug text-quiet">None added yet, so plates can use every stock {words.one} that fits this printer. Add some with the gear button above.</p>
+        <p className="m-0 text-[0.9rem] leading-snug text-quiet">None added yet, so plates on this printer have no {words.one} to use. Pick some with the gear button above.</p>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {list.map((p) => (
@@ -288,8 +288,11 @@ function ProfileRow({ code, profile, onEdit, onConfirm }: { code: string; profil
 function AddDialog({ kind, code, list, open, onClose }: { kind: ProfileKind; code: string; list: ProfileView[]; open: boolean; onClose: () => void }) {
   const stock = useStockPresets(code, open);
   const add = useAddProfiles(code);
+  const remove = useRemoveProfile(code);
   const toast = useToast();
   const [query, setQuery] = useState("");
+  /** Added ones unticked: removed on Save. */
+  const [dropping, setDropping] = useState<Set<string>>(() => new Set());
   const [material, setMaterial] = useState("all");
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const bases = new Set(list.map((p) => p.base));
@@ -308,6 +311,10 @@ function AddDialog({ kind, code, list, open, onClose }: { kind: ProfileKind; cod
   const shown = rows.filter((r) => (material === "all" || r.group === material) && (!q || r.name.toLowerCase().includes(q)));
   const chosen = [...picked].filter((n) => !bases.has(n));
   const n = chosen.length;
+  // Every profile built on an unticked stock preset goes, copies included: named so nobody is surprised.
+  const goners = list.filter((p) => dropping.has(p.base));
+  const busy = add.isPending || remove.isPending;
+  const changes = n + goners.length;
 
   const toggle = (name: string) =>
     setPicked((now) => {
@@ -316,32 +323,55 @@ function AddDialog({ kind, code, list, open, onClose }: { kind: ProfileKind; cod
       else next.add(name);
       return next;
     });
+  const toggleAdded = (name: string) =>
+    setDropping((now) => {
+      const next = new Set(now);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
   const reset = () => {
     setPicked(new Set());
+    setDropping(new Set());
     setQuery("");
   };
   const close = () => {
-    if (add.isPending) return;
+    if (busy) return;
     reset();
     onClose();
   };
-  const addAll = () =>
+  const save = async () => {
+    try {
+      for (const p of goners) await remove.mutateAsync(p.id);
+    } catch (e) {
+      toast.oops(e);
+      return;
+    }
+    if (n === 0) {
+      toast.say(goners.length === 1 ? `Removed ${goners[0]!.name}.` : `Removed ${goners.length} ${WORDS[kind].title.toLowerCase()}.`);
+      reset();
+      onClose();
+      return;
+    }
     add.mutate(
       { kind, bases: chosen },
       {
         onSuccess: (made) => {
-          toast.say(made.length === 1 ? `Added ${made[0]!.name}.` : `Added ${made.length} ${WORDS[kind].title.toLowerCase()}.`);
+          const said = [made.length === 1 ? `Added ${made[0]!.name}` : `Added ${made.length} ${WORDS[kind].title.toLowerCase()}`, goners.length ? `removed ${goners.length}` : ""].filter(Boolean).join(", ");
+          toast.say(`${said}.`);
           reset();
           onClose();
         },
         onError: (e) => {
           const done = (e as { added?: ProfileView[] }).added ?? [];
+          setDropping(new Set());
           // Those added stay added; only the rest stay ticked, to try again.
           if (done.length) setPicked(new Set(chosen.filter((c) => !done.some((d) => d.base === c))));
           toast.oops(done.length ? new Error(`Added ${done.length} of ${chosen.length}, then: ${e.message}`) : e);
         },
       },
     );
+  };
 
   return (
     <Dialog
@@ -351,18 +381,26 @@ function AddDialog({ kind, code, list, open, onClose }: { kind: ProfileKind; cod
       title={WORDS[kind].add}
       footer={
         <>
-          <span className="tnum mr-auto self-center text-[0.86rem] text-quiet">{n === 0 ? "None selected" : `${n} selected`}</span>
-          <Button onClick={close} disabled={add.isPending}>
+          <span className="tnum mr-auto self-center text-[0.86rem] text-quiet">
+            {changes === 0 ? "Nothing changed" : [n ? `${n} to add` : "", goners.length ? `${goners.length} to remove` : ""].filter(Boolean).join(" · ")}
+          </span>
+          <Button onClick={close} disabled={busy}>
             Cancel
           </Button>
-          <Button kind="main" icon="plus" disabled={n === 0} busy={add.isPending && "Adding"} onClick={addAll}>
-            {n <= 1 ? "Add profile" : `Add ${n} profiles`}
+          <Button kind="main" icon={goners.length && !n ? "trash" : "check"} disabled={changes === 0} busy={busy && "Saving"} onClick={() => void save()}>
+            {goners.length && !n ? (goners.length === 1 ? "Remove profile" : `Remove ${goners.length} profiles`) : n && !goners.length ? (n === 1 ? "Add profile" : `Add ${n} profiles`) : "Save"}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3">
-        <p className="m-0 text-[0.9rem] text-quiet">Tick the stock profiles to start from. You can change their settings and names once they are added.</p>
+        <p className="m-0 text-[0.9rem] text-quiet">Tick the stock profiles this printer should have; untick one to remove it. You can change their settings and names once they are added.</p>
+        {goners.length > 0 && (
+          <p className="m-0 text-[0.86rem] font-semibold text-back-deep" role="status">
+            Removes {goners.map((p) => p.name).join(", ")}
+            {goners.some((p) => Object.keys(p.overrides).length > 0 || p.colours.length > 0) ? ", with their own settings and colours." : "."}
+          </p>
+        )}
         <SearchField value={query} onChange={setQuery} placeholder="Search the profiles" />
         {materials.length > 1 && <Tabs size="s" scroll label="Material" value={material} onChange={setMaterial} items={[{ value: "all", label: "All" }, ...materials.map((m) => ({ value: m, label: m }))]} />}
         <div className="max-h-[min(52vh,26rem)] overflow-y-auto">
@@ -376,20 +414,21 @@ function AddDialog({ kind, code, list, open, onClose }: { kind: ProfileKind; cod
             <ul className="m-0 flex list-none flex-col p-0">
               {shown.map((r) => {
                 const already = bases.has(r.name);
-                const off = already || add.isPending;
+                const dropped = already && dropping.has(r.name);
+                const flip = () => (already ? toggleAdded(r.name) : toggle(r.name));
                 return (
                   <li key={r.name}>
                     {/* The whole row toggles; the tick box is the keyboard's way in. */}
                     <div
-                      onClick={() => !off && toggle(r.name)}
-                      className={`swipe flex w-full items-center gap-2.5 px-2.5 py-2 text-left ${off ? "cursor-not-allowed" : "cursor-pointer"} ${already ? "opacity-55" : ""}`}
+                      onClick={() => !busy && flip()}
+                      className={`swipe flex w-full items-center gap-2.5 px-2.5 py-2 text-left ${busy ? "cursor-not-allowed" : "cursor-pointer"}`}
                     >
-                      <Checkbox checked={already || picked.has(r.name)} disabled={off} label={r.name} onChange={() => toggle(r.name)} />
+                      <Checkbox checked={already ? !dropped : picked.has(r.name)} disabled={busy} label={r.name} onChange={flip} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[0.92rem] font-medium">{r.name}</span>
                         {(r.hint || r.mine) && <span className="block text-[0.8rem] text-quiet">{[r.hint, r.mine ? "Set up by the makerspace" : ""].filter(Boolean).join(" · ")}</span>}
                       </span>
-                      {already && <Tag>Added</Tag>}
+                      {already && <Tag>{dropped ? "Removing" : "Added"}</Tag>}
                     </div>
                   </li>
                 );
