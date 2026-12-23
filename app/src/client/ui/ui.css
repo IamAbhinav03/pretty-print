@@ -137,6 +137,19 @@
     --px-d: 0px;
     transition-duration: 50ms;
   }
+  /*
+   * While held, the button slides off its top-left edge. An invisible margin
+   * keeps the pointer on it, so letting go there still counts as a click.
+   * (Utilities like fixed/absolute still win over this position.)
+   */
+  .px-press {
+    position: relative;
+  }
+  .px-press:active:not(:disabled):not([aria-disabled="true"])::after {
+    content: "";
+    position: absolute;
+    inset: -12px;
+  }
 
   /* Streaks of a broad marker over a fill (the main button). */
   .marker-fill {
