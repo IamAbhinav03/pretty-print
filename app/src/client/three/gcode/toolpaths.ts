@@ -110,6 +110,7 @@ function beadMaterial(featureColours: Color[], toolColours: Color[]) {
       uFeatureColour: { value: featureColours },
       uToolColour: { value: toolColours },
       uByTool: { value: 0 },
+      uByTime: { value: 0 },
     },
     vertexShader: /* glsl */ `
       attribute vec3 corner;
@@ -123,15 +124,28 @@ function beadMaterial(featureColours: Color[], toolColours: Color[]) {
       attribute uint aOrder;
       attribute float aFeature;
       attribute float aTool;
+      attribute float aHeat;
       uniform float uHidden[${FEATURES.length}];
       uniform vec3 uFeatureColour[${FEATURES.length}];
       uniform vec3 uToolColour[${TOOLS}];
       uniform float uByTool;
+      uniform float uByTime;
       ${RANGE_GLSL}
       varying vec3 vColour;
       varying float vTone;
       varying float vSide;
       varying float vFace;
+
+      // Quick layers blue, slow ones pink, as on the key.
+      vec3 heat(float t) {
+        vec3 a = vec3(0.184, 0.294, 1.0);
+        vec3 b = vec3(0.0, 0.761, 0.627);
+        vec3 c = vec3(1.0, 0.824, 0.247);
+        vec3 d = vec3(1.0, 0.478, 0.102);
+        vec3 e = vec3(1.0, 0.239, 0.498);
+        t = clamp(t, 0.0, 1.0) * 4.0;
+        return t < 1.0 ? mix(a, b, t) : t < 2.0 ? mix(b, c, t - 1.0) : t < 3.0 ? mix(c, d, t - 2.0) : mix(d, e, t - 3.0);
+      }
 
       void main() {
         int feature = int(aFeature + 0.5);
@@ -161,7 +175,7 @@ function beadMaterial(featureColours: Color[], toolColours: Color[]) {
         // Every other layer a shade darker, so the layers read even from far away.
         if (mod(float(aLayer), 2.0) > 0.5) vTone *= 0.9;
         int tool = int(aTool + 0.5);
-        vColour = uByTool > 0.5 ? uToolColour[tool < ${TOOLS} ? tool : 0] : uFeatureColour[feature];
+        vColour = uByTime > 0.5 ? heat(aHeat) : uByTool > 0.5 ? uToolColour[tool < ${TOOLS} ? tool : 0] : uFeatureColour[feature];
         vSide = side;
         vFace = face;
       }`,
@@ -214,7 +228,18 @@ function travelMaterial() {
 
 /* ---------- the drawing ---------- */
 
-export type ColourMode = "feature" | "filament";
+export type ColourMode = "feature" | "filament" | "time";
+
+/** Layer times, quickest to slowest, for the "time" colours: the ends are the 2nd and 98th percentiles, so one odd layer does not wash the rest out. */
+export function layerTimeRange(seconds: Float32Array): { min: number; max: number } {
+  const sorted = Array.from(seconds).filter((v) => v > 0).sort((a, b) => a - b);
+  if (!sorted.length) return { min: 0, max: 0 };
+  const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(q * (sorted.length - 1))))]!;
+  return { min: at(0.02), max: at(0.98) };
+}
+
+/** The colours of the "time" key, quick to slow. */
+export const HEAT_COLOURS = ["#2f4bff", "#00c2a0", "#ffd23f", "#ff7a1a", "#ff3d7f"];
 
 export type ToolpathDrawing = {
   object: Group;
@@ -242,6 +267,11 @@ export function makeToolpaths(t: Toolpaths, filamentColours: string[]): Toolpath
   geometry.setAttribute("aOrder", new InstancedBufferAttribute(x.order, 1));
   geometry.setAttribute("aFeature", new InstancedBufferAttribute(x.feature, 1));
   geometry.setAttribute("aTool", new InstancedBufferAttribute(x.tool, 1));
+  const { min: quick, max: slow } = layerTimeRange(t.layerSeconds);
+  const heat = new Float32Array(x.count);
+  const span = slow - quick;
+  for (let i = 0; i < x.count; i += 1) heat[i] = span > 0 ? ((t.layerSeconds[x.layer[i]!] ?? quick) - quick) / span : 0;
+  geometry.setAttribute("aHeat", new InstancedBufferAttribute(heat, 1));
   geometry.instanceCount = x.count;
 
   const featureColours = FEATURES.map((_, i) => new Color(COLOUR_OF_GROUP[GROUP_OF[i]!]));
@@ -311,6 +341,7 @@ export function makeToolpaths(t: Toolpaths, filamentColours: string[]): Toolpath
     },
     setColourMode(mode) {
       beads.uniforms.uByTool!.value = mode === "filament" ? 1 : 0;
+      beads.uniforms.uByTime!.value = mode === "time" ? 1 : 0;
     },
     setTravel(on) {
       if (on && !travel) {

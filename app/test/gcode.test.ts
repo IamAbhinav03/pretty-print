@@ -210,3 +210,27 @@ describe("G-code parsing: arcs", () => {
     expect(far).toBeGreaterThan(2);
   });
 });
+
+describe("time and filament per layer", () => {
+  it("adds up each layer's plastic and fits the times to the slicer's", () => {
+    const t = parseGcode(BAMBU);
+    expect(t.layerSeconds.length).toBe(t.layerZ.length);
+    expect(t.layerFilament.length).toBe(t.layerZ.length);
+    // Layer 1 feeds .8 (unretract) + .5 + .5 + .5 mm before the wipe.
+    expect(t.layerFilament[0]).toBeGreaterThan(2.2);
+    const sum = t.layerSeconds.reduce((a, b) => a + b, 0);
+    // "model printing time: 26m 23s" is what the layers take.
+    expect(sum).toBeCloseTo(26 * 60 + 23, 0);
+    const features = t.featureSeconds.reduce((a, b) => a + b, 0);
+    expect(features).toBeGreaterThan(0);
+    expect(features).toBeLessThanOrEqual(sum + 1e-3);
+    expect(t.toolFilament.reduce((a, b) => a + b, 0)).toBeCloseTo(t.layerFilament.reduce((a, b) => a + b, 0), 4);
+  });
+
+  it("fits to M73's minutes left as the first layer starts", () => {
+    const t = parseGcode(["; CHANGE_LAYER", "; Z_HEIGHT: 0.2", "M73 P0 R10", "G1 X0 Y0 F600", "G1 X10 Y0 E1", "; CHANGE_LAYER", "; Z_HEIGHT: 0.4", "G1 X10 Y20 E2", ""].join("\n"));
+    expect(t.layerSeconds[0]! + t.layerSeconds[1]!).toBeCloseTo(600, 0);
+    // The second layer is twice as long at the same speed.
+    expect(t.layerSeconds[1]! / t.layerSeconds[0]!).toBeCloseTo(2, 1);
+  });
+});

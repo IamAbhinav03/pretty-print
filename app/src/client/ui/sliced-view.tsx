@@ -9,7 +9,7 @@ import { FOV, frame } from "@client/three/framing";
 import { GROUPS, GROUP_OF, type FeatureGroup } from "@client/three/gcode/features";
 import { loadToolpaths, type LoadError } from "@client/three/gcode/load";
 import type { Toolpaths } from "@client/three/gcode/parse";
-import { makeToolpaths, type ColourMode } from "@client/three/gcode/toolpaths";
+import { HEAT_COLOURS, layerTimeRange, makeToolpaths, type ColourMode } from "@client/three/gcode/toolpaths";
 import type { LoadPhase } from "@client/three/gcode/worker";
 import { disposeTree } from "@client/three/ink";
 import { LetScroll } from "@client/three/let-scroll";
@@ -124,6 +124,21 @@ function Centre({ children }: { children: ReactNode }) {
 
 /* ---------- the preview itself ---------- */
 
+/** "38s", "4m 12s", "1h 5m": a layer's time, closer than formatDuration. */
+export function shortTime(seconds: number): string {
+  const s = Math.round(seconds);
+  if (s < 60) return `${s}s`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m ${s % 60}s`;
+}
+
+/** "0.42 g", "12.3 g", "<0.01 g". */
+const gramsOf = (g: number) => (g < 0.01 ? "<0.01 g" : g < 10 ? `${g.toFixed(2)} g` : `${g.toFixed(1)} g`);
+/** "1.24 m", "36 cm". */
+const lengthOf = (mm: number) => (mm >= 1000 ? `${(mm / 1000).toFixed(2)} m` : `${Math.round(mm / 10)} cm`);
+
 const calm = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const roomy = () => typeof window !== "undefined" && window.matchMedia("(min-width: 640px)").matches;
 
@@ -158,6 +173,24 @@ function Preview({ toolpaths: t, bed, colourHex, filament, seconds, grams, compa
     t.featureCounts.forEach((n, i) => n > 0 && groups.add(GROUP_OF[i]!));
     return GROUPS.filter((g) => groups.has(g.group));
   }, [t]);
+
+  // What each feature, filament and layer takes, as a slicer lists it.
+  const usage = useMemo(() => {
+    const groups = new Map<FeatureGroup, { seconds: number; mm: number }>();
+    t.featureSeconds.forEach((sec, i) => {
+      const g = groups.get(GROUP_OF[i]!) ?? { seconds: 0, mm: 0 };
+      g.seconds += sec;
+      g.mm += t.featureFilament[i] ?? 0;
+      groups.set(GROUP_OF[i]!, g);
+    });
+    const totalMm = t.toolFilament.reduce((a, b) => a + b, 0);
+    const layerTotal = t.layerSeconds.reduce((a, b) => a + b, 0);
+    // Seconds up to the end of each layer.
+    const doneBy = new Float64Array(t.layerSeconds.length);
+    let run = 0;
+    t.layerSeconds.forEach((sec, i) => (doneBy[i] = run += sec));
+    return { groups, totalMm, layerTotal, doneBy, range: layerTimeRange(t.layerSeconds) };
+  }, [t]);
   const toggle = (group: FeatureGroup) =>
     setHidden((was) => {
       const next = new Set(was);
@@ -179,6 +212,9 @@ function Preview({ toolpaths: t, bed, colourHex, filament, seconds, grams, compa
 
   const time = seconds ?? t.info.seconds;
   const weight = grams ?? t.info.grams;
+  /** Grams per mm of filament fed, from the slicer's total weight. */
+  const perMm = weight != null && usage.totalMm > 0 ? weight / usage.totalMm : null;
+  const featureTime = usage.layerTotal || time || 0;
   const zOf = (layer: number) => t.layerZ[layer] ?? 0;
 
   return (
@@ -200,7 +236,7 @@ function Preview({ toolpaths: t, bed, colourHex, filament, seconds, grams, compa
       </div>
 
       {/* Top left: what it takes, how it is coloured, and the key. */}
-      <div className="pointer-events-none absolute left-2.5 top-2.5 flex max-h-[calc(100%-5.5rem)] max-w-[min(15rem,calc(100%-6.5rem))] flex-col gap-2 sm:left-3 sm:top-3">
+      <div className={`pointer-events-none absolute left-2.5 top-2.5 flex max-h-[calc(100%-5.5rem)] flex-col gap-2 sm:left-3 sm:top-3 ${keyOpen ? "max-w-[min(19rem,calc(100%-6.5rem))]" : "max-w-[min(15rem,calc(100%-6.5rem))]"}`}>
         <div className="px pointer-events-auto flex flex-col gap-2 bg-card/95 p-2.5">
           <div className="tnum flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[0.8rem] text-text">
             {time != null && (
@@ -215,6 +251,11 @@ function Preview({ toolpaths: t, bed, colourHex, filament, seconds, grams, compa
                 {formatGrams(weight)}
               </span>
             )}
+            {usage.totalMm > 0 && <span title="Filament length">{lengthOf(usage.totalMm)}</span>}
+            <span className="inline-flex items-center gap-1" title="Layers">
+              <PixelIcon name="layers" size={12} />
+              {layers}
+            </span>
           </div>
           <div className="flex items-center justify-between gap-2">
             <Tabs
@@ -225,6 +266,7 @@ function Preview({ toolpaths: t, bed, colourHex, filament, seconds, grams, compa
               items={[
                 { value: "feature", label: "Feature" },
                 { value: "filament", label: "Filament" },
+                { value: "time", label: "Layer time" },
               ]}
             />
             <button
@@ -239,19 +281,70 @@ function Preview({ toolpaths: t, bed, colourHex, filament, seconds, grams, compa
           </div>
           {keyOpen && (
             <ul className="m-0 flex list-none flex-col gap-0.5 overflow-y-auto p-0" aria-label="Show or hide">
-              {present.map((g) => (
-                <KeyRow key={g.group} on={!hidden.has(g.group)} colour={mode === "filament" ? colourHex : g.colour} onClick={() => toggle(g.group)}>
-                  {g.label}
-                </KeyRow>
-              ))}
+              {mode === "time" && (
+                <li className="mb-1 flex flex-col gap-1 border-b border-rule pb-1.5">
+                  <span aria-hidden className="h-2.5 rounded-full border-2 border-text" style={{ background: `linear-gradient(90deg, ${HEAT_COLOURS.join(", ")})` }} />
+                  <span className="tnum flex justify-between font-mono text-[0.72rem] text-quiet">
+                    <span>{shortTime(usage.range.min)}</span>
+                    <span className="font-sans">a layer</span>
+                    <span>{shortTime(usage.range.max)}</span>
+                  </span>
+                </li>
+              )}
+              {present.map((g) => {
+                const use = usage.groups.get(g.group);
+                return (
+                  <KeyRow
+                    key={g.group}
+                    on={!hidden.has(g.group)}
+                    colour={mode === "filament" ? colourHex : mode === "time" ? "#cfc9e6" : g.colour}
+                    onClick={() => toggle(g.group)}
+                    extra={
+                      use && use.seconds > 0 ? (
+                        <span title={`${shortTime(use.seconds)}${featureTime ? `, ${Math.round((use.seconds / featureTime) * 100)}% of the time` : ""}${perMm ? `, ${gramsOf(use.mm * perMm)}` : ""}`}>
+                          {shortTime(use.seconds)}
+                          {perMm && use.mm > 0 ? ` · ${gramsOf(use.mm * perMm)}` : ""}
+                        </span>
+                      ) : null
+                    }
+                  >
+                    {g.label}
+                  </KeyRow>
+                );
+              })}
               {t.travels.count > 0 && (
                 <KeyRow on={travel} colour="#2f4bff" line onClick={() => setTravel((v) => !v)}>
                   Travel
                 </KeyRow>
               )}
               {mode === "filament" && filament && <li className="mt-1 border-t border-rule pt-1.5 text-[0.78rem] text-quiet">{filament}</li>}
+              {mode === "filament" && t.tools.length > 1 && (
+                <li className="flex flex-col gap-0.5 text-[0.78rem]">
+                  {t.tools.map((n) => (
+                    <span key={n} className="tnum flex items-center gap-2">
+                      <span aria-hidden className="size-3 flex-none rounded-[3px] border-2 border-text" style={{ background: t.info.filamentColours[n] ?? colourHex }} />
+                      <span className="flex-1 font-semibold">Filament {n + 1}</span>
+                      <span className="font-mono text-quiet">
+                        {lengthOf(t.toolFilament[n] ?? 0)}
+                        {perMm ? ` · ${gramsOf((t.toolFilament[n] ?? 0) * perMm)}` : ""}
+                      </span>
+                    </span>
+                  ))}
+                </li>
+              )}
             </ul>
           )}
+          <LayerFacts
+            layer={high}
+            count={layers}
+            z={zOf(high)}
+            height={t.layerHeight[high] || zOf(high) - (high > 0 ? zOf(high - 1) : 0)}
+            seconds={t.layerSeconds[high] ?? 0}
+            mm={t.layerFilament[high] ?? 0}
+            perMm={perMm}
+            doneBy={usage.doneBy[high] ?? 0}
+            total={usage.layerTotal}
+          />
         </div>
       </div>
 
@@ -262,7 +355,7 @@ function Preview({ toolpaths: t, bed, colourHex, filament, seconds, grams, compa
         high={high}
         onChange={setRange}
         label={(i) => `${i + 1}`}
-        detail={(i) => `${zOf(i).toFixed(2)} mm`}
+        detail={(i) => `${zOf(i).toFixed(2)} mm · ${shortTime(t.layerSeconds[i] ?? 0)}`}
         className="absolute bottom-[4.75rem] right-2 top-6 sm:right-3"
       />
 
@@ -274,7 +367,38 @@ function Preview({ toolpaths: t, bed, colourHex, filament, seconds, grams, compa
   );
 }
 
-function KeyRow({ on, colour, line, onClick, children }: { on: boolean; colour: string; line?: boolean; onClick: () => void; children: ReactNode }) {
+/** The top layer shown: how tall, how long, how much plastic, and how far through the print it ends. */
+function LayerFacts({ layer, count, z, height, seconds, mm, perMm, doneBy, total }: { layer: number; count: number; z: number; height: number; seconds: number; mm: number; perMm: number | null; doneBy: number; total: number }) {
+  return (
+    <div className="flex flex-col gap-1 border-t border-rule pt-2 text-[0.78rem]">
+      <span className="font-semibold text-text">
+        Layer {layer + 1} <span className="font-normal text-quiet">of {count}</span>
+      </span>
+      <dl className="tnum m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 font-mono">
+        <dt className="font-sans text-quiet">Height</dt>
+        <dd className="m-0 text-right">
+          {z.toFixed(2)} mm <span className="text-quiet">({height > 0 ? height.toFixed(2) : "—"} thick)</span>
+        </dd>
+        <dt className="font-sans text-quiet">Time</dt>
+        <dd className="m-0 text-right">{shortTime(seconds)}</dd>
+        <dt className="font-sans text-quiet">Filament</dt>
+        <dd className="m-0 text-right">
+          {perMm ? gramsOf(mm * perMm) : "—"} <span className="text-quiet">({lengthOf(mm)})</span>
+        </dd>
+        {total > 0 && (
+          <>
+            <dt className="font-sans text-quiet">Done by</dt>
+            <dd className="m-0 text-right">
+              {shortTime(doneBy)} <span className="text-quiet">of {shortTime(total)}</span>
+            </dd>
+          </>
+        )}
+      </dl>
+    </div>
+  );
+}
+
+function KeyRow({ on, colour, line, onClick, extra, children }: { on: boolean; colour: string; line?: boolean; onClick: () => void; extra?: ReactNode; children: ReactNode }) {
   return (
     <li>
       <button
@@ -289,6 +413,7 @@ function KeyRow({ on, colour, line, onClick, children }: { on: boolean; colour: 
           style={{ background: on ? colour : "transparent", borderColor: on ? undefined : "currentColor" }}
         />
         <span className={`min-w-0 flex-1 truncate ${on ? "" : "line-through decoration-2"}`}>{children}</span>
+        {extra && <span className="tnum flex-none whitespace-nowrap font-mono text-[0.7rem] font-normal text-quiet">{extra}</span>}
         <PixelIcon name="eye" size={12} className={on ? "opacity-60" : "opacity-25"} />
       </button>
     </li>

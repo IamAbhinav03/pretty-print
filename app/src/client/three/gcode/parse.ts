@@ -9,6 +9,8 @@
  *   M82 M83         absolute / relative E
  *   G92             set a position without moving
  *   T<n>            which filament
+ *   F               feed rate, for each layer's time
+ *   M73 R           minutes left (Bambu, Prusa), to fit the layer times to the slicer's
  *   ; CHANGE_LAYER  a new layer; ; Z_HEIGHT: and ; LAYER_HEIGHT: describe it
  *   ; FEATURE:      what the next moves are for; ; LINE_WIDTH: how wide
  *
@@ -62,6 +64,17 @@ export type Toolpaths = {
   layerMoves: Uint32Array;
   /** Per feature id: how many extrusion segments. */
   featureCounts: Uint32Array;
+  /**
+   * Per layer: seconds and mm of filament (as fed, E). The times come from the
+   * feed rates, scaled so they add up to what the slicer says the layers take.
+   */
+  layerSeconds: Float32Array;
+  layerFilament: Float32Array;
+  /** Per feature id: seconds and mm of filament, as for the layers. */
+  featureSeconds: Float32Array;
+  featureFilament: Float32Array;
+  /** Per T number: mm of filament. */
+  toolFilament: Float32Array;
   /** The T numbers used. */
   tools: number[];
   /** Round the extrusions only. Null if nothing is extruded. */
@@ -134,6 +147,7 @@ const I = 73;
 const J = 74;
 const R = 82;
 const P = 80;
+const F = 70;
 
 /** "33m 25s", "1d 2h 3m 4s" → seconds. */
 function durationOf(text: string): number | null {
@@ -169,6 +183,12 @@ export function createParser(): Parser {
   let feature = OTHER_FEATURE;
   let width = 0.45;
   let ended = false;
+  /** mm/s. */
+  let speed = 50;
+  /** Minutes left as the first layer starts, from M73 R. */
+  let leftAtStart: number | null = null;
+  /** Bambu's "model printing time": the layers alone, without the start G-code. */
+  let modelSeconds: number | null = null;
 
   // Layers.
   let layer = -1;
@@ -176,6 +196,11 @@ export function createParser(): Parser {
   const layerZ = new Grow(f32, 256);
   const layerHeight = new Grow(f32, 256);
   const layerMoves = new Grow(u32, 256);
+  const layerSeconds = new Grow(f32, 256);
+  const layerFilament = new Grow(f32, 256);
+  const featureSeconds = new Float32Array(FEATURES.length);
+  const featureFilament = new Float32Array(FEATURES.length);
+  const toolFilament = new Float32Array(64);
 
   // Output.
   const ex = { start: new Grow(f32, 3 * 8192), end: new Grow(f32, 3 * 8192), shape: new Grow(f32, 2 * 8192), feature: new Grow(u8, 8192), tool: new Grow(u8, 8192), layer: new Grow(u32, 8192), order: new Grow(u32, 8192) };
@@ -203,6 +228,26 @@ export function createParser(): Parser {
     layerZ.push(z);
     layerHeight.push(0);
     layerMoves.push(0);
+    layerSeconds.push(0);
+    layerFilament.push(0);
+  }
+
+  /** Time and plastic for a move of `length` mm feeding `de` mm. */
+  function spend(length: number, de: number, extruding: boolean) {
+    if (layer < 0 || ended) return;
+    const seconds = (length > 0 ? length : Math.abs(de)) / speed;
+    layerSeconds.data[layer]! += seconds;
+    if (extruding) featureSeconds[feature]! += seconds;
+    if (de > 0) {
+      layerFilament.data[layer]! += de;
+      featureFilament[feature]! += de;
+      toolFilament[tool]! += de;
+    }
+  }
+
+  function feed(line: string) {
+    const f = param(line, F);
+    if (f > 0) speed = f / 60;
   }
 
   function segment(ax: number, ay: number, az: number, bx: number, by: number, bz: number, extruding: boolean) {
@@ -244,6 +289,7 @@ export function createParser(): Parser {
   }
 
   function move(line: string) {
+    feed(line);
     const px = param(line, X);
     const py = param(line, Y);
     const pz = param(line, Z);
@@ -256,13 +302,16 @@ export function createParser(): Parser {
     const dx = nx - x;
     const dy = ny - y;
     const dz = nz - z;
-    if (dx * dx + dy * dy + dz * dz > 1e-10) segment(x, y, z, nx, ny, nz, de > 1e-7 && dx * dx + dy * dy > 1e-10);
+    const extruding = de > 1e-7 && dx * dx + dy * dy > 1e-10;
+    if (dx * dx + dy * dy + dz * dz > 1e-10) segment(x, y, z, nx, ny, nz, extruding);
+    spend(Math.sqrt(dx * dx + dy * dy + dz * dz), de, extruding);
     x = nx;
     y = ny;
     z = nz;
   }
 
   function arc(line: string, clockwise: boolean) {
+    feed(line);
     const px = param(line, X);
     const py = param(line, Y);
     const pz = param(line, Z);
@@ -297,6 +346,8 @@ export function createParser(): Parser {
       cx = mx - (side * off * hy) / len;
       cy = my + (side * off * hx) / len;
     } else {
+      // move() reads E again: put it back as it was.
+      if (!Number.isNaN(pe)) e = absE ? e - de : e - pe;
       move(line);
       return;
     }
@@ -319,6 +370,7 @@ export function createParser(): Parser {
     const length = Math.abs(sweep) * radius;
     const pieces = Math.max(1, Math.min(72, Math.ceil(Math.abs(sweep) / (Math.PI / 18)), Math.ceil(length / 0.25)));
     const extruding = de > 1e-7 && radius > 1e-6;
+    spend(Math.hypot(length, nz - z), de, extruding);
     let ax = x;
     let ay = y;
     let az = z;
@@ -373,6 +425,7 @@ export function createParser(): Parser {
         return;
     }
     // The header and settings, read once each.
+    if (modelSeconds === null && /^model printing time/.test(body)) modelSeconds = durationOf(body.slice(body.indexOf(":") + 1).split(";")[0]!);
     if (info.seconds === null && /total estimated time/.test(body)) info.seconds = durationOf(body.slice(body.indexOf("total estimated time")));
     else if (info.seconds === null && /^estimated printing time/.test(body)) info.seconds = durationOf(body.slice(body.indexOf("=") + 1));
     else if (info.grams === null && /^total filament weight|^filament used \[g\]|^total filament used \[g\]/.test(body)) {
@@ -422,6 +475,10 @@ export function createParser(): Parser {
     } else if (head === 77 /* M */ || head === 109) {
       const word = parseFloat(text.slice(1, nextSpace(text, 1)));
       if (word === 82) (absE = true), (eModeSet = true);
+      else if (word === 73 && layer >= 0 && leftAtStart === null) {
+        const r = param(text, R);
+        if (r >= 0) leftAtStart = r;
+      }
       else if (word === 83) (absE = false), (eModeSet = true);
     } else if (head === 84 /* T */ || head === 116) {
       const n = parseInt(text.slice(1), 10);
@@ -448,6 +505,15 @@ export function createParser(): Parser {
       carry = "";
       if (layer >= 0) layerMoves.data[layer] = order;
       const count = ex.layer.length;
+      // Feed rates alone leave out acceleration: fit the layers to the time the slicer gives them.
+      const seconds = layerSeconds.done();
+      const raw = seconds.reduce((a, b) => a + b, 0);
+      const target = leftAtStart !== null && leftAtStart > 0 ? leftAtStart * 60 : (modelSeconds ?? info.seconds);
+      if (target && raw > 0) {
+        const k = target / raw;
+        for (let i = 0; i < seconds.length; i += 1) seconds[i]! *= k;
+        for (let i = 0; i < featureSeconds.length; i += 1) featureSeconds[i]! *= k;
+      }
       return {
         extrusions: { count, start: ex.start.done(), end: ex.end.done(), shape: ex.shape.done(), feature: ex.feature.done(), tool: ex.tool.done(), layer: ex.layer.done(), order: ex.order.done() },
         travels: { count: tr.layer.length, start: tr.start.done(), end: tr.end.done(), layer: tr.layer.done(), order: tr.order.done() },
@@ -455,6 +521,11 @@ export function createParser(): Parser {
         layerHeight: layerHeight.done(),
         layerMoves: layerMoves.done(),
         featureCounts,
+        layerSeconds: seconds,
+        layerFilament: layerFilament.done(),
+        featureSeconds,
+        featureFilament,
+        toolFilament,
         tools: [...tools].sort((a, b) => a - b),
         bounds: count ? { min, max } : null,
         info,
@@ -473,5 +544,5 @@ export function parseGcode(text: string): Toolpaths {
 /** Every typed array in the result, to transfer from a worker without copying. */
 export function buffersOf(t: Toolpaths): ArrayBuffer[] {
   const { extrusions: x, travels: v } = t;
-  return [x.start, x.end, x.shape, x.feature, x.tool, x.layer, x.order, v.start, v.end, v.layer, v.order, t.layerZ, t.layerHeight, t.layerMoves, t.featureCounts].map((a) => a.buffer as ArrayBuffer);
+  return [x.start, x.end, x.shape, x.feature, x.tool, x.layer, x.order, v.start, v.end, v.layer, v.order, t.layerZ, t.layerHeight, t.layerMoves, t.featureCounts, t.layerSeconds, t.layerFilament, t.featureSeconds, t.featureFilament, t.toolFilament].map((a) => a.buffer as ArrayBuffer);
 }
