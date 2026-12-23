@@ -576,7 +576,7 @@ export type PrintOptions = Array<{
   processSettings: Record<string, PrintSettings>;
   /**
    * Filament profiles: the printer's own (shared/profiles.ts) when it has any, else every stock one.
-   * `mine` marks the makerspace's own; `colours` are the colour ids with their own settings.
+   * `mine` marks the makerspace's own; `colours` are the colour ids with their own settings: palette ids, or custom "#RRGGBB" (see profileColourFor).
    */
   filaments: Array<{ name: string; type: string; mine: boolean; colours?: string[] }>;
   /** False when the printer cannot say what is loaded: the builder must have a filament profile and colour picked. */

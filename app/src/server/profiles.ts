@@ -60,7 +60,7 @@ export async function profilesOf(groupId: string, kind: ProfileKind, q: Q = db):
   return rows.map((r) => ({ ...r, colours: colours.filter((c) => c.profileId === r.id) }));
 }
 
-export const colourView = (c: ColourRow): ProfileColourView => ({ id: c.id, colourId: c.colourId, overrides: c.overrides });
+export const colourView = (c: ColourRow): ProfileColourView => ({ id: c.id, colourId: c.colourId, name: c.name ?? null, overrides: c.overrides });
 
 export const profileView = (p: ProfileRow): ProfileView => ({
   id: p.id,
@@ -190,7 +190,7 @@ export async function copyProfile(tx: Tx, from: ProfileRow, groupId: string, nam
     .values({ groupId, kind: from.kind, name, base: from.base, overrides: from.overrides, filamentType: from.filamentType, filamentId: from.filamentId, isDefault })
     .returning({ id: printerProfiles.id });
   if (from.colours.length) {
-    await tx.insert(profileColours).values(from.colours.map((c) => ({ profileId: row!.id, colourId: c.colourId, overrides: c.overrides })));
+    await tx.insert(profileColours).values(from.colours.map((c) => ({ profileId: row!.id, colourId: c.colourId, name: c.name, overrides: c.overrides })));
   }
   return row!.id;
 }

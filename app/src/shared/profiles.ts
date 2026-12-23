@@ -21,8 +21,10 @@ export type Overrides = Record<string, ProfileValue>;
 
 export type ProfileColourView = {
   id: string;
-  /** A colour id from shared/filaments.ts: "black", "red"… */
+  /** A palette colour id from shared/filaments.ts ("black", "red"…), or a custom colour's hex ("#1A2B3C"). */
   colourId: string;
+  /** A custom colour's own words ("Galaxy Black"), if given. Label: name ?? palette name ?? the hex. */
+  name: string | null;
   overrides: Overrides;
 };
 
@@ -103,8 +105,8 @@ export type SyncInput = { kind: ProfileKind; printers: string[] };
  *   POST   /:id/duplicate            { name? }                           → ProfileView   ("Name (copy)")
  *   PATCH  /:id                      { name?, overrides?, isDefault? }   → ProfileView
  *   DELETE /:id                                                          → { ok: true }
- *   POST   /:id/colours              { colourId, overrides? }            → ProfileColourView
- *   PATCH  /colours/:colourRowId     { colourId?, overrides? }           → ProfileColourView
+ *   POST   /:id/colours              { colourId, name?, overrides? }     → ProfileColourView  (colourId: palette id or "#RRGGBB")
+ *   PATCH  /colours/:colourRowId     { colourId?, name?, overrides? }    → ProfileColourView
  *   DELETE /colours/:colourRowId                                         → { ok: true }
  *   PUT    /sync                     SyncInput (other printer codes)     → PrinterProfiles
  *   PUT    /trays/:tray              { profileId, colourId } | { clear: true } → PrinterProfiles

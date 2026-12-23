@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { COLOUR_REACH, matchTray, nearestColour, trayLabel, type MatchProfile } from "../src/server/profile-match";
+import { COLOUR_REACH, isKnownColour, matchTray, nearestColour, trayLabel, type MatchProfile } from "../src/server/profile-match";
+import { colourLabel, normaliseHex, profileColourFor } from "../src/shared/profile-colours";
 import { copyName, resolveSlice, traySlicedWarning, uniqueName, type SliceProfile } from "../src/server/profile-resolve";
 
 const pla: MatchProfile = { id: "a", name: "Bambu PLA Basic", filamentType: "PLA", filamentId: "GFA00", colours: [{ colourId: "black" }, { colourId: "red" }] };
@@ -68,6 +69,65 @@ describe("resolveSlice", () => {
   it("keeps stock names as they are when no profile has the name", () => {
     const r = resolveSlice({ ...base, processName: "0.16mm Optimal @BBL", filamentName: "Generic PLA", colourId: "red" });
     expect(r).toEqual({ process: "0.16mm Optimal @BBL", overrides: { wall_loops: "3" }, filaments: ["Generic PLA"], filamentOverrides: [{}] });
+  });
+});
+
+describe("custom colours", () => {
+  it("normalises hex codes and knows palette ids and hex ids", () => {
+    expect(normaliseHex("1a2b3c")).toBe("#1A2B3C");
+    expect(normaliseHex(" #1A2b3C ")).toBe("#1A2B3C");
+    expect(normaliseHex("#12345")).toBeNull();
+    expect(normaliseHex("red")).toBeNull();
+    expect(isKnownColour("red")).toBe(true);
+    expect(isKnownColour("#1A2B3C")).toBe(true);
+    expect(isKnownColour("#1a2b3c")).toBe(false);
+    expect(isKnownColour("teal")).toBe(false);
+    expect(colourLabel("#1A2B3C", "Galaxy Black")).toBe("Galaxy Black");
+    expect(colourLabel("#1A2B3C", null)).toBe("#1A2B3C");
+    expect(colourLabel("red")).toBe("Red");
+  });
+  it("match a tray through the nearest colour", () => {
+    const galaxy: MatchProfile = { ...pla, colours: [{ colourId: "#14141E" }, { colourId: "red" }] };
+    expect(nearestColour("#101018", ["#14141E", "red"])?.colourId).toBe("#14141E");
+    expect(matchTray({ type: "PLA", colour: "#101018", infoIdx: "GFA00" }, [galaxy])).toMatchObject({ colourId: "#14141E" });
+  });
+  it("stand in for a palette colour only when nothing exact is there, and only within reach", () => {
+    expect(profileColourFor("black", ["black", "#14141E"])).toBe("black");
+    expect(profileColourFor("black", ["red", "#14141E"])).toBe("#14141E");
+    expect(profileColourFor("black", ["#FFFFFF"])).toBeNull();
+    // Another palette colour never stands in, however close.
+    expect(profileColourFor("orange", ["red"])).toBeNull();
+    expect(profileColourFor(null, ["#14141E"])).toBeNull();
+  });
+});
+
+describe("resolveSlice with custom colours", () => {
+  const filaments: SliceProfile[] = [
+    {
+      name: "My PLA",
+      base: "Bambu PLA Basic @BBL",
+      overrides: { nozzle_temperature: ["215"] },
+      colours: [
+        { colourId: "#14141E", overrides: { nozzle_temperature: ["230"] } },
+        { colourId: "#F0F0F0", overrides: { nozzle_temperature: ["205"] } },
+        { colourId: "white", overrides: { nozzle_temperature: ["210"] } },
+      ],
+    },
+  ];
+  const base = { processes: [], filaments, plateOverrides: {}, processName: "0.20mm Standard @BBL", filamentName: "My PLA" };
+
+  it("uses the nearest custom colour for a plate colour the profile lacks", () => {
+    expect(resolveSlice({ ...base, colourId: "black" }).filamentOverrides).toEqual([{ nozzle_temperature: ["230"] }]);
+  });
+  it("prefers the exact palette colour over a nearer custom one", () => {
+    expect(resolveSlice({ ...base, colourId: "white" }).filamentOverrides).toEqual([{ nozzle_temperature: ["210"] }]);
+  });
+  it("uses the profile's own values when no custom colour is within reach", () => {
+    expect(resolveSlice({ ...base, colourId: "red" }).filamentOverrides).toEqual([{ nozzle_temperature: ["215"] }]);
+  });
+  it("counts a near custom colour on the tray as the plate's colour", () => {
+    expect(traySlicedWarning({ profileName: "My PLA", colourId: "#14141E" }, { filamentPreset: "My PLA", colourId: "black", colourName: "Black" })).toBeNull();
+    expect(traySlicedWarning({ profileName: "My PLA", colourId: "#F0F0F0" }, { filamentPreset: "My PLA", colourId: "black", colourName: "Black" })).toMatch(/#F0F0F0.*Black/);
   });
 });
 

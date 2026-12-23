@@ -7,6 +7,7 @@ import { Select } from "@client/ui/select";
 import { useToast } from "@client/ui/toast";
 import type { PrintOptions, PrinterView } from "@shared/api";
 import { colourOf } from "@shared/filaments";
+import { profileColourFor } from "@shared/profile-colours";
 import { mm } from "@shared/nozzles";
 import { BED_TYPES, BRIM_MODES, INFILL_PATTERNS, type PrintSettings } from "@shared/print-settings";
 
@@ -82,13 +83,13 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
   const mustPick = mustPickFilament(printer);
   const chosenProfile = profiles.find((p) => p.name === choices.filamentPreset);
   const loaded = trayProfile(printer, material, colourId);
-  const loadedIn = loaded === choices.filamentPreset ? (printer.trays ?? []).find((t) => t.profileName === loaded && t.colourId === colourId)?.label : undefined;
+  const loadedIn = loaded === choices.filamentPreset ? (printer.trays ?? []).find((t) => t.profileName === loaded && profileColourFor(colourId, t.colourId ? [t.colourId] : []))?.label : undefined;
   const filamentHint = !chosenProfile
     ? mustPick
       ? `The ${printer.name} can't tell what is loaded: pick the profile of the ${material} on it.`
       : undefined
     : [
-        chosenProfile.colours ? (chosenProfile.colours.includes(colourId ?? "") ? `Uses ${colourName} settings.` : `No ${colourName} settings: uses the profile's own values.`) : null,
+        chosenProfile.colours ? (profileColourFor(colourId, chosenProfile.colours) ? `Uses ${colourName} settings.` : `No ${colourName} settings: uses the profile's own values.`) : null,
         loadedIn ? `Matches what is in ${loadedIn}.` : null,
       ]
         .filter(Boolean)

@@ -12,7 +12,7 @@ import { useToast } from "@client/ui/toast";
 import { OTHERS, colourGroupsOf, diffOverrides, fieldsOf, firstOf, isNumberText, isOn, isSplit, sameValue, tabsFor, writeAll, writeAt, type ProfileField } from "@shared/profile-fields";
 import type { Overrides, ProfileColourView, ProfileValue, ProfileView } from "@shared/profiles";
 
-import { colourById } from "./colours";
+import { profileColourLook } from "./colours";
 
 /** What is being edited: a profile, or one colour of a filament profile. `opened` tells one opening from the next. */
 export type EditTarget = { profile: ProfileView; colour?: ProfileColourView; opened: number };
@@ -73,7 +73,8 @@ function Editor({ code, target, open, onClose }: { code: string; target: EditTar
   const overrides = diffOverrides(inherited, draft);
   const renamed = !colour && name.trim() !== profile.name;
   const dirty = renamed || !sameOverrides(overrides, diffOverrides(inherited, own));
-  const colourName = colour ? (colourById(colour.colourId)?.name ?? colour.colourId) : null;
+  const look = colour ? profileColourLook(colour) : null;
+  const colourName = look?.name ?? null;
   const title = colour ? `${profile.name} · ${colourName}` : profile.name;
 
   const save = () => {
@@ -101,7 +102,7 @@ function Editor({ code, target, open, onClose }: { code: string; target: EditTar
       wide
       title={
         <span className="inline-flex items-center gap-2.5">
-          {colour && <Swatch hex={colourById(colour.colourId)?.hex} size={20} />}
+          {look && <Swatch hex={look.hex} size={20} />}
           {title}
         </span>
       }
@@ -164,30 +165,19 @@ function Editor({ code, target, open, onClose }: { code: string; target: EditTar
             colourGroups.length === 0 ? (
               <p className="m-0 py-6 text-center text-[0.9rem] text-quiet">This profile sets none of the settings a colour can change.</p>
             ) : (
-              colourGroups.map((g) =>
-                g.title ? (
-                  <Group key={g.title} title={g.title}>
-                    {g.fields.map(row)}
-                  </Group>
-                ) : (
-                  <div key="main" className="mb-3 flex flex-col">
-                    {g.fields.map(row)}
-                  </div>
-                ),
-              )
+              <Groups groups={colourGroups} row={row} />
             )
           ) : shown.length === 0 ? (
             <p className="m-0 py-6 text-center text-[0.9rem] text-quiet">{q ? `No setting matches “${query.trim()}”.` : `This profile sets nothing under ${tab}.`}</p>
           ) : q ? (
-            tabs
-              .filter((t) => shown.some((f) => f.tab === t))
-              .map((t) => (
-                <Group key={t} title={t}>
-                  {shown.filter((f) => f.tab === t).map(row)}
-                </Group>
-              ))
+            <Groups groups={tabs.filter((t) => shown.some((f) => f.tab === t)).map((t) => ({ title: t, fields: shown.filter((f) => f.tab === t), wide: t === OTHERS }))} row={row} />
+          ) : tab === OTHERS ? (
+            <div className="flex flex-col gap-2">
+              <p className="m-0 text-[0.84rem] leading-snug text-quiet">Every other setting this preset has, by the slicer's own name. Most never need changing.</p>
+              <div className="flex flex-col">{shown.map(row)}</div>
+            </div>
           ) : (
-            <div className="flex flex-col">{shown.map(row)}</div>
+            <Groups groups={groupsOf(shown)} row={row} />
           )}
         </div>
       </div>
@@ -195,11 +185,29 @@ function Editor({ code, target, open, onClose }: { code: string; target: EditTar
   );
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+type FieldGroup = { title: string; fields: ProfileField[]; /** One column, for raw keys and long values. */ wide?: boolean };
+
+/** A tab's fields in their small groups, in the order they are listed. */
+function groupsOf(fields: ProfileField[]): FieldGroup[] {
+  const out: FieldGroup[] = [];
+  for (const f of fields) {
+    const last = out[out.length - 1];
+    if (last && last.title === f.group) last.fields.push(f);
+    else out.push({ title: f.group, fields: [f] });
+  }
+  return out;
+}
+
+/** Small labelled groups with a thin rule between them; two columns on a wide screen. */
+function Groups({ groups, row }: { groups: FieldGroup[]; row: (f: ProfileField) => ReactNode }) {
   return (
-    <div className="mb-3">
-      <h4 className="m-0 mb-1 text-[0.74rem] font-semibold uppercase tracking-[0.06em] text-faint">{title}</h4>
-      <div className="flex flex-col">{children}</div>
+    <div className="flex flex-col divide-y divide-rule/70">
+      {groups.map((g) => (
+        <section key={g.title} aria-label={g.title} className="py-3 first:pt-0 last:pb-0">
+          <h4 className="m-0 mb-1.5 text-[0.74rem] font-semibold uppercase tracking-[0.06em] text-faint">{g.title}</h4>
+          <div className={g.wide ? "flex flex-col" : "grid gap-x-6 sm:grid-cols-2"}>{g.fields.map(row)}</div>
+        </section>
+      ))}
     </div>
   );
 }
@@ -269,12 +277,12 @@ function FieldRow({
   }
 
   return (
-    <div className={`grid grid-cols-[minmax(0,1fr)_minmax(0,15rem)_2rem] items-center gap-3 border-l-[3px] py-1 pl-3 ${changed ? "border-flame" : "border-transparent"}`}>
-      <label htmlFor={field.kind === "bool" || field.kind === "enum" ? undefined : split ? `${id}-0` : id} className="min-w-0">
-        <span className={`block truncate text-[0.9rem] ${others ? "font-mono text-[0.82rem]" : "font-medium"} ${changed ? "font-semibold text-text" : ""}`} title={field.key}>
-          {field.label}
-        </span>
-        {field.unit && <span className="text-[0.78rem] text-faint">{field.unit}</span>}
+    <div
+      className={`grid items-center gap-2.5 border-l-[3px] py-1 pl-2.5 ${others ? "grid-cols-[minmax(0,1fr)_minmax(0,15rem)_1.75rem]" : "grid-cols-[minmax(0,1fr)_minmax(0,9.5rem)_1.75rem]"} ${changed ? "border-flame" : "border-transparent"}`}
+    >
+      <label htmlFor={field.kind === "bool" || field.kind === "enum" ? undefined : split ? `${id}-0` : id} className="min-w-0" title={field.key}>
+        <span className={`text-[0.9rem] leading-tight ${others ? "block truncate font-mono text-[0.82rem]" : "font-medium"} ${changed ? "font-semibold text-text" : ""}`}>{field.label}</span>
+        {field.unit && <span className="ml-1 whitespace-nowrap text-[0.78rem] text-faint">{field.unit}</span>}
       </label>
       <div className="min-w-0">{control}</div>
       {changed ? <IconButton size="s" icon="undo" label={`Back to ${inherited === undefined ? "not set" : said(firstOf(inherited))}`} onClick={onReset} /> : <span />}

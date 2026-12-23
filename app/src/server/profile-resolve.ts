@@ -4,7 +4,7 @@
  *   stock preset  <  profile overrides  <  colour overrides  (<  the plate's own settings, process only)
  * Pure: no database.
  */
-import { FILAMENTS } from "@shared/filaments";
+import { colourLabel, profileColourFor } from "@shared/profile-colours";
 import type { Overrides } from "@shared/profiles";
 
 export type SliceProfile = {
@@ -26,7 +26,7 @@ export type SliceChoice = {
 export function resolveSlice(input: {
   processName: string;
   filamentName: string;
-  /** The plate's colour id ("black"…), when it is a known one. */
+  /** The plate's colour id ("black"…), when it is a known one. A profile's own colour wins; else its nearest custom colour within reach. */
   colourId: string | null;
   processes: SliceProfile[];
   filaments: SliceProfile[];
@@ -35,7 +35,8 @@ export function resolveSlice(input: {
 }): SliceChoice {
   const process = input.processes.find((p) => p.name === input.processName);
   const filament = input.filaments.find((p) => p.name === input.filamentName);
-  const colour = filament && input.colourId ? filament.colours.find((c) => c.colourId === input.colourId) : undefined;
+  const colourId = filament ? profileColourFor(input.colourId, filament.colours.map((c) => c.colourId)) : null;
+  const colour = colourId ? filament!.colours.find((c) => c.colourId === colourId) : undefined;
   return {
     process: process?.base ?? input.processName,
     overrides: { ...(process?.overrides ?? {}), ...input.plateOverrides },
@@ -65,12 +66,13 @@ export const mergedValues = (stock: Record<string, unknown>, overrides: Override
  * The first of the two to differ: the tray's profile, then its colour (only when the tray's colour was recognised).
  */
 export function traySlicedWarning(tray: { profileName: string; colourId: string | null }, plate: { filamentPreset: string; colourId: string | null; colourName: string }): string | null {
-  const colourName = (id: string | null) => (id ? (FILAMENTS[0]!.colours.find((c) => c.id === id)?.name ?? id) : null);
+  const colourName = (id: string | null) => (id ? colourLabel(id) : null);
   if (tray.profileName !== plate.filamentPreset) {
     const colour = colourName(tray.colourId);
     return `That spool looks like ${tray.profileName}${colour ? ` in ${colour}` : ""}, but this plate was sliced with ${plate.filamentPreset} in ${plate.colourName}. Slice it again to match?`;
   }
-  if (tray.colourId && plate.colourId && tray.colourId !== plate.colourId) {
+  // A custom colour near enough to the plate's counts as the same.
+  if (tray.colourId && plate.colourId && !profileColourFor(plate.colourId, [tray.colourId])) {
     return `That spool looks ${colourName(tray.colourId)}, but this plate was sliced in ${plate.colourName}. Slice it again to match?`;
   }
   return null;

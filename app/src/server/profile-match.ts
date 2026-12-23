@@ -2,7 +2,7 @@
  * Matching what a printer says is in a tray to the printer's own filament
  * profiles, and the nearest of a profile's colours. Pure: no database.
  */
-import { FILAMENTS } from "@shared/filaments";
+import { COLOUR_REACH, colourDistance, hexOfColourId, isProfileColourId, nearestColour } from "@shared/profile-colours";
 import type { TrayMatch } from "@shared/profiles";
 
 /** What a tray match needs to know of a profile. */
@@ -12,6 +12,7 @@ export type MatchProfile = {
   filamentType: string | null;
   /** The stock preset's filament_id, e.g. "GFA00". */
   filamentId: string | null;
+  /** Palette ids ("red") or custom hex ids ("#1A2B3C"). */
   colours: Array<{ colourId: string }>;
 };
 
@@ -19,40 +20,12 @@ export type MatchTray = { type: string | null; colour: string | null; infoIdx: s
 
 export type TrayPick = { profileId: string; colourId: string | null };
 
-const HEX = new Map<string, string>(FILAMENTS.flatMap((f) => f.colours.map((c) => [c.id, c.hex] as const)));
+/** A colour id's hex: a palette colour's, or a custom colour's own. Null when unknown. */
+export const colourHex = (id: string): string | null => hexOfColourId(id);
+/** A palette id or a custom "#RRGGBB". */
+export const isKnownColour = (id: string) => isProfileColourId(id);
 
-/** A colour id's hex from shared/filaments, or null when unknown. */
-export const colourHex = (id: string): string | null => HEX.get(id) ?? null;
-export const isKnownColour = (id: string) => HEX.has(id);
-
-/** Past this RGB distance (of 441 at most) two colours are not "the same colour". */
-export const COLOUR_REACH = 110;
-
-function rgb(hex: string): [number, number, number] | null {
-  const m = /^#?([0-9a-f]{6})/i.exec(hex.trim());
-  if (!m) return null;
-  const n = Number.parseInt(m[1]!, 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-export function colourDistance(a: string, b: string): number | null {
-  const x = rgb(a);
-  const y = rgb(b);
-  if (!x || !y) return null;
-  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
-}
-
-/** The colour of `colourIds` nearest to `hex`, or null when none is within reach. */
-export function nearestColour(hex: string | null, colourIds: string[]): { colourId: string; distance: number } | null {
-  if (!hex) return null;
-  let best: { colourId: string; distance: number } | null = null;
-  for (const id of colourIds) {
-    const own = colourHex(id);
-    const d = own ? colourDistance(hex, own) : null;
-    if (d !== null && (!best || d < best.distance)) best = { colourId: id, distance: d };
-  }
-  return best && best.distance <= COLOUR_REACH ? best : null;
-}
+export { COLOUR_REACH, colourDistance, nearestColour };
 
 const same = (a: string | null | undefined, b: string | null | undefined) => Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase());
 

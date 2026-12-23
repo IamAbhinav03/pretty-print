@@ -1,0 +1,73 @@
+/**
+ * A filament profile's colours: a palette colour from shared/filaments
+ * ("black", "red"…) or a custom one, whose id is its hex ("#1A2B3C"). Plates
+ * always print in a palette colour; a custom colour is used for one when it
+ * is the nearest within reach. Pure: shared by the server and the pages.
+ */
+import { FILAMENTS, type Colour } from "./filaments";
+
+/** Every palette colour, once each, in the order the filaments list them. */
+export const PALETTE: Colour[] = [...new Map(FILAMENTS.flatMap((f) => f.colours).map((c) => [c.id, c])).values()];
+
+const BY_ID = new Map(PALETTE.map((c) => [c.id, c]));
+
+/** A custom colour's id: upper-case "#RRGGBB". */
+export const isHexId = (id: string) => /^#[0-9A-F]{6}$/.test(id);
+
+/** "#1a2b3c", "1A2B3C", " #1a2b3c " → "#1A2B3C"; anything else → null. */
+export function normaliseHex(text: string): string | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(text.trim());
+  return m ? `#${m[1]!.toUpperCase()}` : null;
+}
+
+export const paletteColour = (id: string | null | undefined): Colour | null => (id ? (BY_ID.get(id) ?? null) : null);
+
+/** A palette id or a custom hex id. */
+export const isProfileColourId = (id: string) => BY_ID.has(id) || isHexId(id);
+
+/** A colour id's hex: the palette's, or the id itself when it is a hex. Null when unknown. */
+export const hexOfColourId = (id: string | null | undefined): string | null => (!id ? null : (BY_ID.get(id)?.hex ?? (isHexId(id) ? id : null)));
+
+/** The words for a colour: its own name, else the palette's, else the hex. */
+export const colourLabel = (id: string, name?: string | null): string => name?.trim() || BY_ID.get(id)?.name || id;
+
+/** Past this RGB distance (of 441 at most) two colours are not "the same colour". */
+export const COLOUR_REACH = 110;
+
+function rgb(hex: string): [number, number, number] | null {
+  const m = /^#?([0-9a-f]{6})/i.exec(hex.trim());
+  if (!m) return null;
+  const n = Number.parseInt(m[1]!, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+export function colourDistance(a: string, b: string): number | null {
+  const x = rgb(a);
+  const y = rgb(b);
+  if (!x || !y) return null;
+  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+}
+
+/** The colour of `colourIds` nearest to `hex`, or null when none is within reach. */
+export function nearestColour(hex: string | null, colourIds: string[]): { colourId: string; distance: number } | null {
+  if (!hex) return null;
+  let best: { colourId: string; distance: number } | null = null;
+  for (const id of colourIds) {
+    const own = hexOfColourId(id);
+    const d = own ? colourDistance(hex, own) : null;
+    if (d !== null && (!best || d < best.distance)) best = { colourId: id, distance: d };
+  }
+  return best && best.distance <= COLOUR_REACH ? best : null;
+}
+
+/**
+ * Which of a profile's colours a plate in `plateColourId` uses: that very
+ * colour when the profile has it, else its nearest custom colour within
+ * reach. Another palette colour never stands in: "Red" settings are not for an
+ * orange plate. Null: the profile's own values.
+ */
+export function profileColourFor(plateColourId: string | null | undefined, colourIds: string[]): string | null {
+  if (!plateColourId) return null;
+  if (colourIds.includes(plateColourId)) return plateColourId;
+  return nearestColour(hexOfColourId(plateColourId), colourIds.filter(isHexId))?.colourId ?? null;
+}

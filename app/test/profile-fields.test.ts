@@ -1,7 +1,7 @@
 /** The profile editor's values: per-extruder arrays keep their shape, and Save sends only what differs. */
 import { describe, expect, it } from "vitest";
 
-import { diffOverrides, fieldsOf, isNumberText, isSplit, sameValue, writeAll, writeAt } from "@shared/profile-fields";
+import { colourGroupsOf, diffOverrides, fieldsOf, isNumberText, isSplit, sameValue, writeAll, writeAt } from "@shared/profile-fields";
 
 describe("profile values", () => {
   it("write one value to every extruder, in the shape it had", () => {
@@ -25,12 +25,20 @@ describe("profile values", () => {
     expect(["0.02", "15%", "nil", "-1", ".5"].every(isNumberText)).toBe(true);
     expect(isNumberText("abc")).toBe(false);
   });
-  it("show curated fields the preset sets, the rest under Others, and never bookkeeping keys", () => {
+  it("show curated fields the preset sets, the rest under All settings, and never bookkeeping keys", () => {
     const fields = fieldsOf("filament", ["nozzle_temperature", "inherits", "filament_start_gcode", "chamber_temperature"]);
-    expect(fields.map((f) => [f.key, f.tab])).toEqual([
-      ["nozzle_temperature", "Filament"],
-      ["chamber_temperature", "Filament"],
-      ["filament_start_gcode", "Others"],
+    expect(fields.map((f) => [f.key, f.tab, f.group])).toEqual([
+      ["nozzle_temperature", "Filament", "Temperature"],
+      ["chamber_temperature", "All settings", ""],
+      ["filament_start_gcode", "All settings", ""],
+    ]);
+  });
+  it("groups a colour's few settings, keeping only those the preset sets", () => {
+    const groups = colourGroupsOf(["pressure_advance", "nozzle_temperature", "hot_plate_temp", "fan_max_speed"]);
+    expect(groups.map((g) => [g.title, g.fields.map((f) => f.key)])).toEqual([
+      ["Pressure advance", ["pressure_advance"]],
+      ["Temperature", ["nozzle_temperature"]],
+      ["Bed", ["hot_plate_temp"]],
     ]);
   });
 });

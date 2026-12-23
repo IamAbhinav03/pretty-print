@@ -3,6 +3,7 @@ import { autoArrange } from "@shared/geometry/arrange";
 import { sameSize } from "@shared/nozzle-sizes";
 import { bestNozzle, hasNozzleChoice, nozzleChoices } from "@shared/nozzles";
 import { BED_TYPES, BRIM_MODES, DEFAULT_SETTINGS, INFILL_PATTERNS, PrintSettingsSchema, SUPPORT_MODES, type PrintSettings } from "@shared/print-settings";
+import { profileColourFor } from "@shared/profile-colours";
 
 /*
  * Everything one plate's panel decides, apart from what is where on the bed.
@@ -59,7 +60,7 @@ export const mustPickFilament = (printer: Printer) => printer.reportsFilament ==
 export function trayProfile(printer: Printer, material: string, colourId: string | null | undefined): string | null {
   if (mustPickFilament(printer) || !colourId) return null;
   const names = new Set(profilesOf(printer, material).map((p) => p.name));
-  return (printer.trays ?? []).find((t) => t.profileName && names.has(t.profileName) && t.colourId === colourId)?.profileName ?? null;
+  return (printer.trays ?? []).find((t) => t.profileName && names.has(t.profileName) && profileColourFor(colourId, t.colourId ? [t.colourId] : []))?.profileName ?? null;
 }
 
 /** The profile a plate starts on: none where it must be picked, else what is loaded, else the best. */

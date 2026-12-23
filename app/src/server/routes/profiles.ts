@@ -9,6 +9,7 @@ import { HttpError, body, notFound } from "@server/http";
 import { normaliseCode } from "@server/ids";
 import { clearOptions } from "@server/options-cache";
 import { isKnownColour } from "@server/profile-match";
+import { isHexId, normaliseHex } from "@shared/profile-colours";
 import { copyName, uniqueName } from "@server/profile-resolve";
 import {
   checkSyncable,
@@ -31,13 +32,22 @@ const Name = z.string().trim().min(1).max(100);
 const OverridesInput = z
   .record(z.string().min(1).max(100), z.union([z.string().max(1000), z.array(z.string().max(1000)).max(64)]))
   .refine((o) => Object.keys(o).length <= 600, "Too many settings.");
-const ColourId = z.string().refine(isKnownColour, "That is not a colour we know.");
+/** A palette id ("red"), or a custom colour as a hex ("#1a2b3c" or "1A2B3C", stored as "#1A2B3C"). */
+const ColourId = z
+  .string()
+  .trim()
+  .max(40)
+  .transform((s) => normaliseHex(s) ?? s)
+  .refine(isKnownColour, "That is not a colour we know, nor a hex code like #1A2B3C.");
+const ColourName = z.string().trim().max(60).nullable().optional();
 
 const AddInput = z.object({ kind: Kind, base: z.string().min(1).max(200), name: Name.optional() });
 const DuplicateInput = z.object({ name: Name.optional() });
 const PatchInput = z.object({ name: Name.optional(), overrides: OverridesInput.optional(), isDefault: z.boolean().optional() });
-const AddColour = z.object({ colourId: ColourId, overrides: OverridesInput.optional() });
-const PatchColour = z.object({ colourId: ColourId.optional(), overrides: OverridesInput.optional() });
+const AddColour = z.object({ colourId: ColourId, name: ColourName, overrides: OverridesInput.optional() });
+const PatchColour = z.object({ colourId: ColourId.optional(), name: ColourName, overrides: OverridesInput.optional() });
+/** Only a custom colour keeps a name of its own; a blank one is none. */
+const nameFor = (colourId: string, name: string | null | undefined) => (isHexId(colourId) && name ? name : null);
 const Sync = z.object({ kind: Kind, printers: z.array(z.string().min(1).max(40)).max(200) }) satisfies z.ZodType<SyncInput, unknown>;
 const Tray = z.union([
   z.object({ clear: z.literal(true) }),
@@ -176,6 +186,7 @@ export const profileRoutes = new Hono()
     }
     const set: Partial<typeof profileColours.$inferInsert> = {};
     if (input.colourId) set.colourId = input.colourId;
+    if (input.colourId || input.name !== undefined) set.name = nameFor(input.colourId ?? row.colourId, input.name === undefined ? row.name : input.name);
     if (input.overrides) set.overrides = input.overrides;
     const [updated] = Object.keys(set).length
       ? await db.update(profileColours).set(set).where(eq(profileColours.id, row.id)).returning()
@@ -198,7 +209,7 @@ export const profileRoutes = new Hono()
     if (profile.kind !== "filament") throw new HttpError(400, "Only filament profiles have colours.");
     const input = await body(c, AddColour);
     if (profile.colours.some((x) => x.colourId === input.colourId)) throw new HttpError(409, "This profile has that colour already.");
-    const [row] = await db.insert(profileColours).values({ profileId: profile.id, colourId: input.colourId, overrides: (input.overrides ?? {}) as Overrides }).returning();
+    const [row] = await db.insert(profileColours).values({ profileId: profile.id, colourId: input.colourId, name: nameFor(input.colourId, input.name), overrides: (input.overrides ?? {}) as Overrides }).returning();
     done();
     return c.json(colourView(row!), 201);
   })

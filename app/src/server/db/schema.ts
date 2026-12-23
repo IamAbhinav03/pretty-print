@@ -372,7 +372,10 @@ export const profileColours = pgTable(
     profileId: uuid("profile_id")
       .notNull()
       .references(() => printerProfiles.id, { onDelete: "cascade" }),
+    /** A palette id ("red") or a custom colour's "#RRGGBB". */
     colourId: text("colour_id").notNull(),
+    /** A custom colour's own words ("Galaxy Black"); null for palette colours or when not named. */
+    name: text("name"),
     overrides: jsonb("overrides").$type<Record<string, string | string[]>>().notNull().default({}),
   },
   (t) => [unique("profile_colours_colour").on(t.profileId, t.colourId)],

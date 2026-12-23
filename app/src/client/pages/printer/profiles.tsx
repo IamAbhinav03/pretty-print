@@ -18,16 +18,17 @@ import { Button, IconButton } from "@client/ui/button";
 import { Checkbox } from "@client/ui/checkbox";
 import { useMenu, type MenuEntry } from "@client/ui/context-menu";
 import { anchorFor } from "@client/ui/context-menu-logic";
-import { SearchField } from "@client/ui/fields";
+import { SearchField, TextField, boxClass } from "@client/ui/fields";
 import { Dialog } from "@client/ui/overlay";
 import { Select, Swatch } from "@client/ui/select";
 import { Skeleton } from "@client/ui/surface";
 import { Tabs } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
 import type { PrinterView } from "@shared/api";
+import { normaliseHex } from "@shared/profile-colours";
 import type { PrinterProfiles, ProfileColourView, ProfileGroupView, ProfileKind, ProfileView, TrayView } from "@shared/profiles";
 
-import { ALL_COLOURS, colourById } from "./colours";
+import { ALL_COLOURS, profileColourLook } from "./colours";
 import { ProfileEditor, type EditTarget } from "./profile-editor";
 
 const Heading = ({ children }: { children: string }) => <h3 className="m-0 text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-faint">{children}</h3>;
@@ -201,7 +202,7 @@ function ProfileRow({ code, profile, onEdit, onConfirm }: { code: string; profil
   ];
 
   const colourItems = (c: ProfileColourView): MenuEntry[] => {
-    const name = colourById(c.colourId)?.name ?? c.colourId;
+    const name = profileColourLook(c).name;
     const drop = () => removeColour.mutateAsync(c.id).then(() => toast.say(`${name} removed from ${profile.name}.`));
     return [
       { label: `Edit ${name} settings`, icon: "pencil", onSelect: () => onEdit(profile, c) },
@@ -217,8 +218,15 @@ function ProfileRow({ code, profile, onEdit, onConfirm }: { code: string; profil
     ];
   };
 
+  const [custom, setCustom] = useState(false);
   const added = new Set(profile.colours.map((c) => c.colourId));
   const left = ALL_COLOURS.filter((c) => !added.has(c.id));
+  // Adding only adds: the swatch appears, and a click on it opens its settings.
+  const add = (colourId: string, name?: string | null) =>
+    addColour.mutateAsync({ profileId: profile.id, colourId, name }).then((made) => {
+      toast.say(`Added ${profileColourLook(made).name} to ${profile.name}.`);
+      return made;
+    });
   const openMenu = (e: MouseEvent<HTMLButtonElement>) => menu.open(anchorFor(e.currentTarget.getBoundingClientRect()), items, { label: profile.name, from: e.currentTarget });
 
   return (
@@ -239,8 +247,7 @@ function ProfileRow({ code, profile, onEdit, onConfirm }: { code: string; profil
       {filament && (
         <div className="flex flex-wrap items-center gap-1.5">
           {profile.colours.map((c) => {
-            const colour = colourById(c.colourId);
-            const name = colour?.name ?? c.colourId;
+            const { hex, name } = profileColourLook(c);
             return (
               <button
                 key={c.id}
@@ -251,35 +258,119 @@ function ProfileRow({ code, profile, onEdit, onConfirm }: { code: string; profil
                 aria-label={`${name} settings`}
                 className="relative grid size-8 cursor-pointer place-items-center rounded-[9px_4px_8px_5px/5px_8px_4px_9px] hover:bg-text/[0.06]"
               >
-                <Swatch hex={colour?.hex} size={18} />
+                <Swatch hex={hex} size={18} />
                 {hasChanges(c.overrides) && <span aria-hidden className="absolute right-0.5 top-0.5 size-2 rounded-full bg-flame shadow-[0_0_0_1.5px_var(--color-ink)]" />}
               </button>
             );
           })}
-          {left.length > 0 && (
-            <Select
-              size="s"
-              hideLabel
-              label={`Add a colour to ${profile.name}`}
-              className="w-[9.5rem]"
-              value={null}
-              placeholder="+ Colour"
-              disabled={addColour.isPending}
-              onChange={(colourId) =>
-                addColour.mutate(
-                  { profileId: profile.id, colourId },
-                  {
-                    onSuccess: (made) => onEdit(profile, made),
-                    onError: (e) => toast.oops(e),
-                  },
-                )
-              }
-              options={left.map((c) => ({ value: c.id, label: c.name, lead: <Swatch hex={c.hex} /> }))}
-            />
-          )}
+          <Select
+            size="s"
+            hideLabel
+            label={`Add a colour to ${profile.name}`}
+            className="w-[9.5rem]"
+            value={null}
+            placeholder="+ Colour"
+            disabled={addColour.isPending}
+            onChange={(colourId) => (colourId === CUSTOM ? setCustom(true) : void add(colourId).catch((e: unknown) => toast.oops(e)))}
+            options={[
+              ...left.map((c) => ({ value: c.id, label: c.name, lead: <Swatch hex={c.hex} /> })),
+              { value: CUSTOM, label: "Custom colour…", hint: "By hex code", lead: <span aria-hidden className="size-4 flex-none rounded-full bg-[conic-gradient(#e5383b,#ffd02e,#37b24d,#3b7dd8,#8e5bd0,#e5383b)] shadow-[0_0_0_1.5px_var(--color-ink)]" /> },
+            ]}
+          />
         </div>
       )}
+      {filament && <CustomColourDialog open={custom} profile={profile} taken={added} busy={addColour.isPending} onAdd={add} onClose={() => setCustom(false)} />}
     </li>
+  );
+}
+
+/** The "+ Colour" entry that opens the hex form. Never a colour id: those are palette ids or "#RRGGBB". */
+const CUSTOM = "custom";
+
+/** A colour by hex code, with an optional name: "#1A2B3C", "Galaxy Black". */
+function CustomColourDialog({
+  open,
+  profile,
+  taken,
+  busy,
+  onAdd,
+  onClose,
+}: {
+  open: boolean;
+  profile: ProfileView;
+  taken: Set<string>;
+  busy: boolean;
+  onAdd: (colourId: string, name: string | null) => Promise<unknown>;
+  onClose: () => void;
+}) {
+  const toast = useToast();
+  const [text, setText] = useState("#");
+  const [name, setName] = useState("");
+  const hex = normaliseHex(text);
+  const already = hex !== null && taken.has(hex);
+  const error = text.replace("#", "").trim() === "" ? null : !hex ? "Six hex digits, like #1A2B3C." : already ? `${profile.name} has this colour already.` : null;
+  const close = () => {
+    if (busy) return;
+    setText("#");
+    setName("");
+    onClose();
+  };
+  const save = () => {
+    if (!hex || already) return;
+    onAdd(hex, name.trim() || null).then(close, (e: unknown) => toast.oops(e));
+  };
+  return (
+    <Dialog
+      open={open}
+      onClose={close}
+      title="Custom colour"
+      footer={
+        <>
+          <Button onClick={close} disabled={busy}>
+            Cancel
+          </Button>
+          <Button kind="main" icon="check" disabled={!hex || already} busy={busy && "Adding"} onClick={save}>
+            Add colour
+          </Button>
+        </>
+      }
+    >
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <p className="m-0 text-[0.9rem] leading-snug text-quiet">For a spool the palette has no colour for. Plates in the nearest palette colour use its settings.</p>
+        <div className="flex items-start gap-3">
+          <label className="flex flex-none flex-col gap-1.5">
+            <span className="text-[0.86rem] font-semibold">Pick</span>
+            <input
+              type="color"
+              aria-label="Pick a colour"
+              value={(hex ?? "#808080").toLowerCase()}
+              onChange={(e) => setText(e.target.value.toUpperCase())}
+              className={`${boxClass()} h-10 w-14 cursor-pointer p-1`}
+            />
+          </label>
+          <TextField
+            label="Hex code"
+            className="flex-1"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onBlur={() => hex && setText(hex)}
+            placeholder="#1A2B3C"
+            maxLength={7}
+            spellCheck={false}
+            autoComplete="off"
+            error={error}
+          />
+        </div>
+        <TextField label="Name" optional value={name} onChange={(e) => setName(e.target.value)} placeholder="Galaxy Black" maxLength={60} />
+        <button type="submit" hidden />
+      </form>
+    </Dialog>
   );
 }
 
@@ -521,8 +612,6 @@ function SyncDialog({ kind, printer, group, open, onClose }: { kind: ProfileKind
 
 /* ---------- what each tray matched ---------- */
 
-const HOW: Record<NonNullable<TrayView["match"]>["how"], string> = { picked: "picked", id: "by filament id", type: "by material and colour" };
-
 function LoadedNow({ printer, data }: { printer: PrinterView; data: PrinterProfiles }) {
   const pickTray = usePickTray(printer.code);
   const toast = useToast();
@@ -533,7 +622,8 @@ function LoadedNow({ printer, data }: { printer: PrinterView; data: PrinterProfi
       <ul className="m-0 flex list-none flex-col divide-y divide-rule/70 p-0">
         {data.trays.map((t) => {
           const m = t.match;
-          const colour = m?.colourId ? colourById(m.colourId) : null;
+          const row = m?.colourId ? data.filaments.find((p) => p.id === m.profileId)?.colours.find((c) => c.colourId === m.colourId) : undefined;
+          const colour = m?.colourId ? profileColourLook(row ?? { colourId: m.colourId }) : null;
           return (
             <li key={t.tray} className="flex items-center gap-2.5 py-1.5">
               <span className="w-[4.5rem] flex-none font-mono text-[0.76rem] font-semibold text-quiet">{t.label}</span>
@@ -542,13 +632,10 @@ function LoadedNow({ printer, data }: { printer: PrinterView; data: PrinterProfi
                 {!t.type ? (
                   <span className="text-faint">Empty</span>
                 ) : m ? (
-                  <>
-                    <span className="font-semibold">
-                      {m.profileName}
-                      {colour ? ` · ${colour.name}` : ""}
-                    </span>
-                    <span className="text-quiet"> · {HOW[m.how]}</span>
-                  </>
+                  <span className="font-semibold">
+                    {m.profileName}
+                    {colour ? ` · ${colour.name}` : ""}
+                  </span>
                 ) : (
                   <>
                     <span className="font-semibold">{t.type}</span>
@@ -635,8 +722,8 @@ function PickTrayDialog({ printer, data, tray, onClose }: { printer: PrinterView
           options={[
             { value: PROFILE_VALUES, label: "The profile's own values" },
             ...(profile?.colours ?? []).map((c) => {
-              const known = colourById(c.colourId);
-              return { value: c.colourId, label: known?.name ?? c.colourId, lead: <Swatch hex={known?.hex} /> };
+              const look = profileColourLook(c);
+              return { value: c.colourId, label: look.name, lead: <Swatch hex={look.hex} /> };
             }),
           ]}
         />
