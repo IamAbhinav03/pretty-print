@@ -82,7 +82,7 @@ export function rateLimit(userOf: (c: Context) => Promise<{ id: string } | null>
     if (!MUTATING.test(c.req.method)) {
       const byIp = limiter.hit(`read:ip:${ip}`, limits.readPerIp);
       if (!byIp.ok) return refuse(byIp.retryAfter);
-    } else if (c.req.method === "POST" && path === "/session") {
+    } else if (c.req.method === "POST" && /^\/session(\/|$)/.test(path)) {
       const byIp = limiter.hit(`signin:ip:${ip}`, limits.signInPerIp);
       if (!byIp.ok) return refuse(byIp.retryAfter);
     } else {

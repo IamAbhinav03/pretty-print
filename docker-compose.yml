@@ -76,8 +76,21 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-0}
       # How long a sign-in lasts, in hours, counted from signing in.
       SESSION_HOURS: ${SESSION_HOURS:-24}
+      # Sign-in through Zitadel (see SECURITY.md). Leave all of these empty for
+      # the test sign-in (pick an account). Set all of them for email and
+      # password; half set, the app refuses to start.
+      ZITADEL_URL: ${ZITADEL_URL:-}
+      ZITADEL_TOKEN: ${ZITADEL_TOKEN:-}
+      ZITADEL_TOKEN_FILE: ${ZITADEL_TOKEN_FILE:-}
+      ZITADEL_PROJECT_ID: ${ZITADEL_PROJECT_ID:-}
+      ZITADEL_INSTANCE_HOST: ${ZITADEL_INSTANCE_HOST:-}
+      ZITADEL_ADMIN_ROLE: ${ZITADEL_ADMIN_ROLE:-}
+      ZITADEL_MEMBER_ROLE: ${ZITADEL_MEMBER_ROLE:-}
+      APP_URL: ${APP_URL:-}
     volumes:
       - appdata:/data
+      # The token file the bundled Zitadel writes on first start (profile "zitadel").
+      - zitadel-bootstrap:/zitadel:ro
       - models:/models
     ports:
       - "${PORT:-3000}:3000"
@@ -88,9 +101,57 @@ services:
       retries: 6
       start_period: 20s
 
+  # Optional: a Zitadel of our own, for when there is not one already.
+  #   docker compose --profile zitadel up -d
+  # It keeps its data in its own database in the same Postgres, and writes the
+  # sign-in service user's token to /zitadel/login-client.pat in the app.
+  zitadel:
+    image: ghcr.io/zitadel/zitadel:${ZITADEL_VERSION:-v4.23.2}
+    profiles: ["zitadel"]
+    restart: unless-stopped
+    user: "0"
+    command: start-from-init --masterkeyFromEnv --tlsMode disabled
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ZITADEL_MASTERKEY: ${ZITADEL_MASTERKEY:-}
+      ZITADEL_EXTERNALDOMAIN: ${ZITADEL_EXTERNALDOMAIN:-localhost}
+      ZITADEL_EXTERNALPORT: ${ZITADEL_PORT:-8080}
+      ZITADEL_EXTERNALSECURE: ${ZITADEL_EXTERNALSECURE:-false}
+      ZITADEL_DATABASE_POSTGRES_HOST: db
+      ZITADEL_DATABASE_POSTGRES_PORT: 5432
+      ZITADEL_DATABASE_POSTGRES_DATABASE: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_USERNAME: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_PASSWORD: ${ZITADEL_DB_PASSWORD:-${POSTGRES_PASSWORD:-change-me}}
+      ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: disable
+      ZITADEL_DATABASE_POSTGRES_ADMIN_USERNAME: ${POSTGRES_USER:-pretty}
+      ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE: disable
+      # Zitadel's console keeps its built-in login; our page never uses either login UI.
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: "false"
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED: "true"
+      # A service user with only the sign-in rights (IAM_LOGIN_CLIENT), its token written for the app.
+      ZITADEL_FIRSTINSTANCE_LOGINCLIENTPATPATH: /zitadel/login-client.pat
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_USERNAME: pretty-print-sign-in
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_NAME: Pretty Print sign-in
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_PAT_EXPIRATIONDATE: ${ZITADEL_PAT_EXPIRES:-2030-01-01T00:00:00Z}
+    volumes:
+      - zitadel-bootstrap:/zitadel
+    ports:
+      - "${ZITADEL_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "/app/zitadel", "ready"]
+      interval: 10s
+      timeout: 30s
+      retries: 12
+      start_period: 30s
+
 volumes:
   pgdata:
   # Plates, pictures and slicer work files.
   appdata:
   # Uploaded STL and 3MF files, kept apart from everything else.
   models:
+  # The sign-in service user's token, from the bundled Zitadel (profile "zitadel").
+  zitadel-bootstrap:

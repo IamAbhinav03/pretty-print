@@ -24,6 +24,18 @@ export type Me = { id: string; code: string; name: string; email: string; role: 
 export type Account = { id: string; code: string; name: string; role: Role; demo: boolean };
 
 export type SignInInput = { user: string /* id or code */ };
+
+/**
+ * Which sign-in this install has. "pick": choose a test account. "zitadel":
+ * email and password checked by Zitadel; there is no account list at all.
+ */
+export type SignInMode = { mode: "pick" | "zitadel" };
+export type PasswordSignInInput = { email: string; password: string };
+export type CodeSignInInput = { code: string };
+/** Signed in, or the password was right and a code from their authenticator app is still needed. */
+export type PasswordSignInResult = { me: Me } | { needs: "code" };
+export type ForgotPasswordInput = { email: string };
+export type ResetPasswordInput = { userId: string; code: string; password: string };
 export type MeInput = { buddyOn: boolean };
 
 /** Who someone is, wherever a person is shown. Their creature grows from `id`. */

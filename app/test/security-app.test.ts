@@ -6,7 +6,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
 const UUID = "01a29d25-1a97-7816-bc4f-303de071bc41";
-const OPEN = new Set(["GET /api/health", "GET /api/accounts", "POST /api/session", "DELETE /api/session"]);
+const OPEN = new Set(["GET /api/health", "GET /api/session/mode", "GET /api/accounts", "POST /api/session", "DELETE /api/session"]);
 
 let app: typeof import("@server/app")["app"];
 
@@ -16,7 +16,7 @@ beforeAll(async () => {
 });
 
 describe("nothing without signing in", () => {
-  it("answers 401 on every /api route that is not one of the open four", async () => {
+  it("answers 401 on every /api route that is not one of the open ones", async () => {
     const routes = app.routes.filter((r) => r.path.startsWith("/api/") && r.method !== "ALL" && !r.path.includes("*"));
     expect(routes.length).toBeGreaterThan(40);
     const seen = new Set<string>();

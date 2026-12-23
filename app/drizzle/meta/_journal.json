@@ -57,6 +57,13 @@
       "when": 1798016287401,
       "tag": "0007_printer_order",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798026892646,
+      "tag": "0008_users_zitadel_id",
+      "breakpoints": true
     }
   ]
 }

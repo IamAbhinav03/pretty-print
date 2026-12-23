@@ -14,7 +14,9 @@ import type {
   ArrangeInput,
   ArrangeResult,
   CatalogueModel,
+  CodeSignInInput,
   ControlInput,
+  ForgotPasswordInput,
   JobPage,
   JobQuery,
   JobUpdate,
@@ -26,16 +28,20 @@ import type {
   NewPrinterInput,
   PartRejection,
   PartUpdate,
+  PasswordSignInInput,
+  PasswordSignInResult,
   PlateDetail,
   PlateUpdate,
   PlateView,
+  PrintAgainResult,
   PrinterInput,
   PrinterPatch,
   PrinterView,
-  PrintAgainResult,
   PrintOptions,
   QueueView,
+  ResetPasswordInput,
   SendInput,
+  SignInMode,
   SlicingView,
   Topic,
   Upload,
@@ -125,6 +131,7 @@ export type PlateFilter = { status?: PlateStatus; includeCancelled?: boolean };
 export const keys = {
   me: ["me"] as const,
   accounts: ["accounts"] as const,
+  signInMode: ["sign-in-mode"] as const,
   queue: ["queue"] as const,
   jobs: (query: JobQuery = {}) => ["jobs", "list", query] as const,
   job: (code: string) => ["jobs", "one", code] as const,
@@ -217,14 +224,42 @@ export function useSignIn() {
   return useMutation({
     /** `user` is an account's id or code. */
     mutationFn: (user: string) => request<Me>("/session", { method: "POST", json: { user } }),
-    onSuccess: (me) => {
-      // Someone else may have been signed in: forget what they saw.
-      client.clear();
-      client.setQueryData(keys.me, me);
-      leaving = false;
+    onSuccess: (me) => signedInAs(client, me),
+  });
+}
+
+/** Which sign-in this install has: the test account list, or Zitadel's email and password. Needs no sign-in. */
+export const useSignInMode = () =>
+  useQuery({ queryKey: keys.signInMode, queryFn: () => request<SignInMode>("/session/mode"), staleTime: Infinity, retry: 2 });
+
+/** Signed in now: forget whatever someone else may have seen, and remember who this is. */
+function signedInAs(client: QueryClient, me: Me) {
+  client.clear();
+  client.setQueryData(keys.me, me);
+  leaving = false;
+}
+
+export function usePasswordSignIn() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: PasswordSignInInput) => request<PasswordSignInResult>("/session/password", { method: "POST", json: input }),
+    onSuccess: (result) => {
+      if ("me" in result) signedInAs(client, result.me);
     },
   });
 }
+
+/** The code from their authenticator app, after the password. */
+export function useCodeSignIn() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CodeSignInInput) => request<Me>("/session/code", { method: "POST", json: input }),
+    onSuccess: (me) => signedInAs(client, me),
+  });
+}
+
+export const useForgotPassword = () => useMutation({ mutationFn: (input: ForgotPasswordInput) => request<{ ok: true }>("/session/forgot", { method: "POST", json: input }) });
+export const useResetPassword = () => useMutation({ mutationFn: (input: ResetPasswordInput) => request<{ ok: true }>("/session/reset", { method: "POST", json: input }) });
 
 export function useSignOut() {
   const client = useQueryClient();

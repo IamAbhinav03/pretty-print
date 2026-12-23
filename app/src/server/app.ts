@@ -8,6 +8,8 @@ import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { streamSSE } from "hono/streaming";
 
+import { zitadelConfig } from "@server/auth/config";
+import { Zitadel } from "@server/auth/zitadel";
 import { db } from "@server/db";
 import { onAnnounce } from "@server/events";
 import { HttpError, currentUser, signedIn } from "@server/http";
@@ -17,15 +19,29 @@ import { plateRoutes } from "@server/routes/plates";
 import { printerRoutes } from "@server/routes/printers";
 import { queueRoutes } from "@server/routes/queue";
 import { accountRoutes, meRoutes, sessionRoutes } from "@server/routes/session";
+import { zitadelSessionRoutes } from "@server/routes/sign-in-zitadel";
 import { uploadRoutes } from "@server/routes/uploads";
 import { sameOriginOnly } from "@server/security/csrf";
 import { isHttps } from "@server/security/proxy";
 import { rateLimit, sweepEvery } from "@server/security/rate-limit";
 import { slicerHealth } from "@server/slicer";
 import { UploadError } from "@server/storage";
-import type { ApiError, Topic } from "@shared/api";
+import type { ApiError, SignInMode, Topic } from "@shared/api";
 
 const SITE = path.resolve(process.env.SITE_DIR ?? "dist/client");
+
+/*
+ * One sign-in or the other, from the settings (auth/config.ts). With Zitadel
+ * set up, the test account list and the pick-an-account route are never
+ * mounted: they answer like any other unknown address.
+ */
+const authConfig = zitadelConfig();
+export const zitadel = authConfig ? new Zitadel(authConfig) : null;
+export const signInMode: SignInMode["mode"] = zitadel ? "zitadel" : "pick";
+
+const signInRoutes = zitadel
+  ? new Hono().route("/session", zitadelSessionRoutes(zitadel))
+  : new Hono().route("/accounts", accountRoutes).route("/session", sessionRoutes);
 
 const limiter = rateLimit(currentUser);
 sweepEvery(limiter.limiter);
@@ -39,10 +55,10 @@ const api = new Hono()
     return c.json({ app: "ok", database: ok ? "ok" : "down", slicer: slicer.status === "fulfilled" ? slicer.value : { ok: false } }, ok ? 200 : 503);
   })
 
-  .route("/accounts", accountRoutes)
-  .route("/session", sessionRoutes)
+  .get("/session/mode", (c) => c.json({ mode: signInMode } satisfies SignInMode))
+  .route("/", signInRoutes)
 
-  // Everything below needs someone signed in; only the three above and /health are open.
+  // Everything below needs someone signed in; only the sign-in routes above and /health are open.
   .use("*", signedIn)
   .route("/me", meRoutes)
   .route("/queue", queueRoutes)

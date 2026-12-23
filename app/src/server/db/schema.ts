@@ -32,6 +32,8 @@ export const users = pgTable("users", {
   code: text("code").notNull().unique("users_code"),
   name: text("name").notNull(),
   email: text("email").notNull().unique("users_email"),
+  /** Their Zitadel user id, once they have signed in through Zitadel. */
+  zitadelId: text("zitadel_id").unique("users_zitadel_id"),
   role: userRole("role").notNull().default("member"),
   /** Whether their pixel creature walks around the page. */
   buddyOn: boolean("buddy_on").notNull().default(true),
