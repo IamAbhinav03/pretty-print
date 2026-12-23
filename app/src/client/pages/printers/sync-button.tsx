@@ -13,7 +13,7 @@ export function SyncButton({
   quiet,
   className,
 }: {
-  printers: Pick<PrinterView, "code" | "name" | "configured">[];
+  printers: Pick<PrinterView, "code" | "name" | "configured" | "maintenance">[];
   label?: string;
   size?: Size;
   /** No toast when it worked: the page shows the news itself. */
@@ -22,15 +22,27 @@ export function SyncButton({
 }) {
   const sync = useSyncPrinters();
   const toast = useToast();
-  const reachable = printers.filter((p) => p.configured);
-  if (reachable.length === 0) return null;
+  const configured = printers.filter((p) => p.configured);
+  if (configured.length === 0) return null;
+  // A printer under maintenance is left alone: it may be off, or in pieces.
+  const reachable = configured.filter((p) => !p.maintenance.on);
+  const resting = reachable.length === 0;
   const one = reachable.length === 1 ? reachable[0]! : null;
   return (
     <Button
       size={size}
       icon="refresh"
       busy={sync.isPending && "Syncing"}
-      title={one ? `Ask the ${one.name} for its latest news` : "Ask every printer for its latest news"}
+      disabled={resting}
+      title={
+        resting
+          ? configured.length === 1
+            ? `${configured[0]!.name} is under maintenance.`
+            : "Every printer is under maintenance."
+          : one
+            ? `Ask the ${one.name} for its latest news`
+            : `Ask every printer for its latest news${reachable.length < configured.length ? " (not the ones under maintenance)" : ""}`
+      }
       className={className}
       onClick={(e) => {
         // On a card that opens the printer: sync, do not open it.

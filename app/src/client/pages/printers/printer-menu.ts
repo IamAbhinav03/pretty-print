@@ -36,6 +36,7 @@ export function usePrinterMenu(printer: PrinterView, opts: { page?: boolean; onS
       printer.configured && {
         label: "Sync now",
         icon: "refresh",
+        disabled: printer.maintenance.on && `${printer.name} is under maintenance.`,
         onSelect: () => sync.mutate([printer.code], { onSuccess: () => toast.say(`Asked the ${printer.name} for its latest news.`), onError: (error) => toast.oops(error) }),
       },
       {
