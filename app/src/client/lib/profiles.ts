@@ -2,8 +2,9 @@
  * A printer's own filament and process profiles (shared/profiles.ts), for
  * the printer page. Admins only, like the routes.
  *
- * The list lives under "printers" so the server's "printers" news refetches
- * it; every change here also refreshes the plate builder's print options.
+ * Not under "printers": that news comes with every printer report (about once
+ * a second), which would refetch these all the time. The server says
+ * "profiles" when they change; the loaded trays are polled gently instead.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -13,16 +14,24 @@ import { keys, request } from "./api";
 
 export const profileKeys = {
   /** Every printer's: a sync changes several at once. */
-  all: ["printers", "profiles"] as const,
-  of: (code: string) => ["printers", "profiles", code] as const,
-  stock: (code: string) => ["printers", "profiles", code, "stock"] as const,
+  all: ["profiles"] as const,
+  of: (code: string) => ["profiles", code] as const,
+  /** Stock presets only change with a slicer rebuild: not refetched by news at all. */
+  stock: (code: string) => ["stock-presets", code] as const,
   /** A stock preset never changes while the app runs: outside "printers" so live news leaves it be. */
   resolve: (code: string, kind: ProfileKind, base: string) => ["preset-resolve", code, kind, base] as const,
 };
 
 const base = (code: string) => `/printers/${encodeURIComponent(code)}/profiles`;
 
-export const usePrinterProfiles = (code: string, enabled = true) => useQuery({ queryKey: profileKeys.of(code), queryFn: () => request<PrinterProfiles>(base(code)), enabled });
+export const usePrinterProfiles = (code: string, enabled = true) =>
+  useQuery({
+    queryKey: profileKeys.of(code),
+    queryFn: () => request<PrinterProfiles>(base(code)),
+    enabled,
+    // What is loaded changes without any profile changing: look again now and then.
+    refetchInterval: (q) => (q.state.data?.reportsFilament ? 15_000 : false),
+  });
 
 export const useStockPresets = (code: string, enabled = true) =>
   useQuery({ queryKey: profileKeys.stock(code), queryFn: () => request<StockPresets>(`${base(code)}/stock`), enabled, staleTime: 5 * 60_000 });

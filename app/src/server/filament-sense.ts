@@ -34,7 +34,7 @@ export async function startFilamentSense() {
       .where(eq(printers.id, printerId))
       .then(() => {
         clearOptions();
-        announce("printers");
+        announce("printers", "profiles");
       })
       .catch((error) => console.error(`[filament-sense] ${printerId}:`, error));
   });

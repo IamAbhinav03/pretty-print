@@ -83,7 +83,7 @@ async function colourRowOf(printer: Printer, id: string) {
 
 const done = () => {
   clearOptions();
-  announce("printers");
+  announce("profiles");
 };
 
 const firstOf = (v: unknown) => (Array.isArray(v) ? v[0] : v);

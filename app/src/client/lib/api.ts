@@ -164,6 +164,8 @@ export function useLiveUpdates() {
         void client.invalidateQueries({ queryKey: [topic] });
         // Each printer's card shows the plate on it, or its last one.
         if (topic === "plates") void client.invalidateQueries({ queryKey: keys.printers });
+        // A printer's profiles are what the plate builder offers.
+        if (topic === "profiles") void client.invalidateQueries({ queryKey: keys.printOptions });
       }
     };
     const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("pretty-print-events");
