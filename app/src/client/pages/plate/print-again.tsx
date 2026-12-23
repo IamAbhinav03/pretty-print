@@ -10,7 +10,7 @@ import { againWords } from "./words";
 
 /**
  * "Print again" on a printed plate: the server makes a new plate just like
- * it (extra copies, the slice reused when it can), then its page opens with
+ * it (copies still waiting count towards the print, the rest are extras; the slice reused when it can), then its page opens with
  * the send dialog up (?send=1), once it is sliced if it has to be.
  */
 export function usePrintAgainFlow() {

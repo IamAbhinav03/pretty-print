@@ -463,7 +463,7 @@ export function useSlicing(code: string | null | undefined, active = true) {
 /** Slice a demo plate for real, to preview it. It stays a demo plate. */
 export const useSliceDemo = () => usePlateChange((code: string) => request<PlateDetail>(`/plates/${encodeURIComponent(code)}/slice-demo`, { method: "POST" }));
 
-/** A printed plate, again: a new plate of extra copies. `left` lists parts that could not come along. */
+/** A printed plate, again: a new plate, its copies the print's own while some wait, extras past that. `left` lists parts that could not come along. */
 export function usePrintAgain() {
   const client = useQueryClient();
   return useMutation({

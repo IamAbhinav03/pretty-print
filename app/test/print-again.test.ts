@@ -46,6 +46,16 @@ describe("what comes along when a plate is printed again", () => {
     ]);
   });
 
+  it("copies still waiting count towards the print first: 50 asked, 25 printed, the next 25 are its own", () => {
+    const many = Array.from({ length: 25 }, (_, i) => at(i * 10));
+    const { kept } = again.againPlan([part({ state: "active", matrices: many, free: 25 })]);
+    expect(kept[0]!.extras).toBe(0);
+    const { kept: some } = again.againPlan([part({ state: "active", matrices: many, free: 10 })]);
+    expect(some[0]!.extras).toBe(15);
+    const { kept: done } = again.againPlan([part({ state: "done", matrices: many, free: 25 })]);
+    expect(done[0]!.extras).toBe(25);
+  });
+
   it("leaves out parts of prints in review, rejected or cancelled, and rejected files, saying why", () => {
     const { kept, left } = again.againPlan([
       part({ partId: "a", code: "J-AAAAA-1", jobCode: "J-AAAAA", state: "review" }),

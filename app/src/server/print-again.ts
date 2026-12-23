@@ -6,17 +6,18 @@ import { jobParts, jobs, plates } from "@server/db/schema";
 import { announce } from "@server/events";
 import { HttpError } from "@server/http";
 import { partCode } from "@server/ids";
-import { inTransaction, insertPlate, namesFor, refusal, runSlice, writeContents, type PlateRow } from "@server/plates";
+import { inTransaction, insertPlate, namesFor, refusal, runSlice, waitingCopies, writeContents, type PlateRow } from "@server/plates";
 import { dataPath, removeStored, savePicture } from "@server/storage";
 import type { LeftOut, NewPlateInput } from "@shared/api";
 import type { JobState } from "@shared/status";
 
 /*
  * "Print again": a new plate just like a printed one, on the same printer
- * with the same settings, every copy where it sat. Its copies are extra
- * ones, since the job's own were printed already, so the usual rules for
- * extra copies apply: only parts of prints in the queue or done, and never
- * a rejected file. Anything else is left out. With nothing left out the
+ * with the same settings, every copy where it sat. Its copies are the job's
+ * own while it still has some waiting (a print of 50 whose first plate held
+ * 25: the next 25 count towards it); past that they are extra ones, and the
+ * usual rules for extra copies apply: only parts of prints in the queue or
+ * done, and never a rejected file. Anything else is left out. With nothing left out the
  * slice is reused and the plate is ready at once; otherwise it is sliced again.
  */
 
@@ -32,6 +33,8 @@ export type AgainPart = {
   paint: { enforce: number[]; block: number[] };
   /** Where each of its copies sat. */
   matrices: number[][];
+  /** How many of the job's own copies are still waiting: these count towards the print first. */
+  free?: number;
 };
 
 /** Why a part was left out, in a few words. Only parts the extras rules turn away get here. */
@@ -59,9 +62,12 @@ export function againPlan(parts: readonly AgainPart[]): { kept: NewPlateInput["p
   const left: LeftOut[] = [];
   for (const part of parts) {
     if (part.matrices.length === 0) continue;
-    const refused = refusal({ code: part.code, jobCode: part.jobCode, state: part.state, rejected: part.rejected, free: 0 }, { copies: 0, extras: part.matrices.length });
+    const free = part.free ?? 0;
+    const copies = part.state === "active" && !part.rejected ? Math.min(free, part.matrices.length) : 0;
+    const extras = part.matrices.length - copies;
+    const refused = refusal({ code: part.code, jobCode: part.jobCode, state: part.state, rejected: part.rejected, free }, { copies, extras });
     if (refused) left.push({ partCode: part.code, jobCode: part.jobCode, title: part.title, why: leftWhy(part) });
-    else kept.push({ partId: part.partId, paint: part.paint, matrices: part.matrices, extras: part.matrices.length });
+    else kept.push({ partId: part.partId, paint: part.paint, matrices: part.matrices, extras });
   }
   return { kept, left };
 }
@@ -138,6 +144,7 @@ export async function printAgain(plate: PlateRow, adminId: string): Promise<{ id
         .orderBy(asc(jobParts.id))
         .for("update", { of: jobParts });
       const now = new Map(rows.map((r) => [r.id, r]));
+      const waiting = await waitingCopies(tx, ids);
       const { kept, left } = againPlan(
         plate.items.map(({ part, job, paint }) => ({
           partId: part.id,
@@ -148,6 +155,7 @@ export async function printAgain(plate: PlateRow, adminId: string): Promise<{ id
           rejected: Boolean(now.get(part.id)?.rejectedAt),
           paint,
           matrices: plate.objects.filter((o) => o.partId === part.id).map((o) => o.matrix),
+          free: waiting.get(part.id) ?? 0,
         })),
       );
       if (kept.length === 0) throw new HttpError(409, nothingLeft(left));

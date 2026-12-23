@@ -254,6 +254,23 @@ export async function claimCopies(tx: Tx, wants: ReadonlyMap<string, number | Wa
   }
 }
 
+/**
+ * How many copies of each part are still waiting: asked for, less those printed by hand and those on
+ * plates that hold them (printed ones included). Read inside the transaction that holds the part rows.
+ */
+export async function waitingCopies(tx: Tx, ids: readonly string[]): Promise<Map<string, number>> {
+  if (ids.length === 0) return new Map();
+  const rows = await tx.select({ id: jobParts.id, quantity: jobParts.quantity, printedByHand: jobParts.printedByHand }).from(jobParts).where(inArray(jobParts.id, [...ids]));
+  const held = await tx
+    .select({ partId: plateObjects.partId, n: count() })
+    .from(plateObjects)
+    .innerJoin(plates, eq(plates.id, plateObjects.plateId))
+    .where(and(inArray(plateObjects.partId, [...ids]), eq(plateObjects.extra, false), inArray(plates.status, HOLDING_PLATE_STATUSES)))
+    .groupBy(plateObjects.partId);
+  const heldOf = new Map(held.map((h) => [h.partId, h.n]));
+  return new Map(rows.map((r) => [r.id, Math.max(0, r.quantity - r.printedByHand - (heldOf.get(r.id) ?? 0))]));
+}
+
 /** A part's extra copies: the last `extras` of its matrices, never more than it has. */
 export const extrasOf = (part: Pick<NewPlateInput["parts"][number], "matrices" | "extras">) => Math.max(0, Math.min(Math.floor(part.extras ?? 0), part.matrices.length));
 
