@@ -9,7 +9,7 @@ import { Select, Swatch } from "@client/ui/select";
 import { Skeleton } from "@client/ui/surface";
 import { Tabs } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
-import { OTHERS, colourGroupsOf, diffOverrides, fieldsOf, firstOf, isNumberText, isOn, isSplit, sameValue, tabsFor, writeAll, writeAt, type ProfileField } from "@shared/profile-fields";
+import { OTHERS, colourGroupsOf, diffOverrides, fieldsOf, firstOf, isNumberText, isOn, isSplit, sameValue, tabsFor, withSlicerDefaults, writeAll, writeAt, type ProfileField } from "@shared/profile-fields";
 import type { Overrides, ProfileColourView, ProfileValue, ProfileView } from "@shared/profiles";
 
 import { profileColourLook } from "./colours";
@@ -71,7 +71,12 @@ function Editor({
   const patchColour = usePatchColour(code);
   const saving = patchProfile.isPending || patchColour.isPending;
 
-  const inherited = useMemo<Overrides>(() => (resolved.data ? (colour ? { ...resolved.data.values, ...profile.overrides } : resolved.data.values) : {}), [resolved.data, colour, profile.overrides]);
+  // The slicer's own defaults fill in what stock presets leave out (pressure advance), so those settings show too.
+  const inherited = useMemo<Overrides>(() => {
+    if (!resolved.data) return {};
+    const stock = withSlicerDefaults(profile.kind, resolved.data.values);
+    return colour ? { ...stock, ...profile.overrides } : stock;
+  }, [resolved.data, colour, profile.kind, profile.overrides]);
   const own = colour ? colour.overrides : profile.overrides;
   const [draft, setDraft] = useState<Overrides>(own);
   const [name, setName] = useState(profile.name);

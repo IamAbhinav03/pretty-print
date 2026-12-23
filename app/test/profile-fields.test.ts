@@ -1,6 +1,8 @@
 /** The profile editor's values: per-extruder arrays keep their shape, and Save sends only what differs. */
 import { describe, expect, it } from "vitest";
 
+import { withSlicerDefaults } from "../src/shared/profile-fields";
+
 import { colourGroupsOf, diffOverrides, fieldsOf, isNumberText, isSplit, sameValue, writeAll, writeAt } from "@shared/profile-fields";
 
 describe("profile values", () => {
@@ -40,5 +42,16 @@ describe("profile values", () => {
       ["Temperature", ["nozzle_temperature"]],
       ["Bed", ["hot_plate_temp"]],
     ]);
+  });
+});
+
+describe("slicer defaults the presets leave out", () => {
+  it("adds pressure advance, as long as the preset's own lists", () => {
+    const out = withSlicerDefaults("filament", { nozzle_temperature: ["220", "220"] });
+    expect(out.enable_pressure_advance).toEqual(["0", "0"]);
+    expect(out.pressure_advance).toEqual(["0.02", "0.02"]);
+  });
+  it("keeps what the preset says", () => {
+    expect(withSlicerDefaults("filament", { pressure_advance: ["0.04"], enable_pressure_advance: ["1"] }).pressure_advance).toEqual(["0.04"]);
   });
 });

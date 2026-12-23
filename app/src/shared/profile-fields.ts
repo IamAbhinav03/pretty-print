@@ -154,6 +154,27 @@ export const HIDDEN_KEYS = new Set([
 ]);
 
 /** The curated fields that apply to this preset (Orca and Bambu differ), and every other key under All settings as text. */
+/**
+ * Settings the slicers fill in from their own built-in defaults, so stock presets leave them out (Bambu Studio and
+ * OrcaSlicer alike). Without them the editor would never show pressure advance. Per-filament keys are lists, one per
+ * extruder variant, so a missing one is made as long as the preset's own lists.
+ */
+const SLICER_DEFAULTS: Record<ProfileKind, Record<string, string>> = {
+  filament: { enable_pressure_advance: "0", pressure_advance: "0.02" },
+  process: {},
+};
+
+/** The resolved preset with the slicer's built-in defaults for the keys it leaves out. */
+export function withSlicerDefaults(kind: ProfileKind, values: Overrides): Overrides {
+  const missing = Object.entries(SLICER_DEFAULTS[kind]).filter(([k]) => !(k in values));
+  if (missing.length === 0) return values;
+  const like = values.filament_extruder_variant ?? values.nozzle_temperature;
+  const n = Array.isArray(like) ? Math.max(1, like.length) : 1;
+  const out: Overrides = { ...values };
+  for (const [k, v] of missing) out[k] = kind === "filament" ? Array.from({ length: n }, () => v) : v;
+  return out;
+}
+
 export function fieldsOf(kind: ProfileKind, keys: Iterable<string>): ProfileField[] {
   const present = new Set(keys);
   const curated = PROFILE_FIELDS[kind].filter((f) => present.has(f.key));
