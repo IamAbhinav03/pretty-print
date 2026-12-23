@@ -8,6 +8,7 @@ import { startNozzleSense } from "@server/nozzle-sense";
 import { startRecorder } from "@server/history/recorder";
 import { migrateAndSeed } from "@server/db/migrate";
 import { announce } from "@server/events";
+import { createPrinterNews } from "@server/printer-news";
 import { startTempHistory } from "@server/links/temp-history";
 import { startSessionPruning } from "@server/http";
 import { resumeWeighing } from "@server/jobs";
@@ -50,7 +51,7 @@ startTracker();
 await startFilamentSense();
 await startNozzleSense();
 await startRecorder();
-onPrinterState(() => announce("printers"));
+onPrinterState(createPrinterNews(() => announce("printers")));
 startTempHistory();
 await syncPrinterLinks().catch((error) => console.error("[printers] could not start links:", error));
 
