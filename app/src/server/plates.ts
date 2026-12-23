@@ -24,7 +24,8 @@ export const bedOf = (printer: Pick<Printer, "bed">): PrinterBed => printer.bed 
 
 /** The printers admins use: the ones not taken away. Plates still load theirs when it is archived. */
 export function listPrinters(): Promise<Printer[]> {
-  return db.select().from(printers).where(isNull(printers.archivedAt)).orderBy(asc(printers.name));
+  // In the order an admin arranged them; any not arranged yet come after, by name.
+  return db.select().from(printers).where(isNull(printers.archivedAt)).orderBy(sql`${printers.position} asc nulls last`, asc(printers.name));
 }
 
 /* ---------- loading ---------- */

@@ -136,25 +136,69 @@ export const keys = {
 
 /* ---------- live updates ---------- */
 
-/** Listen for changes from the server and refetch what changed. Used once, at the top, when signed in. */
+/**
+ * Listen for changes from the server and refetch what changed. Used once, at
+ * the top, when signed in.
+ *
+ * Browsers allow only 6 open connections to one site over plain http, and
+ * each tab's stream and each live camera holds one for good. With a few tabs
+ * open, news would queue behind them until a reload. So one tab at a time
+ * (whichever holds the lock) keeps the stream open and passes the news on to
+ * the others; when it closes, another takes over.
+ */
 export function useLiveUpdates() {
   const client = useQueryClient();
   useEffect(() => {
-    const source = new EventSource("/api/events");
-    let opened = false;
-    source.addEventListener("hello", () => {
-      // Back after a dropped connection: anything may have changed.
-      if (opened) void client.invalidateQueries();
-      opened = true;
-    });
-    source.addEventListener("changed", (event) => {
-      for (const topic of (event as MessageEvent<string>).data.split(",") as Topic[]) {
+    const refetch = (topics: Topic[] | "all") => {
+      if (topics === "all") return void client.invalidateQueries();
+      for (const topic of topics) {
         void client.invalidateQueries({ queryKey: [topic] });
         // Each printer's card shows the plate on it, or its last one.
         if (topic === "plates") void client.invalidateQueries({ queryKey: keys.printers });
       }
-    });
-    return () => source.close();
+    };
+    const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("pretty-print-events");
+    if (channel) channel.onmessage = (event: MessageEvent<Topic[] | "all">) => refetch(event.data);
+    const tell = (topics: Topic[] | "all") => {
+      refetch(topics);
+      channel?.postMessage(topics);
+    };
+
+    let source: EventSource | null = null;
+    const listen = () =>
+      new Promise<void>((_resolve, reject) => {
+        source = new EventSource("/api/events");
+        let opened = false;
+        source.addEventListener("hello", () => {
+          // Back after a dropped connection (or newly the one listening): anything may have changed.
+          if (opened || leading) tell("all");
+          opened = true;
+          leading = false;
+        });
+        source.addEventListener("changed", (event) => tell((event as MessageEvent<string>).data.split(",") as Topic[]));
+        stop = () => {
+          source?.close();
+          reject(new Error("closed"));
+        };
+      });
+    let leading = false;
+    let stop = () => {};
+    const quit = new AbortController();
+
+    if (channel && typeof navigator !== "undefined" && navigator.locks) {
+      navigator.locks
+        .request("pretty-print-events", { signal: quit.signal }, () => {
+          leading = true;
+          return listen();
+        })
+        .catch(() => {});
+    } else void listen().catch(() => {});
+
+    return () => {
+      quit.abort();
+      stop();
+      channel?.close();
+    };
   }, [client]);
 }
 
@@ -436,8 +480,31 @@ export async function savePrinterPicture(code: string, pictures: { large: Blob; 
 
 /* ---------- printers (admins) ---------- */
 
-/** Asked again every 20 s as well, in case a live update went missing. */
-export const usePrinters = () => useQuery({ queryKey: keys.printers, queryFn: () => request<PrinterView[]>("/printers"), refetchInterval: 20_000 });
+/** Asked again every 20 s as well, in case a live update went missing; every 3 s while one is still connecting. */
+export const usePrinters = () =>
+  useQuery({
+    queryKey: keys.printers,
+    queryFn: () => request<PrinterView[]>("/printers"),
+    refetchInterval: (q) => (q.state.data?.some((p) => p.configured && (!p.live || p.live.connection === "connecting")) ? 3_000 : 20_000),
+  });
+
+/** Put the printers in a new order, for everyone. Shows at once. */
+export function useArrangePrinters() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (codes: string[]) => request<{ ok: true }>("/printers/order", { method: "PUT", json: { codes } }),
+    onMutate: async (codes) => {
+      await client.cancelQueries({ queryKey: keys.printers });
+      const before = client.getQueryData<PrinterView[]>(keys.printers);
+      if (before) client.setQueryData(keys.printers, codes.map((code) => before.find((p) => p.code === code)).filter((p): p is PrinterView => Boolean(p)));
+      return { before };
+    },
+    onError: (_error, _codes, context) => {
+      if (context?.before) client.setQueryData(keys.printers, context.before);
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: keys.printers }),
+  });
+}
 
 /** Ask printers for everything again now (reconnecting any that dropped), then show what they said. */
 export function useSyncPrinters() {

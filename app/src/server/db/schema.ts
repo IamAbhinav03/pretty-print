@@ -91,6 +91,8 @@ export const printers = pgTable("printers", {
   port: integer("port"),
   /** May carry a login in the address, so sealed like the others. */
   cameraUrl: secret("camera_url"),
+  /** Where it comes on the Printers page, the same for everyone (0 first). Null: after the arranged ones, by name. */
+  position: integer("position"),
   archivedAt: timestamp("archived_at", { withTimezone: true }),
   createdAt: created(),
 });

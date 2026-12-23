@@ -561,6 +561,8 @@ async function loadOptions(): Promise<PrintOptions> {
   );
 }
 
+const PrinterOrder = z.object({ codes: z.array(z.string().min(1).max(40)).min(1).max(200) });
+
 export const printerRoutes = new Hono()
   .use(adminOnly)
 
@@ -599,6 +601,19 @@ export const printerRoutes = new Hono()
   })
 
   /** Add a printer from the catalogue. */
+  /** Arrange the printers: their codes in the new order. The same order for everyone. */
+  .put("/order", async (c) => {
+    const { codes } = await body(c, PrinterOrder);
+    const rows = await db.select({ id: printers.id, code: printers.code }).from(printers).where(isNull(printers.archivedAt));
+    const idOf = new Map(rows.map((r) => [r.code, r.id]));
+    const ids = codes.map((code) => idOf.get(normaliseCode(code))).filter((id): id is string => Boolean(id));
+    await db.transaction(async (tx) => {
+      for (const [position, id] of ids.entries()) await tx.update(printers).set({ position }).where(eq(printers.id, id));
+    });
+    announce("printers");
+    return c.json({ ok: true });
+  })
+
   .post("/", async (c) => {
     const input = await body(c, NewPrinter);
     const list = await catalogue().catch((error) => {
