@@ -14,8 +14,11 @@ import { extractGcode } from "@server/links/gcode-file";
 import { addPlateThumbnails } from "@server/links/gcode-thumbnails";
 import type { OtherLink } from "@server/links/monitor";
 import { getPlateById, runSlice, type PlateRow } from "@server/plates";
+import { trayMatchFor } from "@server/profiles";
+import { traySlicedWarning } from "@server/profile-resolve";
 import { appWorkDir, dataPath, removeStored } from "@server/storage";
 import type { SendInput } from "@shared/api";
+import { colourOf } from "@shared/filaments";
 import { sendProblem, sendTarget } from "@shared/nozzles";
 import { lookOf } from "@shared/printer-look";
 
@@ -90,6 +93,19 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<"s
     announce("plates", "queue");
     throw new HttpError(502, (error as Error).message || "Sending failed.");
   }
+}
+
+/**
+ * A soft problem with a send, never blocking: the chosen AMS tray matches a
+ * different filament profile or colour than the plate was sliced with. Null
+ * when they agree, or when the printer cannot say what is in the tray.
+ */
+export async function sendWarning(plate: PlateRow, options: SendInput): Promise<string | null> {
+  if (plate.printer.link !== "bambu" || options.amsTray == null) return null;
+  const match = await trayMatchFor(plate.printer, options.amsTray);
+  if (!match) return null;
+  const plateColour = colourOf(plate.material, plate.colourName);
+  return traySlicedWarning({ profileName: match.profileName, colourId: match.colourId }, { filamentPreset: plate.filamentPreset, colourId: plateColour?.id ?? null, colourName: plate.colourName });
 }
 
 /**

@@ -7,13 +7,14 @@ import { announce } from "@server/events";
 import { HttpError } from "@server/http";
 import { objectCode, partCode, withCode } from "@server/ids";
 import { partUrls, personOf, versionOf } from "@server/jobs";
+import { sliceChoiceFor } from "@server/profiles";
 import { SlicerError, slicePlate, sliceProgress, slicerHealth } from "@server/slicer";
 import type { NewPlateInput, Person, PlateDetail, PlateView, SendInput, SlicingView } from "@shared/api";
 import { colourOf } from "@shared/filaments";
 import { stemOf, tidyPlateName, uniqueNames } from "@shared/plate-name";
 import type { PrinterBed } from "@shared/geometry/printers";
 import { lookOf, isAccent } from "@shared/printer-look";
-import { bedTypeOf, toBambuOverrides } from "@shared/print-settings";
+import { bedTypeOf } from "@shared/print-settings";
 import { HOLDING_PLATE_STATUSES } from "@shared/progress";
 import { EDITABLE_PLATE_STATUSES, type JobState, type PlateStatus } from "@shared/status";
 
@@ -382,6 +383,8 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
   if (keepStatus) previewing.add(plate.id);
   let sendNext = false;
   try {
+    // The printer's own profile and colour, when the plate names one; else the stock preset.
+    const choice = await sliceChoiceFor(plate);
     const result = await slicePlate({
       objects: plate.items.map(({ part, job, paint }) => ({
         file: part.modelPath,
@@ -392,11 +395,12 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
       })),
       machine: plate.printer.machinePreset,
       engine: plate.printer.engine as "bambu" | "orca",
-      process: plate.processPreset,
-      filaments: [plate.filamentPreset],
+      process: choice.process,
+      filaments: choice.filaments,
+      filamentOverrides: choice.filamentOverrides,
       extruder: plate.extruder,
       bedType: bedTypeOf(plate.bedType),
-      overrides: toBambuOverrides(plate.settings),
+      overrides: choice.overrides,
       arrange: false,
       output: `plates/${plate.code}-r${revision}.3mf`,
       job: jobOf(plate),

@@ -64,6 +64,13 @@
       "when": 1798026892646,
       "tag": "0008_users_zitadel_id",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798029265576,
+      "tag": "0009_sharp_monster_badoon",
+      "breakpoints": true
     }
   ]
 }

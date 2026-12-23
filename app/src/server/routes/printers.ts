@@ -23,6 +23,10 @@ import { ToolheadBody, goHome, moveToolhead } from "@server/bambu/toolhead";
 import { db } from "@server/db";
 import { plates, printers, type Printer } from "@server/db/schema";
 import { announce } from "@server/events";
+import { clearOptions, optionsCache } from "@server/options-cache";
+import { profileRoutes } from "@server/routes/profiles";
+import { profilesOf, trayViewsFor } from "@server/profiles";
+import { mergedValues } from "@server/profile-resolve";
 import { linkConfigured, linkKindOf } from "@server/links/config";
 import { tempHistoryOf } from "@server/links/temp-history";
 import { withCode } from "@server/ids";
@@ -295,7 +299,6 @@ const Control = z.object({
   action: z.enum(PRINTER_ACTIONS),
 }) satisfies z.ZodType<PrinterControlInput, unknown>;
 
-let options: Promise<PrintOptions> | null = null;
 
 const LIVEVIEW_OFF =
   "Its camera is off for the network. On the printer's screen, open Settings, then Network, and turn on LAN Only Liveview.";
@@ -531,7 +534,16 @@ async function loadOptions(): Promise<PrintOptions> {
   return Promise.all(
     rows.map(async (p) => {
       const engine = p.engine === "orca" ? "orca" : "bambu";
-      const presets = await presetsFor(p.machinePreset, engine);
+      const [presets, ownProcesses, ownFilaments] = await Promise.all([
+        presetsFor(p.machinePreset, engine),
+        profilesOf(p.processGroup, "process"),
+        profilesOf(p.filamentGroup, "filament"),
+      ]);
+      // The printer's own profiles replace the stock list once it has any.
+      const stockProcess = (base: string) => presets.processes.find((x) => x.name === base);
+      const processes = ownProcesses.length
+        ? ownProcesses.map((x) => ({ name: x.name, settings: settingsFromPreset(mergedValues(stockProcess(x.base)?.values ?? {}, x.overrides)) }))
+        : presets.processes.map((x) => ({ name: x.name, settings: settingsFromPreset(x.values ?? {}) }));
       return {
         id: p.id,
         code: p.code,
@@ -543,20 +555,41 @@ async function loadOptions(): Promise<PrintOptions> {
         canSend: isConfigured(p) && !p.maintenance,
         bed: bedOf(p),
         bedType: bedTypeOf(p.bedType),
-        defaultProcess: p.defaultProcess,
-        processes: presets.processes.map((x) => x.name),
-        processSettings: Object.fromEntries(presets.processes.map((x) => [x.name, settingsFromPreset(x.values ?? {})])),
-        filaments: presets.filaments
-          .filter(
-            (x) =>
-              FILAMENT_IDS.includes(x.filamentType ?? "") &&
-              !/support for/i.test(x.name),
-          )
-          .map((x) => ({
-            name: x.name,
-            type: x.filamentType!,
-            mine: x.origin === "user",
-          })),
+        defaultProcess: ownProcesses.length ? (ownProcesses.find((x) => x.isDefault) ?? ownProcesses[0]!).name : p.defaultProcess,
+        processes: processes.map((x) => x.name),
+        processSettings: Object.fromEntries(processes.map((x) => [x.name, x.settings])),
+        filaments: ownFilaments.length
+          ? ownFilaments.map((x) => ({
+              name: x.name,
+              type: x.filamentType ?? "",
+              mine: true,
+              colours: x.colours.map((c) => c.colourId),
+            }))
+          : presets.filaments
+              .filter((x) => FILAMENT_IDS.includes(x.filamentType ?? "") && !/support for/i.test(x.name))
+              .map((x) => ({
+                name: x.name,
+                type: x.filamentType!,
+                mine: x.origin === "user",
+              })),
+        reportsFilament: p.link === "bambu",
+        trays: [],
+      };
+    }),
+  );
+}
+
+/** The cached options with what the printers hold right now, which changes without any setting changing. */
+async function withTrays(cached: PrintOptions): Promise<PrintOptions> {
+  const rows = await db.select().from(printers);
+  return Promise.all(
+    cached.map(async (entry) => {
+      const printer = rows.find((r) => r.id === entry.id);
+      if (!printer || !entry.reportsFilament) return entry;
+      const trays = await trayViewsFor(printer);
+      return {
+        ...entry,
+        trays: trays.map((t) => ({ tray: t.tray, label: t.label, type: t.type, profileName: t.match?.profileName ?? null, colourId: t.match?.colourId ?? null })),
       };
     }),
   );
@@ -566,6 +599,7 @@ const PrinterOrder = z.object({ codes: z.array(z.string().min(1).max(40)).min(1)
 
 export const printerRoutes = new Hono()
   .use(adminOnly)
+  .route("/:code/profiles", profileRoutes)
 
   .get("/", async (c) => {
     const [rows, jobs] = await Promise.all([listPrinters(), printerJobs()]);
@@ -573,11 +607,11 @@ export const printerRoutes = new Hono()
   })
 
   .get("/options", async (c) => {
-    options ??= loadOptions();
+    optionsCache.promise ??= loadOptions();
     try {
-      return c.json(await options);
+      return c.json(await withTrays(await optionsCache.promise));
     } catch (error) {
-      options = null;
+      clearOptions();
       throw new HttpError(
         502,
         error instanceof SlicerError
@@ -673,7 +707,7 @@ export const printerRoutes = new Hono()
         })
         .returning(),
     );
-    options = null;
+    clearOptions();
     announce("printers");
     return c.json(await viewOf(row!), 201);
   })
@@ -713,7 +747,7 @@ export const printerRoutes = new Hono()
           .where(eq(printers.id, printer.id))
           .returning()
       : [printer];
-    options = null;
+    clearOptions();
     announce("printers", "plates");
     return c.json(await viewOf(row!));
   })
@@ -736,7 +770,7 @@ export const printerRoutes = new Hono()
         .set({ archivedAt: new Date() })
         .where(eq(printers.id, printer.id));
     else await db.delete(printers).where(eq(printers.id, printer.id));
-    options = null;
+    clearOptions();
     await syncPrinterLinks();
     announce("printers", "plates");
     return c.json(used > 0 ? { archived: true } : { deleted: true });
@@ -767,7 +801,7 @@ export const printerRoutes = new Hono()
       .set(set)
       .where(eq(printers.id, printer.id))
       .returning();
-    options = null;
+    clearOptions();
     await syncPrinterLinks();
     announce("printers", "plates");
     return c.json(await viewOf(row));
@@ -1025,7 +1059,7 @@ export const printerRoutes = new Hono()
       .where(eq(printers.code, normaliseCode(c.req.param("code"))))
       .returning();
     if (!row) throw notFound();
-    options = null;
+    clearOptions();
     announce("printers", "plates");
     return c.json(await viewOf(row));
   });

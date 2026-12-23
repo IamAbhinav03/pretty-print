@@ -263,6 +263,10 @@ async function slicePlate(body, job) {
   // A chosen nozzle or toolhead: which filament slot the objects take, and what else it needs.
   const plan = extruderPlan({ extruder: body.extruder, filaments: asked, machineConfig: resolvePreset(body.machine, engine), engine });
   const filaments = plan.filaments;
+  // Parallel to the filaments asked for; a padded slot (Orca, chosen nozzle) repeats the first one's.
+  const filamentOverrides = Array.isArray(body.filamentOverrides)
+    ? body.filamentOverrides.map((o) => (o && typeof o === "object" && !Array.isArray(o) ? o : {}))
+    : [];
 
   const work = path.join(WORK_DIR, `slice-${crypto.randomUUID()}`);
   fs.mkdirSync(work, { recursive: true });
@@ -298,7 +302,7 @@ async function slicePlate(body, job) {
       "--arrange", spread ? "1" : "0",
       "--ensure-on-bed",
       "--load-settings", `${materializePreset(body.machine, {}, engine)};${materializePreset(body.process, overrides, engine)}`,
-      "--load-filaments", filaments.map((f) => materializePreset(f, {}, engine)).join(";"),
+      "--load-filaments", filaments.map((f, i) => materializePreset(f, filamentOverrides[i] ?? filamentOverrides[0] ?? {}, engine)).join(";"),
       ...bedArgs(engine, body.bedType ?? ESTIMATE_DEFAULTS.bedType),
       "--slice", "0",
       "--outputdir", work,
@@ -449,6 +453,18 @@ const server = http.createServer(async (req, res) => {
       const machine = url.searchParams.get("machine");
       if (machine) return send(res, 200, presetsFor(machine, engineOf({ engine: url.searchParams.get("engine") ?? undefined })));
       return send(res, 200, listPresets());
+    }
+    if (req.method === "GET" && url.pathname === "/preset") {
+      const name = url.searchParams.get("name");
+      if (!name) return send(res, 400, { error: "name is required" });
+      const engine = engineOf({ engine: url.searchParams.get("engine") ?? undefined });
+      let values;
+      try {
+        values = resolvePreset(name, engine, url.searchParams.get("vendor") || undefined);
+      } catch (error) {
+        return send(res, 404, { error: error.message });
+      }
+      return send(res, 200, { base: name, values });
     }
     if (req.method === "GET" && url.pathname === "/catalogue") {
       return send(res, 200, listCatalogue());

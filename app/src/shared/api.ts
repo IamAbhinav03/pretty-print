@@ -378,6 +378,13 @@ export type SendInput = {
    */
   extruder?: number | null;
 };
+/**
+ * POST /plates/:code/send answers the plate as before, plus `warning`: set when
+ * the chosen AMS tray holds a different filament profile or colour than the plate
+ * was sliced with ("That spool looks like X in Red, but this plate was sliced with
+ * Y in Black. Slice it again to match?"). The send is not blocked; offer to re-slice.
+ */
+export type SendResult = PlateDetail & { warning: string | null };
 /** PATCH /plates/:code. Blank is "Untitled"; a name in use gets " (1)", " (2)"… */
 export type PlateRename = { name: string };
 /**
@@ -550,8 +557,15 @@ export type PrintOptions = Array<{
   processes: string[];
   /** What each of those processes really sets, in plain settings (resolved through the preset's inheritance). */
   processSettings: Record<string, PrintSettings>;
-  /** Slicer filament profiles; `mine` marks the makerspace's own. */
-  filaments: Array<{ name: string; type: string; mine: boolean }>;
+  /**
+   * Filament profiles: the printer's own (shared/profiles.ts) when it has any, else every stock one.
+   * `mine` marks the makerspace's own; `colours` are the colour ids with their own settings.
+   */
+  filaments: Array<{ name: string; type: string; mine: boolean; colours?: string[] }>;
+  /** False when the printer cannot say what is loaded: the builder must have a filament profile and colour picked. */
+  reportsFilament: boolean;
+  /** What each loaded tray matched (Bambu only), so the builder picks it and Send can warn when it changed. */
+  trays: Array<{ tray: number; label: string; type: string | null; profileName: string | null; colourId: string | null }>;
 }>;
 
 /* ---------- live updates and errors ---------- */

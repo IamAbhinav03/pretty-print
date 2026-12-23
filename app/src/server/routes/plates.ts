@@ -32,9 +32,9 @@ import {
   type PlateRow,
 } from "@server/plates";
 import { printAgain } from "@server/print-again";
-import { IDLE, sendPlate } from "@server/send-plate";
+import { IDLE, sendPlate, sendWarning } from "@server/send-plate";
 import { dataPath, removeStored, savePicture } from "@server/storage";
-import type { AfterSave, ControlInput, NewPlateInput, NewPlatesInput, PlateRename, PlateStatusInput, PrintAgainResult, SendInput, SliceInput } from "@shared/api";
+import type { AfterSave, ControlInput, NewPlateInput, NewPlatesInput, PlateRename, PlateStatusInput, PrintAgainResult, SendInput, SendResult, SliceInput } from "@shared/api";
 import { FILAMENT_IDS } from "@shared/filaments";
 import { BED_TYPES, DEFAULT_BED_TYPE, PrintSettingsSchema } from "@shared/print-settings";
 import { PLATE_COUNTS_AS } from "@shared/progress";
@@ -427,8 +427,9 @@ export const plateRoutes = new Hono()
     // Sendable from any status that has a sliced file: it is made ready again first.
     if (plate.status !== "ready") plate = await readyToSendAgain(plate);
     // A plate sliced for another nozzle comes back as "slicing" and goes on its own once sliced.
+    const warning = await sendWarning(plate, options).catch(() => null);
     await sendPlate(plate, options);
-    return c.json(await detail(plate.id));
+    return c.json({ ...(await detail(plate.id)), warning } satisfies SendResult);
   })
 
   /** Pause, resume or stop the plate that is on the printer now. */

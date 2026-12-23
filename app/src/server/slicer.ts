@@ -110,6 +110,13 @@ export function presetsFor(machine: string, engine: "bambu" | "orca") {
   return call<PresetsFor>(`/presets?machine=${encodeURIComponent(machine)}&engine=${engine}`, undefined, 60_000);
 }
 
+/** One stock preset with its inheritance resolved: every key it sets. */
+export function resolveStock(name: string, engine: "bambu" | "orca", vendor?: string) {
+  const q = new URLSearchParams({ name, engine });
+  if (vendor) q.set("vendor", vendor);
+  return call<{ base: string; values: Record<string, string | string[]> }>(`/preset?${q}`, undefined, 60_000);
+}
+
 export function estimate(file: string, presets?: Partial<Estimate["presets"]>) {
   return call<Estimate>("/estimate", {
     method: "POST",
@@ -158,10 +165,12 @@ export type SliceRequest = {
   engine?: "bambu" | "orca";
   process: string;
   filaments: string[];
+  /** Keys changed on each of `filaments` (same order): the printer's filament profile and colour. */
+  filamentOverrides?: Array<Record<string, string | string[]>>;
   /** The nozzle or toolhead it prints with (the printer's own index from 0); null for the default. */
   extruder?: number | null;
   bedType: string;
-  overrides: Record<string, string>;
+  overrides: Record<string, string | string[]>;
   arrange: boolean;
   output: string;
   /** Names the slice for GET /progress: "<plate id>:<revision>". */

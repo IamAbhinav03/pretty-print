@@ -1,4 +1,4 @@
-import { boolean, index, integer, jsonb, pgEnum, pgTable, real, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, real, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 // Relative, not "@shared/": drizzle-kit loads this file without the app's aliases.
 import type { SendInput } from "../../shared/api";
@@ -96,6 +96,9 @@ export const printers = pgTable("printers", {
   /** Where it comes on the Printers page, the same for everyone (0 first). Null: after the arranged ones, by name. */
   position: integer("position"),
   archivedAt: timestamp("archived_at", { withTimezone: true }),
+  /** Printers with the same group share one list of filament (or process) profiles; see printer_profiles. */
+  filamentGroup: uuid("filament_group").notNull().defaultRandom(),
+  processGroup: uuid("process_group").notNull().defaultRandom(),
   createdAt: created(),
 });
 
@@ -288,3 +291,56 @@ export type JobPart = typeof jobParts.$inferSelect;
 export type Plate = typeof plates.$inferSelect;
 export type PlatePart = typeof plateParts.$inferSelect;
 export type PlateObject = typeof plateObjects.$inferSelect;
+
+/**
+ * A printer's own filament or process profile: a stock slicer preset (`base`)
+ * and the keys changed on it. Shared by every printer whose filament_group
+ * (or process_group) is `groupId`. Plates keep the profile's name.
+ */
+export const printerProfiles = pgTable(
+  "printer_profiles",
+  {
+    id: id(),
+    groupId: uuid("group_id").notNull(),
+    kind: text("kind").$type<"filament" | "process">().notNull(),
+    name: text("name").notNull(),
+    base: text("base").notNull(),
+    overrides: jsonb("overrides").$type<Record<string, string | string[]>>().notNull().default({}),
+    filamentType: text("filament_type"),
+    /** The stock preset's filament_id ("GFA00"), cached to match AMS trays. */
+    filamentId: text("filament_id"),
+    isDefault: boolean("is_default").notNull().default(false),
+    createdAt: created(),
+  },
+  (t) => [unique("printer_profiles_name").on(t.groupId, t.kind, t.name)],
+);
+
+/** A colour of a filament profile, with the settings that replace the profile's for it. */
+export const profileColours = pgTable(
+  "profile_colours",
+  {
+    id: id(),
+    profileId: uuid("profile_id")
+      .notNull()
+      .references(() => printerProfiles.id, { onDelete: "cascade" }),
+    colourId: text("colour_id").notNull(),
+    overrides: jsonb("overrides").$type<Record<string, string | string[]>>().notNull().default({}),
+  },
+  (t) => [unique("profile_colours_colour").on(t.profileId, t.colourId)],
+);
+
+/** What an admin said is loaded in a printer's tray, over the automatic match. */
+export const printerTrayPicks = pgTable(
+  "printer_tray_picks",
+  {
+    printerId: uuid("printer_id")
+      .notNull()
+      .references(() => printers.id, { onDelete: "cascade" }),
+    tray: integer("tray").notNull(),
+    profileId: uuid("profile_id")
+      .notNull()
+      .references(() => printerProfiles.id, { onDelete: "cascade" }),
+    colourId: text("colour_id"),
+  },
+  (t) => [primaryKey({ columns: [t.printerId, t.tray] })],
+);
