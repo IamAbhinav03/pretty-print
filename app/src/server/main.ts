@@ -3,6 +3,7 @@ import { serve } from "@hono/node-server";
 import { app, zitadel } from "@server/app";
 import { onPrinterState, syncPrinterLinks } from "@server/bambu/monitor";
 import { startTracker } from "@server/bambu/tracker";
+import { startFilamentSense } from "@server/filament-sense";
 import { startRecorder } from "@server/history/recorder";
 import { ZitadelDown } from "@server/auth/zitadel";
 import { migrateAndSeed } from "@server/db/migrate";
@@ -56,6 +57,7 @@ if (process.env.SEED_DEMO === "1") {
 }
 
 startTracker();
+await startFilamentSense();
 await startRecorder();
 onPrinterState(() => announce("printers"));
 startTempHistory();

@@ -96,6 +96,11 @@ export const printers = pgTable("printers", {
   cameraUrl: secret("camera_url"),
   /** Where it comes on the Printers page, the same for everyone (0 first). Null: after the arranged ones, by name. */
   position: integer("position"),
+  /**
+   * Whether it says what filament is loaded (Bambu AMS, a U1's configured toolheads). Worked out once, from its
+   * first full report after it is set up, then kept. Null: not known yet.
+   */
+  reportsFilament: boolean("reports_filament"),
   archivedAt: timestamp("archived_at", { withTimezone: true }),
   /** Printers with the same group share one list of filament (or process) profiles; see printer_profiles. */
   filamentGroup: uuid("filament_group").notNull().defaultRandom(),

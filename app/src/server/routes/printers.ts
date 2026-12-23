@@ -51,6 +51,7 @@ import type {
   PrinterView,
 } from "@shared/api";
 import { FILAMENT_IDS } from "@shared/filaments";
+import { reportsFilamentOf, senseAgain } from "@server/filament-sense";
 import { BED_TYPES, DEFAULT_BED_TYPE, bedTypeOf, settingsFromPreset } from "@shared/print-settings";
 import {
   isAccent,
@@ -562,7 +563,7 @@ async function loadOptions(): Promise<PrintOptions> {
           mine: true,
           colours: x.colours.map((c) => c.colourId),
         })),
-        reportsFilament: p.link === "bambu",
+        reportsFilament: reportsFilamentOf(p),
         trays: [],
       };
     }),
@@ -778,6 +779,8 @@ export const printerRoutes = new Hono()
     const set: Partial<typeof printers.$inferInsert> = {
       host: input.host || null,
       port: input.port ?? null,
+      // Set up again: look again at whether it says what is loaded.
+      reportsFilament: null,
       // The page shows the address with its login hidden; sending that back means "keep the saved one".
       cameraUrl: !input.cameraUrl ? null : printer.cameraUrl && input.cameraUrl === maskUrl(printer.cameraUrl) ? printer.cameraUrl : input.cameraUrl,
     };
@@ -791,6 +794,7 @@ export const printerRoutes = new Hono()
       .set(set)
       .where(eq(printers.id, printer.id))
       .returning();
+    if (row) senseAgain(row);
     clearOptions();
     await syncPrinterLinks();
     announce("printers", "plates");

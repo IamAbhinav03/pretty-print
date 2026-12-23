@@ -1,0 +1,1 @@
+ALTER TABLE "printers" ADD COLUMN "reports_filament" boolean;

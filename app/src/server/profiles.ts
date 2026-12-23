@@ -19,6 +19,7 @@ import {
   type Printer,
 } from "@server/db/schema";
 import { HttpError } from "@server/http";
+import { reportsFilamentOf } from "@server/filament-sense";
 import { matchTray, trayLabel, type MatchProfile } from "@server/profile-match";
 import { resolveSlice, type SliceChoice } from "@server/profile-resolve";
 import { colourOf } from "@shared/filaments";
@@ -81,12 +82,17 @@ export async function groupView(groupId: string, kind: ProfileKind): Promise<Pro
   return { id: groupId, printers: rows };
 }
 
-/** The trays a Bambu printer reports as loaded now; none when it is offline or not a Bambu. */
-export function liveTrays(printer: Printer): AmsTray[] {
-  if (printer.link !== "bambu") return [];
+/**
+ * What a printer says is loaded now: a Bambu's AMS trays and spools, or a Klipper toolchanger's toolheads
+ * (a Snapmaker U1's filament set on the printer). None when it is offline.
+ */
+export function liveTrays(printer: Printer): Array<AmsTray & { label?: string }> {
   const link = getLink(printer.id);
-  if (!link || link.kind !== "bambu" || link.state.connection !== "online") return [];
-  return link.state.trays.filter((t) => t.type);
+  if (!link || link.state.connection !== "online") return [];
+  if (link.kind === "bambu") return link.state.trays.filter((t) => t.type);
+  return (link.state.toolheads ?? [])
+    .filter((h) => h.filament?.type)
+    .map((h) => ({ index: h.index, unit: -2, slot: h.index, extruder: h.index, type: h.filament!.type, colour: h.filament!.colour, infoIdx: null, label: `Toolhead ${h.index + 1}` }) as unknown as AmsTray & { label?: string });
 }
 
 export async function trayViewsFor(printer: Printer, filaments?: ProfileRow[]): Promise<TrayView[]> {
@@ -99,7 +105,7 @@ export async function trayViewsFor(printer: Printer, filaments?: ProfileRow[]): 
     const pick = picks.find((x) => x.tray === t.index);
     return {
       tray: t.index,
-      label: trayLabel(t),
+      label: t.label ?? trayLabel(t),
       type: t.type,
       colourHex: t.colour,
       infoIdx: t.infoIdx,
@@ -117,7 +123,7 @@ export async function printerProfilesView(printer: Printer): Promise<PrinterProf
   ]);
   return {
     printerCode: printer.code,
-    reportsFilament: printer.link === "bambu",
+    reportsFilament: reportsFilamentOf(printer),
     filamentGroup,
     processGroup,
     filaments: filaments.map(profileView),

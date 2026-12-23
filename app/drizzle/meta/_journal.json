@@ -78,6 +78,13 @@
       "when": 1798029896244,
       "tag": "0010_hard_nebula",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798030770578,
+      "tag": "0011_faulty_zaladane",
+      "breakpoints": true
     }
   ]
 }
