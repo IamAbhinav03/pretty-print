@@ -42,7 +42,7 @@ export type BedActions = { selectAll: () => void; arrange: () => void; undo: () 
 export function bedMenu(state: BedState, keys: Keys, act: BedActions): MenuEntry[] {
   return [
     { label: "Select all", icon: "check", keys: keys.all, onSelect: act.selectAll, disabled: state.objects === 0 && "Nothing on the plate yet" },
-    { label: "Auto-arrange", icon: "grip", onSelect: act.arrange, disabled: state.arrangeOff },
+    { label: "Auto-arrange", icon: "grip", keys: "A", onSelect: act.arrange, disabled: state.arrangeOff },
     { kind: "separator" },
     { label: "Undo", icon: "undo", keys: keys.undo, onSelect: act.undo, disabled: !state.canUndo },
     { label: "Redo", icon: "redo", keys: keys.redo, onSelect: act.redo, disabled: !state.canRedo },

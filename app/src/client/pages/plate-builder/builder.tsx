@@ -366,6 +366,8 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     } catch {}
   };
 
+  /** One auto-arrange at a time from the A key. */
+  const arranging = useRef(false);
   /** The printer's slicer's arranger through the server; if it can't, the arranger here does it. One undoable change either way. */
   const arrange = async () => {
     const key = tab;
@@ -454,6 +456,14 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     }
     else if (mod && key === "z" && !e.shiftKey) undo(tab);
     else if (mod && ((key === "z" && e.shiftKey) || key === "y")) redo(tab);
+    // A: auto-arrange with the spacing and turning set in its popup.
+    else if (!mod && !e.altKey && !e.shiftKey && key === "a") {
+      if (arrangeOff) toast.note(`Can't auto-arrange: ${arrangeOff.toLowerCase()}.`);
+      else if (!arranging.current) {
+        arranging.current = true;
+        void arrange().finally(() => (arranging.current = false));
+      }
+    }
     else if (e.key === "Escape" && tool) setTool(null);
     else if (e.key === "Escape" && picked.size) setSelected(new Set());
     else if (!mod && !e.altKey && !e.shiftKey && toolForKey(key)) {

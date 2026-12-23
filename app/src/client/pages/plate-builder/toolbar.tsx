@@ -149,7 +149,7 @@ function ArrangeButton({ off, slicer, turn, onTurn, spacing, onSpacing, run }: A
       <Popover.Trigger asChild>
         <button
           type="button"
-          title={off ? `Auto-arrange: ${off}` : "Auto-arrange. Lines everything up on the bed"}
+          title={off ? `Auto-arrange: ${off}` : "Auto-arrange (A). Lines everything up on the bed"}
           aria-disabled={Boolean(off) || undefined}
           onClick={(e) => off && e.preventDefault()}
           className={`${BUTTON} ${off ? OFF : "hover:bg-text/[0.06] active:bg-text/[0.1]"} ${open ? ON : ""}`}
