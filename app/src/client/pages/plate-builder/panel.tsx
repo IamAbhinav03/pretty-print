@@ -8,7 +8,7 @@ import { Select } from "@client/ui/select";
 import { useToast } from "@client/ui/toast";
 import type { PrintOptions, PrinterView } from "@shared/api";
 import { colourOf } from "@shared/filaments";
-import { NO_COLOUR_SETTINGS, colourLabel, hexOfColourId, loadedSpool, profileColourFor, settingsColourId } from "@shared/profile-colours";
+import { NO_COLOUR_SETTINGS, colourLabel, followedSpool, hexOfColourId, profileColourFor, settingsColourId } from "@shared/profile-colours";
 import { hasNozzleChoice, mm, nozzleBlock, nozzleChoices, nozzleNoun, sameNozzleSize } from "@shared/nozzles";
 import { BED_TYPES, BRIM_MODES, INFILL_PATTERNS, type PrintSettings } from "@shared/print-settings";
 
@@ -100,9 +100,10 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
   const chosenProfile = profiles.find((p) => p.name === choices.filamentPreset);
   // The colour settings follow the filament it really prints with: the spool loaded on the printer, unless picked by hand.
   const trays = printer.trays ?? [];
-  const spool = chosenProfile ? loadedSpool(trays, chosenProfile.name, colourId) : null;
+  // On a printer with several nozzles or toolheads, the spool on the one picked.
+  const spool = chosenProfile ? followedSpool(trays, choices.extruder, chosenProfile.name, colourId) : null;
   const spoolChoice = choices.spoolColourId ?? null;
-  const settingsFor = chosenProfile ? settingsColourId(spoolChoice, trays, chosenProfile.name, colourId) : null;
+  const settingsFor = chosenProfile ? settingsColourId(spoolChoice, trays, chosenProfile.name, colourId, choices.extruder) : null;
   const applied = chosenProfile?.colours && settingsFor ? profileColourFor(settingsFor, chosenProfile.colours) : null;
   const hasColours = Boolean(chosenProfile?.colours?.length);
   const filamentHint = !chosenProfile
@@ -110,7 +111,9 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
       ? `The ${printer.name} can't tell what is loaded: pick the profile of the ${material} on it.`
       : undefined
     : spool
-      ? `Matches the ${colourLabel(spool.colourId!)} spool in ${spool.label}.`
+      ? spool.colourId && spool.profileName === chosenProfile.name
+        ? `Matches the ${colourLabel(spool.colourId)} spool in ${spool.label}.`
+        : `Prints from the spool in ${spool.label}.`
       : undefined;
   const colourHint =
     spoolChoice === NO_COLOUR_SETTINGS
@@ -194,8 +197,8 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
             dots={[
               {
                 value: AUTO,
-                hex: spool ? hexOfColourId(spool.colourId) : null,
-                name: spool ? `The loaded spool: ${colourLabel(spool.colourId!)} (${spool.label})` : `Follow the loaded spool (none loaded: ${colourName})`,
+                hex: spool ? (spool.colourHex ?? hexOfColourId(spool.colourId)) : null,
+                name: spool ? `The loaded spool${spool.colourId ? `: ${colourLabel(spool.colourId)}` : ""} (${spool.label})` : `Follow the loaded spool (none loaded: ${colourName})`,
                 mark: "spool",
               },
               ...chosenProfile.colours!.map((id) => ({ value: id, hex: hexOfColourId(id), name: colourLabel(id) })),

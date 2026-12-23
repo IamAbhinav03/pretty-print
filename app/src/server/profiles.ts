@@ -143,17 +143,19 @@ export async function sliceChoiceFor(plate: {
   processPreset: string;
   filamentPreset: string;
   spoolColourId: string | null;
+  /** The nozzle or toolhead it prints with: following the spool means the one that feeds it. */
+  extruder?: number | null;
   material: string;
   colourName: string;
   settings: PrintSettings;
 }): Promise<SliceChoice> {
   const [processes, filaments] = await Promise.all([profilesOf(plate.printer.processGroup, "process"), profilesOf(plate.printer.filamentGroup, "filament")]);
   // The colour settings of the filament it really prints with: the loaded spool, unless the plate says otherwise.
-  const trays = plate.spoolColourId ? [] : (await trayViewsFor(plate.printer, filaments)).map((t) => ({ profileName: t.match?.profileName ?? null, colourId: t.match?.colourId ?? null }));
+  const trays = plate.spoolColourId ? [] : (await trayViewsFor(plate.printer, filaments)).map((t) => ({ profileName: t.match?.profileName ?? null, colourId: t.match?.colourId ?? null, extruder: t.extruder }));
   return resolveSlice({
     processName: plate.processPreset,
     filamentName: plate.filamentPreset,
-    colourId: settingsColourId(plate.spoolColourId, trays, plate.filamentPreset, colourOf(plate.material, plate.colourName)?.id ?? null),
+    colourId: settingsColourId(plate.spoolColourId, trays, plate.filamentPreset, colourOf(plate.material, plate.colourName)?.id ?? null, plate.extruder ?? null),
     processes,
     filaments,
     plateOverrides: toBambuOverrides(plate.settings),

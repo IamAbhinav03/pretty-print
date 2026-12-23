@@ -118,6 +118,18 @@ export function loadedSpool<T extends { profileName: string | null; colourId: st
   return best?.tray ?? ofProfile[0]!;
 }
 
+/**
+ * The spool a plate following the loaded spool prints from, on a printer with several nozzles or toolheads:
+ * only what feeds the one picked (`extruder`, the printer's own index) counts. Among those, the plate's profile
+ * as loadedSpool picks it; a toolhead holding a single spool is that spool whatever profile it matched. With no
+ * nozzle picked, or trays that do not say what they feed, every tray counts.
+ */
+export function followedSpool<T extends { profileName: string | null; colourId: string | null; extruder?: number | null }>(trays: readonly T[], extruder: number | null | undefined, filamentPreset: string, plateColourId: string | null): T | null {
+  const known = extruder != null && trays.some((t) => t.extruder != null);
+  const here = known ? trays.filter((t) => t.extruder === extruder) : trays;
+  return (filamentPreset ? loadedSpool(here, filamentPreset, plateColourId) : null) ?? (known && here.length === 1 ? here[0]! : null);
+}
+
 /** A plate's choice of colour settings: follow the loaded spool (null), a colour id, or none at all. */
 export const NO_COLOUR_SETTINGS = "none";
 
@@ -126,8 +138,8 @@ export const NO_COLOUR_SETTINGS = "none";
  * spool loaded on the printer (the filament it really prints with), falling
  * back to the plate's colour when none of its profile is loaded. Null: none.
  */
-export function settingsColourId(choice: string | null | undefined, trays: readonly { profileName: string | null; colourId: string | null }[], filamentPreset: string, plateColourId: string | null): string | null {
+export function settingsColourId(choice: string | null | undefined, trays: readonly { profileName: string | null; colourId: string | null; extruder?: number | null }[], filamentPreset: string, plateColourId: string | null, extruder: number | null = null): string | null {
   if (choice === NO_COLOUR_SETTINGS) return null;
   if (choice) return choice;
-  return loadedSpool(trays, filamentPreset, plateColourId)?.colourId ?? plateColourId;
+  return followedSpool(trays, extruder, filamentPreset, plateColourId)?.colourId ?? plateColourId;
 }

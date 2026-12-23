@@ -3,7 +3,7 @@ import { autoArrange } from "@shared/geometry/arrange";
 import { sameSize } from "@shared/nozzle-sizes";
 import { bestNozzle, hasNozzleChoice, loadedSizes, nozzleChoices, sizeDiffers } from "@shared/nozzles";
 import { BED_TYPES, BRIM_MODES, DEFAULT_SETTINGS, INFILL_PATTERNS, PrintSettingsSchema, SUPPORT_MODES, type PrintSettings } from "@shared/print-settings";
-import { NO_COLOUR_SETTINGS, hexOfColourId, loadedSpool, profileColourFor } from "@shared/profile-colours";
+import { NO_COLOUR_SETTINGS, followedSpool, hexOfColourId, profileColourFor } from "@shared/profile-colours";
 
 /*
  * Everything one plate's panel decides, apart from what is where on the bed.
@@ -73,14 +73,7 @@ export function trayProfile(printer: Printer, material: string, colourId: string
 export function modelColour(printer: Printer, choices: Pick<Choices, "filamentPreset" | "spoolColourId" | "extruder">, colourId: string | null, asked: string): string {
   const picked = choices.spoolColourId && choices.spoolColourId !== NO_COLOUR_SETTINGS ? hexOfColourId(choices.spoolColourId) : null;
   if (picked) return picked;
-  const trays = (printer.trays ?? []).filter((t) => t.colourHex);
-  if (choices.extruder !== null && trays.some((t) => t.extruder != null)) {
-    const onIt = trays.filter((t) => t.extruder === choices.extruder);
-    const match = choices.filamentPreset ? loadedSpool(onIt, choices.filamentPreset, colourId) : null;
-    const one = match ?? (onIt.length === 1 ? onIt[0] : null);
-    if (one?.colourHex) return one.colourHex;
-  }
-  const spool = choices.filamentPreset ? loadedSpool(trays, choices.filamentPreset, colourId) : null;
+  const spool = followedSpool((printer.trays ?? []).filter((t) => t.colourHex), choices.extruder, choices.filamentPreset, colourId);
   return spool?.colourHex ?? asked;
 }
 
