@@ -116,7 +116,7 @@ export function DataTable<T>({
             )}
             {subRows && <th className="w-8" aria-label="Open" />}
             {columns.map((c) => {
-              const on = sort?.key === c.sort;
+              const on = Boolean(sort && c.sort && sort.key === c.sort);
               return (
                 <th key={c.key} scope="col" className={`whitespace-nowrap px-3 py-2.5 font-semibold ${align(c.align)} ${c.wide ? "max-xl:hidden" : ""}`} style={{ width: c.width }} aria-sort={on ? (sort!.dir === "asc" ? "ascending" : "descending") : undefined}>
                   {c.sort && onSort ? (
