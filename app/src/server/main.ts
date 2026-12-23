@@ -5,6 +5,7 @@ import { onPrinterState, syncPrinterLinks } from "@server/bambu/monitor";
 import { startTracker } from "@server/bambu/tracker";
 import { migrateAndSeed } from "@server/db/migrate";
 import { announce } from "@server/events";
+import { startTempHistory } from "@server/links/temp-history";
 import { startSessionPruning } from "@server/http";
 import { resumeWeighing } from "@server/jobs";
 import { resumeSlicing } from "@server/plates";
@@ -32,6 +33,7 @@ if (process.env.SEED_DEMO === "1") {
 
 startTracker();
 onPrinterState(() => announce("printers"));
+startTempHistory();
 await syncPrinterLinks().catch((error) => console.error("[printers] could not start links:", error));
 
 const server = serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () => console.log(`[app] listening on :${port}`));

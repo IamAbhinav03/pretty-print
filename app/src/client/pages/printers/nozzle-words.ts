@@ -1,43 +1,7 @@
 import type { PrinterView } from "@shared/api";
 import { mm, nozzleChoices, sizeDiffers } from "@shared/nozzles";
 import type { PrinterState } from "@shared/printer-state";
-import { temperaturesOf, type TempReading } from "@shared/printer-temps";
-
-/** A temperature to show, with the nozzle's size when the printer reported it. */
-export type Reading = Omit<TempReading, "key"> & { key: string; kind: TempReading["key"]; size: number | null };
-
-/**
- * The temperatures to show. A toolchanger's nozzles are its toolheads, T1
- * to T4 (only H2 Bambus have a left and a right); `nozzles: false` leaves
- * the nozzles out, for where the toolhead cards already show them.
- */
-export function readingsOf(live: PrinterState, model: string, { nozzles = true }: { nozzles?: boolean } = {}): Reading[] {
-  const all = temperaturesOf(live, model);
-  const heads = live.toolheads ?? [];
-  const rest = all.filter((r) => r.key === "bed" || r.key === "chamber").map((r): Reading => ({ ...r, kind: r.key, size: null }));
-  if (!nozzles) return rest;
-  if (heads.length > 0) {
-    const tools = [...heads]
-      .sort((a, b) => a.index - b.index)
-      .flatMap((h): Reading[] => {
-        const reported = live.nozzles?.find((n) => n.id === h.index);
-        const now = h.temp ?? reported?.temp ?? null;
-        if (now == null || !Number.isFinite(now)) return [];
-        const target = h.target ?? reported?.target ?? null;
-        return [{ key: `t${h.index}`, kind: "nozzle", label: `T${h.index + 1}`, now: Math.round(now), target: target && target > 0 ? Math.round(target) : null, inUse: h.active, size: h.nozzle ?? reported?.diameter ?? null }];
-      });
-    return [...tools, ...rest];
-  }
-  const nozzleList = live.nozzles ?? [];
-  const sized = all
-    .filter((r) => r.key === "left" || r.key === "right" || r.key === "nozzle")
-    .map((r): Reading => {
-      const id = r.key === "left" ? 1 : 0;
-      const n = r.key === "nozzle" ? nozzleList[0] : nozzleList.find((x) => x.id === id);
-      return { ...r, kind: r.key, size: n?.diameter ?? null };
-    });
-  return [...sized, ...rest];
-}
+export { readingsOf, type Reading } from "@shared/printer-temps";
 
 /**
  * When the nozzle the printer reports is not the size it is set up (and

@@ -24,6 +24,7 @@ import { db } from "@server/db";
 import { plates, printers, type Printer } from "@server/db/schema";
 import { announce } from "@server/events";
 import { linkConfigured, linkKindOf } from "@server/links/config";
+import { tempHistoryOf } from "@server/links/temp-history";
 import { withCode } from "@server/ids";
 import { HttpError, adminOnly, body, notFound } from "@server/http";
 import { normaliseCode } from "@server/ids";
@@ -832,6 +833,17 @@ export const printerRoutes = new Hono()
    * and act on what it says, as if it were news. Waits a moment for the
    * answer so the page shows it at once.
    */
+  /** The last half hour of the printer's temperatures, for the graph on its page. */
+  .get("/:code/temps", async (c) => {
+    const [printer] = await db
+      .select({ id: printers.id })
+      .from(printers)
+      .where(eq(printers.code, normaliseCode(c.req.param("code"))))
+      .limit(1);
+    if (!printer) throw notFound();
+    return c.json(tempHistoryOf(printer.id));
+  })
+
   .post("/:code/sync", async (c) => {
     const [printer] = await db
       .select()

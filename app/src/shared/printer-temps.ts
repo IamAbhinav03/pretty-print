@@ -50,3 +50,53 @@ export function temperaturesOf(live: PrinterState, model: string): TempReading[]
 
 /** "218 / 220 °C", or "25 °C" with the heater off. */
 export const tempWords = (r: Pick<TempReading, "now" | "target">) => (r.target !== null ? `${r.now} / ${r.target} °C` : `${r.now} °C`);
+
+/** A temperature to show, with the nozzle's size when the printer reported it. */
+export type Reading = Omit<TempReading, "key"> & { key: string; kind: TempReading["key"]; size: number | null };
+
+/**
+ * The temperatures to show. A toolchanger's nozzles are its toolheads, T1
+ * to T4 (only H2 Bambus have a left and a right); `nozzles: false` leaves
+ * the nozzles out, for where the toolhead cards already show them.
+ */
+export function readingsOf(live: PrinterState, model: string, { nozzles = true }: { nozzles?: boolean } = {}): Reading[] {
+  const all = temperaturesOf(live, model);
+  const heads = live.toolheads ?? [];
+  const rest = all.filter((r) => r.key === "bed" || r.key === "chamber").map((r): Reading => ({ ...r, kind: r.key, size: null }));
+  if (!nozzles) return rest;
+  if (heads.length > 0) {
+    const tools = [...heads]
+      .sort((a, b) => a.index - b.index)
+      .flatMap((h): Reading[] => {
+        const reported = live.nozzles?.find((n) => n.id === h.index);
+        const now = h.temp ?? reported?.temp ?? null;
+        if (now == null || !Number.isFinite(now)) return [];
+        const target = h.target ?? reported?.target ?? null;
+        return [{ key: `t${h.index}`, kind: "nozzle", label: `T${h.index + 1}`, now: Math.round(now), target: target && target > 0 ? Math.round(target) : null, inUse: h.active, size: h.nozzle ?? reported?.diameter ?? null }];
+      });
+    return [...tools, ...rest];
+  }
+  const nozzleList = live.nozzles ?? [];
+  const sized = all
+    .filter((r) => r.key === "left" || r.key === "right" || r.key === "nozzle")
+    .map((r): Reading => {
+      const id = r.key === "left" ? 1 : 0;
+      const n = r.key === "nozzle" ? nozzleList[0] : nozzleList.find((x) => x.id === id);
+      return { ...r, kind: r.key, size: n?.diameter ?? null };
+    });
+  return [...sized, ...rest];
+}
+
+/** One moment of a printer's temperatures: when (ms), and each reading's key → [now, target or null]. */
+export type TempSample = { t: number; r: Record<string, [number, number | null]> };
+
+/** How often the server notes the temperatures, and how far back it keeps them. */
+export const TEMP_EVERY_MS = 2_000;
+export const TEMP_KEEP_MS = 30 * 60_000;
+
+/** A sample from a live state: every reading the printer sent, chamber included (the screen leaves out what it should not show). */
+export function sampleOf(live: PrinterState, t: number): TempSample | null {
+  const readings = readingsOf(live, "");
+  if (readings.length === 0) return null;
+  return { t, r: Object.fromEntries(readings.map((x) => [x.key, [x.now, x.target]])) };
+}

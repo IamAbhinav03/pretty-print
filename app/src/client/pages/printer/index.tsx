@@ -25,7 +25,7 @@ import { useMaintenance, usePrinterMenu } from "../printers/printer-menu";
 import { SyncButton } from "../printers/sync-button";
 import { SetUp, SetUpForm } from "../printers/set-up";
 import { PrinterTag, drawingOf } from "../printers/status";
-import { Temperatures } from "../printers/temps";
+import { TempPanel } from "../printers/temp-panel";
 import { ControlsSection } from "../printers/toolhead";
 import { Toolheads } from "../printers/toolheads";
 import { Trays } from "../printers/trays";
@@ -163,8 +163,7 @@ function Filament({ printer }: { printer: PrinterView }) {
   return (
     <section aria-label="Temperatures and filament" className="flex flex-col gap-4 border-t border-rule pt-4">
       <Heading>Temperatures</Heading>
-      {/* A toolchanger's cards show each toolhead's heat and size: the line keeps the bed and chamber. */}
-      <Temperatures live={online} model={printer.model} sizes nozzles={toolheads.length === 0} className="-mt-2" />
+      <TempPanel printer={printer} live={online} />
       {toolheads.length > 0 ? <Toolheads printer={printer} toolheads={toolheads} /> : online.trays.length > 0 ? <Trays trays={online.trays} using={online.trayNow} /> : null}
     </section>
   );

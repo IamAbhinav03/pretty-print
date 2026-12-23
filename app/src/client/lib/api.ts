@@ -43,6 +43,7 @@ import type {
 } from "@shared/api";
 import type { PrinterAction, PrinterControlInput, ToolheadInput } from "@shared/printer-controls";
 import type { PlateStatus, SettablePlateStatus } from "@shared/status";
+import type { TempSample } from "@shared/printer-temps";
 
 export const SIGN_IN_PATH = "/sign-in";
 
@@ -486,6 +487,19 @@ export const usePrinters = () =>
     queryKey: keys.printers,
     queryFn: () => request<PrinterView[]>("/printers"),
     refetchInterval: (q) => (q.state.data?.some((p) => p.configured && (!p.live || p.live.connection === "connecting")) ? 3_000 : 20_000),
+  });
+
+/**
+ * The last half hour of a printer's temperatures, fetched once; the graph adds
+ * the live readings to it from then on. Its own key, so the live-update
+ * stream's "printers" news does not fetch it again each second.
+ */
+export const useTempHistory = (code: string) =>
+  useQuery({
+    queryKey: ["temp-history", code],
+    queryFn: ({ signal }) => request<TempSample[]>(`/printers/${encodeURIComponent(code)}/temps`, { signal }),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
   });
 
 /** Put the printers in a new order, for everyone. Shows at once. */
