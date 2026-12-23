@@ -28,6 +28,8 @@ export type RunView = {
   /** Owners of the parts on the plate (portal runs); empty for outside runs. */
   /** `id` seeds their creature, as everywhere else in the app. */
   people: Array<{ id: string; code: string; name: string }>;
+  /** Portal runs: who sent the plate to the printer, when it is known. */
+  sentBy: { id: string; code: string; name: string } | null;
   printer: { code: string; name: string };
   filaments: RunFilament[];
   /** What the slicer predicted. */

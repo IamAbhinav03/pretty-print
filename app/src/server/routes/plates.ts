@@ -213,6 +213,7 @@ export const plateRoutes = new Hono()
         const { printer, colour } = resolved[i]!;
         const row = await insertPlate(tx, {
           ...afterSave(input),
+          ...(input.after === "send" ? { sentBy: admin.id } : {}),
           name: names[i]!,
           printerId: printer.id,
           createdBy: admin.id,
@@ -253,6 +254,7 @@ export const plateRoutes = new Hono()
   .put("/:code", async (c) => {
     const plate = await need(c);
     if (!editable(plate.status)) throw new HttpError(409, "It was taken apart, so it cannot be changed.");
+    const me = await viewer(c);
     const input = await body(c, PlateInput);
     if (input.after === "send" && plate.demo) throw new HttpError(409, DEMO_NEVER_SENT);
     const { printer, colour } = await resolvePlateInput(input);
@@ -271,6 +273,7 @@ export const plateRoutes = new Hono()
         .update(plates)
         .set({
           ...afterSave(input),
+          ...(input.after === "send" ? { sentBy: me.id } : {}),
           name,
           printerId: printer.id,
           processPreset: input.processPreset,
@@ -419,6 +422,7 @@ export const plateRoutes = new Hono()
   .post("/:code/slice", async (c) => {
     const plate = await need(c);
     const input = await body(c, Slice);
+    if (input?.send) await db.update(plates).set({ sentBy: (await viewer(c)).id }).where(eq(plates.id, plate.id));
     await startSlicing(plate, input?.send ?? null);
     return c.json(await detail(plate.id), 202);
   })
@@ -442,6 +446,7 @@ export const plateRoutes = new Hono()
   .post("/:code/send", async (c) => {
     let plate = await need(c);
     const options = await body(c, Send);
+    await db.update(plates).set({ sentBy: (await viewer(c)).id }).where(eq(plates.id, plate.id));
     // Sendable from any status that has a sliced file: it is made ready again first.
     if (plate.status !== "ready") plate = await readyToSendAgain(plate);
     // A plate sliced for another nozzle comes back as "slicing" and goes on its own once sliced.

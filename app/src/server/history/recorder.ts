@@ -83,6 +83,7 @@ async function openRun(printerId: string, state: PrinterState, action: Extract<R
       printerId,
       plateId: plate?.id ?? null,
       source: plate ? "portal" : "printer",
+      sentBy: plate?.sentBy ?? null,
       name: plate?.name ?? subtask,
       file: subtask,
       ...progressSet(action.progress),

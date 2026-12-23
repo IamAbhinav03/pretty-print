@@ -44,6 +44,18 @@ export function People({ people }: { people: RunView["people"] }) {
   );
 }
 
+export function SentBy({ run }: { run: RunView }) {
+  if (!run.sentBy) return <span className="whitespace-nowrap text-faint">{run.source === "printer" ? "On the printer" : "—"}</span>;
+  return (
+    <span className="flex items-center gap-2 whitespace-nowrap">
+      <span aria-hidden className="grid place-items-center rounded-full bg-card">
+        <Creature seed={run.sentBy.id} size={24} still />
+      </span>
+      <span className="max-w-[7rem] truncate">{run.sentBy.name}</span>
+    </span>
+  );
+}
+
 export function Filaments({ filaments }: { filaments: RunFilament[] }) {
   const known = filaments.filter((f) => f.type || f.colourHex);
   if (known.length === 0) return <span className="text-faint">—</span>;
@@ -123,6 +135,7 @@ export function historyColumns(now: number): Column<RunView>[] {
       ),
     },
     { key: "who", header: "Who", cell: (r) => <People people={r.people} /> },
+    { key: "sent", header: "Sent by", cell: (r) => <SentBy run={r} /> },
     {
       key: "printer",
       header: "Printer",

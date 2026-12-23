@@ -36,6 +36,7 @@ export function RunDrawer({ id, seed, onClose }: { id: string | null; seed?: Run
                 {run.printer.name}
               </Link>
             </Fact>
+            {run.source === "portal" && <Fact label="Sent by">{run.sentBy?.name ?? "—"}</Fact>}
             <Fact label="File">{run.file ? <span className="break-all font-mono text-[0.86rem]">{run.file}</span> : "—"}</Fact>
             <Fact label="Filament">
               <Filaments filaments={run.filaments} />

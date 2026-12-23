@@ -1,3 +1,4 @@
+import { alias } from "drizzle-orm/pg-core";
 import { and, desc, eq, gte, ilike, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -44,6 +45,7 @@ function whereOf(f: Filters) {
         ilike(printRuns.name, like),
         ilike(printRuns.file, like),
         ilike(plates.code, like),
+        sql`exists (select 1 from users su where su.id = ${printRuns.sentBy} and su.name ilike ${like})`,
         sql`exists (select 1 from plate_objects po join job_parts jp on jp.id = po.part_id join jobs j on j.id = jp.job_id join users u on u.id = j.owner_id where po.plate_id = ${printRuns.plateId} and u.name ilike ${like})`,
       ),
     );
@@ -53,7 +55,9 @@ function whereOf(f: Filters) {
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, "\\$&");
 
-type Row = { run: PrintRun; printer: { code: string; name: string }; plateCode: string | null };
+type Row = { run: PrintRun; printer: { code: string; name: string }; plateCode: string | null; sender: { id: string; code: string; name: string } | null };
+
+const senders = alias(users, "senders");
 
 async function peopleOf(plateIds: string[]) {
   const byPlate = new Map<string, Array<{ id: string; code: string; name: string }>>();
@@ -78,6 +82,7 @@ export function toRunView(row: Row, people: Array<{ id: string; code: string; na
     plateCode: row.plateCode,
     file: r.file,
     people,
+    sentBy: row.sender,
     printer: row.printer,
     filaments: r.filaments,
     gramsEstimated: r.gramsEstimated,
@@ -95,10 +100,11 @@ export function toRunView(row: Row, people: Array<{ id: string; code: string; na
 
 const select = () =>
   db
-    .select({ run: printRuns, printer: { code: printers.code, name: printers.name }, plateCode: plates.code })
+    .select({ run: printRuns, printer: { code: printers.code, name: printers.name }, plateCode: plates.code, sender: { id: senders.id, code: senders.code, name: senders.name } })
     .from(printRuns)
     .innerJoin(printers, eq(printers.id, printRuns.printerId))
-    .leftJoin(plates, eq(plates.id, printRuns.plateId));
+    .leftJoin(plates, eq(plates.id, printRuns.plateId))
+    .leftJoin(senders, eq(senders.id, printRuns.sentBy));
 
 export const historyRoutes = new Hono()
   .use(adminOnly)
