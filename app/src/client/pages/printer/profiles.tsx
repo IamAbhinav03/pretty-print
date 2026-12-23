@@ -1,0 +1,581 @@
+import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
+
+import { useMe, usePrinters } from "@client/lib/api";
+import {
+  useAddColour,
+  useAddProfile,
+  useDuplicateProfile,
+  usePatchProfile,
+  usePickTray,
+  usePrinterProfiles,
+  useRemoveColour,
+  useRemoveProfile,
+  useStockPresets,
+  useSyncProfiles,
+} from "@client/lib/profiles";
+import { Tag } from "@client/ui/badge";
+import { Button, IconButton } from "@client/ui/button";
+import { Checkbox } from "@client/ui/checkbox";
+import { useMenu, type MenuEntry } from "@client/ui/context-menu";
+import { anchorFor } from "@client/ui/context-menu-logic";
+import { SearchField } from "@client/ui/fields";
+import { Dialog } from "@client/ui/overlay";
+import { Select, Swatch } from "@client/ui/select";
+import { Skeleton } from "@client/ui/surface";
+import { Tabs } from "@client/ui/tabs";
+import { useToast } from "@client/ui/toast";
+import type { PrinterView } from "@shared/api";
+import type { PrinterProfiles, ProfileColourView, ProfileGroupView, ProfileKind, ProfileView, TrayView } from "@shared/profiles";
+
+import { ALL_COLOURS, colourById } from "./colours";
+import { ProfileEditor, type EditTarget } from "./profile-editor";
+
+const Heading = ({ children }: { children: string }) => <h3 className="m-0 text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-faint">{children}</h3>;
+
+const WORDS: Record<ProfileKind, { title: string; one: string }> = {
+  filament: { title: "Filament profiles", one: "filament profile" },
+  process: { title: "Process profiles", one: "process profile" },
+};
+
+type Confirm = { title: string; body: string; yes: string; run: () => Promise<unknown> };
+
+/**
+ * The printer's own filament and process profiles, under its drawing. Admins
+ * only. Each profile is a stock preset plus changes; filament profiles have
+ * colours with changes of their own. Printers synced together share a list.
+ */
+export function ProfileSections({ printer }: { printer: PrinterView }) {
+  const me = useMe().data;
+  const admin = me?.role === "admin";
+  const profiles = usePrinterProfiles(printer.code, admin);
+  const [editing, setEditing] = useState<EditTarget | null>(null);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const edit = (profile: ProfileView, colour?: ProfileColourView) => setEditing({ profile, colour, opened: Date.now() });
+
+  if (!admin) return null;
+  if (!profiles.data) {
+    return (
+      <div className="flex flex-col gap-3 border-t border-rule pt-4">
+        <Heading>Filament profiles</Heading>
+        {profiles.error ? <p className="m-0 text-[0.9rem] font-semibold text-back-deep">{profiles.error.message}</p> : <Skeleton className="h-24" />}
+      </div>
+    );
+  }
+  const data = profiles.data;
+  return (
+    <>
+      <KindSection kind="filament" printer={printer} data={data} onEdit={edit} onConfirm={setConfirm} />
+      {data.reportsFilament && data.trays.length > 0 && <LoadedNow printer={printer} data={data} />}
+      <KindSection kind="process" printer={printer} data={data} onEdit={edit} onConfirm={setConfirm} />
+      <ProfileEditor code={printer.code} target={editing} onClose={() => setEditing(null)} />
+      <ConfirmDialog confirm={confirm} onClose={() => setConfirm(null)} />
+    </>
+  );
+}
+
+function ConfirmDialog({ confirm, onClose }: { confirm: Confirm | null; onClose: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const yes = async () => {
+    if (!confirm) return;
+    setBusy(true);
+    try {
+      await confirm.run();
+      onClose();
+    } catch (e) {
+      toast.oops(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open={Boolean(confirm)}
+      onClose={onClose}
+      title={confirm?.title ?? ""}
+      footer={
+        <>
+          <Button onClick={onClose} autoFocus>
+            Keep it
+          </Button>
+          <Button kind="danger" icon="trash" busy={busy && "Removing"} onClick={() => void yes()}>
+            {confirm?.yes ?? "Remove"}
+          </Button>
+        </>
+      }
+    >
+      <p className="m-0 text-[0.95rem] leading-snug text-quiet">{confirm?.body}</p>
+    </Dialog>
+  );
+}
+
+/* ---------- one kind's section ---------- */
+
+function KindSection({
+  kind,
+  printer,
+  data,
+  onEdit,
+  onConfirm,
+}: {
+  kind: ProfileKind;
+  printer: PrinterView;
+  data: PrinterProfiles;
+  onEdit: (profile: ProfileView, colour?: ProfileColourView) => void;
+  onConfirm: (c: Confirm) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const list = kind === "filament" ? data.filaments : data.processes;
+  const group = kind === "filament" ? data.filamentGroup : data.processGroup;
+  const others = group.printers.filter((p) => p.code !== printer.code);
+  const words = WORDS[kind];
+
+  return (
+    <section aria-label={words.title} className="flex flex-col gap-3 border-t border-rule pt-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <Heading>{words.title}</Heading>
+          {others.length > 0 && <p className="m-0 mt-1 text-[0.84rem] text-quiet">Shared with {others.map((p) => p.name).join(", ")}</p>}
+        </div>
+        <IconButton size="s" icon="link" label={`Sync ${words.title.toLowerCase()} with other printers`} on={others.length > 0} onClick={() => setSyncing(true)} />
+      </div>
+
+      {list.length === 0 ? (
+        <p className="m-0 text-[0.9rem] leading-snug text-quiet">None added yet, so plates can use every stock {words.one} that fits this printer.</p>
+      ) : (
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          {list.map((p) => (
+            <ProfileRow key={p.id} code={printer.code} profile={p} onEdit={onEdit} onConfirm={onConfirm} />
+          ))}
+        </ul>
+      )}
+      <div>
+        <Button size="s" icon="plus" onClick={() => setAdding(true)}>
+          Add profile
+        </Button>
+      </div>
+      <AddDialog kind={kind} code={printer.code} list={list} open={adding} onClose={() => setAdding(false)} />
+      <SyncDialog kind={kind} printer={printer} group={group} open={syncing} onClose={() => setSyncing(false)} />
+    </section>
+  );
+}
+
+const hasChanges = (o: Record<string, unknown>) => Object.keys(o).length > 0;
+const stripPrinter = (name: string) => name.replace(/ @.*$/, "");
+
+function ProfileRow({ code, profile, onEdit, onConfirm }: { code: string; profile: ProfileView; onEdit: (profile: ProfileView, colour?: ProfileColourView) => void; onConfirm: (c: Confirm) => void }) {
+  const menu = useMenu();
+  const toast = useToast();
+  const duplicate = useDuplicateProfile(code);
+  const patch = usePatchProfile(code);
+  const remove = useRemoveProfile(code);
+  const addColour = useAddColour(code);
+  const removeColour = useRemoveColour(code);
+  const filament = profile.kind === "filament";
+
+  const items = (): MenuEntry[] => [
+    { label: "Edit settings", icon: "pencil", onSelect: () => onEdit(profile) },
+    {
+      label: "Duplicate",
+      icon: "clone",
+      onSelect: () => duplicate.mutate({ id: profile.id }, { onSuccess: (made) => toast.say(`Made ${made.name}.`), onError: (e) => toast.oops(e) }),
+    },
+    !filament &&
+      !profile.isDefault && {
+        label: "Make default",
+        icon: "star",
+        onSelect: () => patch.mutate({ id: profile.id, isDefault: true }, { onSuccess: () => toast.say(`New plates start on ${profile.name}.`), onError: (e) => toast.oops(e) }),
+      },
+    { kind: "separator" },
+    {
+      label: "Remove",
+      icon: "trash",
+      danger: true,
+      onSelect: () =>
+        onConfirm({
+          title: `Remove ${profile.name}?`,
+          body: `New plates can't pick it any more${profile.colours.length ? `, and its ${profile.colours.length === 1 ? "colour goes" : `${profile.colours.length} colours go`} with it` : ""}.`,
+          yes: "Remove",
+          run: () => remove.mutateAsync(profile.id).then(() => toast.say(`${profile.name} removed.`)),
+        }),
+    },
+  ];
+
+  const colourItems = (c: ProfileColourView): MenuEntry[] => {
+    const name = colourById(c.colourId)?.name ?? c.colourId;
+    const drop = () => removeColour.mutateAsync(c.id).then(() => toast.say(`${name} removed from ${profile.name}.`));
+    return [
+      { label: `Edit ${name} settings`, icon: "pencil", onSelect: () => onEdit(profile, c) },
+      {
+        label: `Remove ${name}`,
+        icon: "trash",
+        danger: true,
+        onSelect: () =>
+          hasChanges(c.overrides)
+            ? onConfirm({ title: `Remove ${name}?`, body: `Its own settings go, and ${name} prints with ${profile.name}'s values.`, yes: "Remove", run: drop })
+            : void drop().catch((e: unknown) => toast.oops(e)),
+      },
+    ];
+  };
+
+  const added = new Set(profile.colours.map((c) => c.colourId));
+  const left = ALL_COLOURS.filter((c) => !added.has(c.id));
+  const openMenu = (e: MouseEvent<HTMLButtonElement>) => menu.open(anchorFor(e.currentTarget.getBoundingClientRect()), items, { label: profile.name, from: e.currentTarget });
+
+  return (
+    <li {...menu.bind(items, { label: profile.name })} className="px flex flex-col gap-2 bg-well px-3 py-2.5 [--px-c:var(--color-rule)]">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" onClick={() => onEdit(profile)} className="min-w-0 cursor-pointer truncate text-left font-semibold hover:underline hover:underline-offset-2">
+              {profile.name}
+            </button>
+            {profile.isDefault && <Tag tone="flame">Default</Tag>}
+            {hasChanges(profile.overrides) && <Tag>Edited</Tag>}
+          </div>
+          {stripPrinter(profile.base) !== stripPrinter(profile.name) && <p className="m-0 mt-0.5 truncate text-[0.82rem] text-quiet">Based on {profile.base}</p>}
+        </div>
+        <IconButton size="s" icon="dots" label={`More for ${profile.name}`} onClick={openMenu} />
+      </div>
+      {filament && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {profile.colours.map((c) => {
+            const colour = colourById(c.colourId);
+            const name = colour?.name ?? c.colourId;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                {...menu.bind(() => colourItems(c), { label: `${profile.name} · ${name}` })}
+                onClick={() => onEdit(profile, c)}
+                title={`${name}${hasChanges(c.overrides) ? ", with its own settings" : ""}`}
+                aria-label={`${name} settings`}
+                className="relative grid size-8 cursor-pointer place-items-center rounded-[9px_4px_8px_5px/5px_8px_4px_9px] hover:bg-text/[0.06]"
+              >
+                <Swatch hex={colour?.hex} size={18} />
+                {hasChanges(c.overrides) && <span aria-hidden className="absolute right-0.5 top-0.5 size-2 rounded-full bg-flame shadow-[0_0_0_1.5px_var(--color-ink)]" />}
+              </button>
+            );
+          })}
+          {left.length > 0 && (
+            <Select
+              size="s"
+              hideLabel
+              label={`Add a colour to ${profile.name}`}
+              className="w-[9.5rem]"
+              value={null}
+              placeholder="+ Colour"
+              disabled={addColour.isPending}
+              onChange={(colourId) =>
+                addColour.mutate(
+                  { profileId: profile.id, colourId },
+                  {
+                    onSuccess: (made) => onEdit(profile, made),
+                    onError: (e) => toast.oops(e),
+                  },
+                )
+              }
+              options={left.map((c) => ({ value: c.id, label: c.name, lead: <Swatch hex={c.hex} /> }))}
+            />
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/* ---------- adding from stock ---------- */
+
+function AddDialog({ kind, code, list, open, onClose }: { kind: ProfileKind; code: string; list: ProfileView[]; open: boolean; onClose: () => void }) {
+  const stock = useStockPresets(code, open);
+  const add = useAddProfile(code);
+  const toast = useToast();
+  const [query, setQuery] = useState("");
+  const [material, setMaterial] = useState("all");
+  const bases = new Set(list.map((p) => p.base));
+
+  const rows = useMemo(() => {
+    if (!stock.data) return [];
+    if (kind === "filament") return stock.data.filaments.map((f) => ({ name: f.name, mine: f.mine, group: f.filamentType ?? "Other", hint: f.filamentType ?? "" }));
+    return [...stock.data.processes]
+      .sort((a, b) => Number(a.layerHeight ?? 99) - Number(b.layerHeight ?? 99) || a.name.localeCompare(b.name))
+      .map((p) => ({ name: p.name, mine: p.mine, group: "", hint: p.layerHeight ? `${Number(p.layerHeight).toFixed(2)} mm layers` : "" }));
+  }, [stock.data, kind]);
+  const materials = kind === "filament" ? [...new Set(rows.map((r) => r.group))].sort() : [];
+  const q = query.trim().toLowerCase();
+  const shown = rows.filter((r) => (material === "all" || r.group === material) && (!q || r.name.toLowerCase().includes(q)));
+
+  const pick = (name: string) =>
+    add.mutate(
+      { kind, base: name },
+      {
+        onSuccess: (made) => {
+          toast.say(`Added ${made.name}.`);
+          onClose();
+        },
+        onError: (e) => toast.oops(e),
+      },
+    );
+
+  return (
+    <Dialog open={open} onClose={onClose} wide title={`Add a ${WORDS[kind].one}`}>
+      <div className="flex flex-col gap-3">
+        <p className="m-0 text-[0.9rem] text-quiet">Pick a stock profile to start from. You can change its settings and name once it is added.</p>
+        <SearchField value={query} onChange={setQuery} placeholder="Search the profiles" />
+        {materials.length > 1 && <Tabs size="s" scroll label="Material" value={material} onChange={setMaterial} items={[{ value: "all", label: "All" }, ...materials.map((m) => ({ value: m, label: m }))]} />}
+        <div className="max-h-[min(52vh,26rem)] overflow-y-auto">
+          {stock.error ? (
+            <p className="m-0 text-[0.9rem] font-semibold text-back-deep">{stock.error.message}</p>
+          ) : !stock.data ? (
+            <Skeleton className="h-40" />
+          ) : shown.length === 0 ? (
+            <p className="m-0 py-6 text-center text-[0.9rem] text-quiet">Nothing matches.</p>
+          ) : (
+            <ul className="m-0 flex list-none flex-col p-0">
+              {shown.map((r) => {
+                const already = bases.has(r.name);
+                return (
+                  <li key={r.name}>
+                    <button
+                      type="button"
+                      disabled={already || add.isPending}
+                      onClick={() => pick(r.name)}
+                      className="swipe flex w-full cursor-pointer items-center gap-2.5 px-2.5 py-2 text-left disabled:cursor-not-allowed disabled:opacity-55"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[0.92rem] font-medium">{r.name}</span>
+                        {(r.hint || r.mine) && <span className="block text-[0.8rem] text-quiet">{[r.hint, r.mine ? "Set up by the makerspace" : ""].filter(Boolean).join(" · ")}</span>}
+                      </span>
+                      {already && <Tag>Added</Tag>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+/* ---------- syncing with other printers ---------- */
+
+function SyncDialog({ kind, printer, group, open, onClose }: { kind: ProfileKind; printer: PrinterView; group: ProfileGroupView; open: boolean; onClose: () => void }) {
+  const printers = usePrinters();
+  const sync = useSyncProfiles(printer.code);
+  const toast = useToast();
+  const members = group.printers.map((p) => p.code).filter((c) => c !== printer.code);
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const chosen = picked ?? new Set(members);
+  const others = (printers.data ?? []).filter((p) => p.code !== printer.code);
+  const why = (p: PrinterView): string | null =>
+    p.engine !== printer.engine ? "Sliced with another slicer" : p.machinePreset !== printer.machinePreset ? `A different printer or nozzle (${p.model}, ${p.nozzle} mm)` : null;
+  const close = () => {
+    setPicked(null);
+    onClose();
+  };
+  const save = () =>
+    sync.mutate(
+      { kind, printers: [...chosen] },
+      {
+        onSuccess: () => {
+          const names = others.filter((p) => chosen.has(p.code)).map((p) => p.name);
+          toast.say(names.length ? `${WORDS[kind].title} shared with ${names.join(", ")}.` : `${WORDS[kind].title} are the ${printer.name}'s own.`);
+          close();
+        },
+        onError: (e) => toast.oops(e),
+      },
+    );
+
+  return (
+    <Dialog
+      open={open}
+      onClose={close}
+      title={`Sync ${WORDS[kind].title.toLowerCase()}`}
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button kind="main" icon="check" busy={sync.isPending && "Saving"} onClick={save}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <p className="m-0 text-[0.9rem] leading-snug text-quiet">Synced printers share one list: a change on one shows on all. Profiles with the same name show once.</p>
+        {others.length === 0 ? (
+          <p className="m-0 text-[0.9rem] text-quiet">There are no other printers.</p>
+        ) : (
+          <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+            {others.map((p) => {
+              const reason = why(p);
+              const on = chosen.has(p.code);
+              return (
+                <li key={p.code} className="flex flex-col gap-0.5">
+                  <Checkbox
+                    showLabel
+                    label={p.name}
+                    checked={on}
+                    // One already synced can always be let go, even if it no longer fits.
+                    disabled={Boolean(reason) && !on}
+                    onChange={(next) => {
+                      const set = new Set(chosen);
+                      if (next) set.add(p.code);
+                      else set.delete(p.code);
+                      setPicked(set);
+                    }}
+                  />
+                  {reason && <span className="pl-[28px] text-[0.8rem] text-faint">{reason}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+/* ---------- what each tray matched ---------- */
+
+const HOW: Record<NonNullable<TrayView["match"]>["how"], string> = { picked: "picked", id: "by filament id", type: "by material and colour" };
+
+function LoadedNow({ printer, data }: { printer: PrinterView; data: PrinterProfiles }) {
+  const pickTray = usePickTray(printer.code);
+  const toast = useToast();
+  const [picking, setPicking] = useState<TrayView | null>(null);
+  return (
+    <section aria-label="Loaded now" className="flex flex-col gap-2">
+      <Heading>Loaded now</Heading>
+      <ul className="m-0 flex list-none flex-col divide-y divide-rule/70 p-0">
+        {data.trays.map((t) => {
+          const m = t.match;
+          const colour = m?.colourId ? colourById(m.colourId) : null;
+          return (
+            <li key={t.tray} className="flex items-center gap-2.5 py-1.5">
+              <span className="w-[4.5rem] flex-none font-mono text-[0.76rem] font-semibold text-quiet">{t.label}</span>
+              <Swatch hex={t.type ? t.colourHex : null} size={14} />
+              <span className="min-w-0 flex-1 truncate text-[0.88rem]">
+                {!t.type ? (
+                  <span className="text-faint">Empty</span>
+                ) : m ? (
+                  <>
+                    <span className="font-semibold">
+                      {m.profileName}
+                      {colour ? ` · ${colour.name}` : ""}
+                    </span>
+                    <span className="text-quiet"> · {HOW[m.how]}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="font-semibold">{t.type}</span>
+                    <span className="text-back-deep"> · No match</span>
+                  </>
+                )}
+              </span>
+              {t.type && m?.how === "picked" && (
+                <Button
+                  size="s"
+                  kind="ghost"
+                  busy={pickTray.isPending && pickTray.variables?.tray === t.tray && "Clearing"}
+                  onClick={() => pickTray.mutate({ tray: t.tray, clear: true }, { onError: (e) => toast.oops(e) })}
+                >
+                  Clear
+                </Button>
+              )}
+              {t.type && (
+                <Button size="s" kind="ghost" onClick={() => setPicking(t)}>
+                  Pick
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <PickTrayDialog printer={printer} data={data} tray={picking} onClose={() => setPicking(null)} />
+    </section>
+  );
+}
+
+/** "" in the colour select: the profile's own values, no colour's. */
+const PROFILE_VALUES = "-";
+
+function PickTrayDialog({ printer, data, tray, onClose }: { printer: PrinterView; data: PrinterProfiles; tray: TrayView | null; onClose: () => void }) {
+  const pickTray = usePickTray(printer.code);
+  const toast = useToast();
+  const [profileId, setProfileId] = useState<string | null>(null);
+  const [colourId, setColourId] = useState<string | null>(null);
+  const profile = data.filaments.find((p) => p.id === (profileId ?? tray?.match?.profileId));
+  const colour = colourId ?? (profile && profile.id === tray?.match?.profileId ? (tray.match.colourId ?? PROFILE_VALUES) : null);
+  const close = () => {
+    setProfileId(null);
+    setColourId(null);
+    onClose();
+  };
+  const save = () =>
+    tray &&
+    profile &&
+    pickTray.mutate(
+      { tray: tray.tray, profileId: profile.id, colourId: colour && colour !== PROFILE_VALUES ? colour : null },
+      {
+        onSuccess: () => {
+          toast.say(`${tray.label} uses ${profile.name} now.`);
+          close();
+        },
+        onError: (e) => toast.oops(e),
+      },
+    );
+  const body: ReactNode =
+    data.filaments.length === 0 ? (
+      <p className="m-0 text-[0.9rem] text-quiet">Add a filament profile first.</p>
+    ) : (
+      <div className="flex flex-col gap-4">
+        <p className="m-0 flex items-center gap-2 text-[0.9rem] text-quiet">
+          <Swatch hex={tray?.colourHex} />
+          {tray?.type ?? "Filament"} in {tray?.label}
+        </p>
+        <Select
+          label="Filament profile"
+          value={profile?.id ?? null}
+          placeholder="Pick a profile"
+          onChange={(id) => {
+            setProfileId(id);
+            setColourId(PROFILE_VALUES);
+          }}
+          options={data.filaments.map((p) => ({ value: p.id, label: p.name, hint: p.filamentType ?? undefined }))}
+        />
+        <Select
+          label="Colour"
+          value={colour}
+          locked={profile ? null : "Pick a profile first"}
+          onChange={setColourId}
+          options={[
+            { value: PROFILE_VALUES, label: "The profile's own values" },
+            ...(profile?.colours ?? []).map((c) => {
+              const known = colourById(c.colourId);
+              return { value: c.colourId, label: known?.name ?? c.colourId, lead: <Swatch hex={known?.hex} /> };
+            }),
+          ]}
+        />
+      </div>
+    );
+  return (
+    <Dialog
+      open={Boolean(tray)}
+      onClose={close}
+      title="What is in this slot?"
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button kind="main" icon="check" disabled={!profile} busy={pickTray.isPending && "Saving"} onClick={save}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      {body}
+    </Dialog>
+  );
+}

@@ -49,6 +49,22 @@ export function profilesOf(printer: Printer, material: string) {
   return printer.filaments.filter((p) => p.type === material).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
+/** The printer cannot say what is loaded (Moonraker, PrusaLink, none): its filament profile is picked by hand, never filled in. */
+export const mustPickFilament = (printer: Printer) => printer.reportsFilament === false;
+
+/** The profile a loaded tray of this material and colour matched, when the printer reports one it offers. */
+export function trayProfile(printer: Printer, material: string, colourId: string | null | undefined): string | null {
+  if (mustPickFilament(printer) || !colourId) return null;
+  const names = new Set(profilesOf(printer, material).map((p) => p.name));
+  return (printer.trays ?? []).find((t) => t.profileName && names.has(t.profileName) && t.colourId === colourId)?.profileName ?? null;
+}
+
+/** The profile a plate starts on: none where it must be picked, else what is loaded, else the best. */
+export function bestFilament(printer: Printer, material: string, colourId?: string | null): string {
+  if (mustPickFilament(printer)) return "";
+  return trayProfile(printer, material, colourId) ?? profilesOf(printer, material)[0]?.name ?? "";
+}
+
 /** A filament profile's name without the printer it is for: "Bambu PLA Basic @BBL H2C" → "Bambu PLA Basic". */
 export const profileLabel = (name: string) => name.replace(/ @.*$/, "");
 
@@ -152,13 +168,13 @@ function startPrinter(options: PrintOptions, pieces: Piece[]): Printer {
  * free and everything fits, their profile, filament, sheet and settings
  * (changes by hand included), each falling back on its own when stale.
  */
-export function startChoices(options: PrintOptions, material: string, pieces: Piece[], remembered: Remembered | null = null): Choices {
+export function startChoices(options: PrintOptions, material: string, pieces: Piece[], remembered: Remembered | null = null, colourId: string | null = null): Choices {
   const last = remembered ? options.find((p) => p.code === remembered.printerCode) : undefined;
   const printer = last && !last.maintenance && (last.canSend || !options.some((p) => p.canSend)) && fitsOn(last, pieces) ? last : startPrinter(options, pieces);
   const plain: Choices = {
     printerCode: printer.code,
     processPreset: printer.defaultProcess,
-    filamentPreset: profilesOf(printer, material)[0]?.name ?? "",
+    filamentPreset: bestFilament(printer, material, colourId),
     extruder: null,
     bedType: startBed(printer),
     settings: presetSettings(printer, printer.defaultProcess),
@@ -178,14 +194,17 @@ export function startChoices(options: PrintOptions, material: string, pieces: Pi
   };
   let next: Choices;
   if (last === printer) next = asWas;
-  else if (last) next = { ...onPrinter(asWas, last, printer, material), bedType: remembered.bedType };
+  else if (last) next = { ...onPrinter(asWas, last, printer, material, colourId), bedType: remembered.bedType };
   // Their printer is gone: their settings still come along, on the nearest profile.
   else next = { ...asWas, printerCode: printer.code, processPreset: nearestProcess(remembered.processPreset, printer), filamentPreset: "" };
   const own = filamentFor(printer.code);
   if (own) next = { ...next, filamentPreset: own };
-  if (!next.filamentPreset) next = { ...next, filamentPreset: plain.filamentPreset };
+  // What is loaded beats what was used last; a printer that cannot tell is always asked.
+  const loaded = trayProfile(printer, material, colourId);
+  if (loaded) next = { ...next, filamentPreset: loaded };
+  if (!next.filamentPreset || mustPickFilament(printer)) next = { ...next, filamentPreset: plain.filamentPreset };
   next = { ...next, extruder: remembered.extruders[printer.code] ?? null };
-  return settle(next, printer, material);
+  return settle(next, printer, material, colourId);
 }
 
 /* ---------- what the person used last ---------- */
@@ -293,10 +312,16 @@ export function choicesOf(plate: PlateDetail): Choices {
   };
 }
 
-/** The filament profile to use on `to`: the same one if it has it and it was picked on purpose, else its best. */
-function nearestFilament(current: string, from: Printer, to: Printer, material: string): string {
+/**
+ * The filament profile to use on `to`: none where it must be picked by hand;
+ * what is loaded there; the same one if it has it and it was picked on purpose; else its best.
+ */
+function nearestFilament(current: string, from: Printer, to: Printer, material: string, colourId: string | null): string {
+  if (mustPickFilament(to)) return "";
+  const loaded = trayProfile(to, material, colourId);
+  if (loaded) return loaded;
   const best = profilesOf(to, material)[0]?.name ?? "";
-  const picked = current !== "" && current !== profilesOf(from, material)[0]?.name;
+  const picked = current !== "" && current !== bestFilament(from, material, colourId);
   if (!picked) return best;
   const same = profilesOf(to, material).find((p) => p.name === current) ?? profilesOf(to, material).find((p) => profileLabel(p.name) === profileLabel(current));
   return same?.name ?? best;
@@ -306,13 +331,13 @@ function nearestFilament(current: string, from: Printer, to: Printer, material: 
  * The same choices on another printer, as near as its profiles allow. Changes
  * made by hand come along; untouched settings become the new profile's own.
  */
-export function onPrinter(choices: Choices, from: Printer, to: Printer, material: string): Choices {
+export function onPrinter(choices: Choices, from: Printer, to: Printer, material: string, colourId: string | null = null): Choices {
   const processPreset = nearestProcess(choices.processPreset, to);
   return {
     ...choices,
     printerCode: to.code,
     processPreset,
-    filamentPreset: nearestFilament(choices.filamentPreset, from, to, material),
+    filamentPreset: nearestFilament(choices.filamentPreset, from, to, material, colourId),
     // Another printer's nozzles are not these: its own default is picked once it is known.
     extruder: null,
     bedType: startBed(to),
@@ -329,12 +354,14 @@ export const startBed = (printer: Printer): string => (isBedSheet(printer.bedTyp
  * Choices with nothing the printer cannot show: a value a select does not
  * offer becomes the nearest one it does. Returns the same object when all is well.
  */
-export function settle(choices: Choices, printer: Printer, material: string): Choices {
+export function settle(choices: Choices, printer: Printer, material: string, colourId: string | null = null): Choices {
   const next = { ...choices };
   if (!printer.processes.includes(next.processPreset)) next.processPreset = nearestProcess(next.processPreset, printer);
   const profiles = profilesOf(printer, material);
   if (profiles.length > 0 && !profiles.some((p) => p.name === next.filamentPreset)) {
-    next.filamentPreset = profiles.find((p) => profileLabel(p.name) === profileLabel(next.filamentPreset))?.name ?? profiles[0]!.name;
+    const alike = next.filamentPreset ? profiles.find((p) => profileLabel(p.name) === profileLabel(next.filamentPreset))?.name : undefined;
+    // Where it must be picked, only the same profile under another name stands in; otherwise it waits to be picked.
+    next.filamentPreset = mustPickFilament(printer) ? (alike ?? "") : (alike ?? trayProfile(printer, material, colourId) ?? profiles[0]!.name);
   }
   if (!isBedSheet(next.bedType)) next.bedType = startBed(printer);
   const s = choices.settings;

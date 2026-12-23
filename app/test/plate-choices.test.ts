@@ -258,3 +258,38 @@ describe("the nozzle or toolhead", () => {
     expect(startChoices([p2s], "PLA", [], last).extruder).toBeNull();
   });
 });
+
+describe("printers that cannot say what is loaded", () => {
+  const blind = { ...u1, reportsFilament: false } as Printer;
+  it("start with no filament profile, even with one remembered, so it must be picked", () => {
+    expect(startChoices([blind], "PLA", []).filamentPreset).toBe("");
+    const last = remember(null, { ...startChoices([u1], "PLA", []), filamentPreset: "Generic PLA @System" }, "PLA");
+    expect(startChoices([blind], "PLA", [], last).filamentPreset).toBe("");
+  });
+  it("settling leaves it empty instead of filling in the best", () => {
+    const c = { ...startChoices([blind], "PLA", []), filamentPreset: "" };
+    expect(settle(c, blind, "PLA").filamentPreset).toBe("");
+    const picked = { ...c, filamentPreset: "Generic PLA @System" };
+    expect(settle(picked, blind, "PLA")).toBe(picked);
+  });
+  it("moving onto one clears the profile; moving off one keeps a pick the other printer has", () => {
+    expect(onPrinter(fresh(), p2s, blind, "PLA").filamentPreset).toBe("");
+    const picked = { ...startChoices([blind], "PLA", []), filamentPreset: "Bambu PLA Matte @System" };
+    expect(onPrinter(picked, blind, p2s, "PLA").filamentPreset).toBe("Bambu PLA Matte @BBL P2S");
+  });
+});
+
+describe("what is loaded picks the filament profile", () => {
+  const loaded = { ...p2s, reportsFilament: true, trays: [{ tray: 0, label: "AMS 1 · 1", type: "PLA", profileName: "Generic PLA @BBL P2S", colourId: "red" }] } as Printer;
+  it("a tray of the tab's material and colour wins over the best", () => {
+    expect(startChoices([loaded], "PLA", [], null, "red").filamentPreset).toBe("Generic PLA @BBL P2S");
+    expect(startChoices([loaded], "PLA", [], null, "blue").filamentPreset).toBe("Bambu PLA Basic @BBL P2S");
+  });
+  it("and over what was used last", () => {
+    const last = remember(null, { ...fresh(), filamentPreset: "Bambu PLA Matte @BBL P2S" }, "PLA");
+    expect(startChoices([loaded], "PLA", [], last, "red").filamentPreset).toBe("Generic PLA @BBL P2S");
+  });
+  it("moving onto the printer picks it too", () => {
+    expect(onPrinter(startChoices([u1], "PLA", []), u1, loaded, "PLA", "red").filamentPreset).toBe("Generic PLA @BBL P2S");
+  });
+});

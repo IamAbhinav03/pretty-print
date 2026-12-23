@@ -34,12 +34,13 @@ import { Card } from "@client/ui/surface";
 import { Tabs } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
 import { slicerName, type AfterSave, type ArrangeInput, type NewPlateInput, type PartView, type PlateDetail, type PrintOptions, type SendInput } from "@shared/api";
+import { colourOf } from "@shared/filaments";
 import { DEFAULT_PLATE_NAME, PLATE_NAME_MAX, tidyPlateName } from "@shared/plate-name";
 import type { SupportPaint } from "@shared/geometry/paint";
 import { matrixOf } from "@shared/geometry/placement";
 import type { Quat, Vec2 } from "@shared/geometry/types";
 
-import { loadRemembered, saveRemembered, startChoices, type Choices } from "./choices";
+import { loadRemembered, mustPickFilament, saveRemembered, startChoices, type Choices } from "./choices";
 import { cloneNumber, isExtra, orderCopies } from "./copies";
 import { useHistory } from "./use-history";
 import { bedMenu, keyWords, objectMenu } from "./menus";
@@ -52,7 +53,7 @@ import { PlateNews, SlicedPane, newsOf } from "./sliced-pane";
 import { Stage } from "./stage";
 import { Toolbar } from "./toolbar";
 import { toolForKey, toolInfo, type Tool } from "./tools";
-import { SendOptionsDialog, sliceAndSendWords } from "../plate/send";
+import { SendOptionsDialog, sliceAndSendWords, useSendWarning } from "../plate/send";
 import { cannotSend, printerProblem } from "../plate/words";
 import { SliceWord } from "../sliced/slicing-card";
 
@@ -136,6 +137,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
             t.material,
             t.parts.map((p) => ({ size: known.get(p.id)?.part.size ?? null, copies: typeof p.copies === "number" ? p.copies : p.copies.length })),
             remembered,
+            colourOf(t.material, t.colourName)?.id ?? null,
           ),
       ]),
     );
@@ -425,7 +427,11 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       if (l.copies.some((c) => !models[c.partId]) || checks[t.key]!.placed.length < l.copies.length) return "Loading the models.";
     }
     for (const t of list) if (checks[t.key]!.advice) return `${on(t.key)}${checks[t.key]!.advice}`;
-    for (const t of list) if (!choices[t.key]!.filamentPreset) return `${on(t.key)}Pick a filament profile under More settings.`;
+    for (const t of list) {
+      if (choices[t.key]!.filamentPreset) continue;
+      const p = printerOf(t.key);
+      return `${on(t.key)}${mustPickFilament(p) ? `The ${p.name} can't tell what is loaded: pick its filament profile.` : "Pick a filament profile."}`;
+    }
     return null;
   };
 
@@ -502,6 +508,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
 
   const slicePlate = useSlicePlate();
   const sendPlate = useSendPlate();
+  const warnAfterSend = useSendWarning();
   const renamePlate = useRenamePlate();
 
   /**
@@ -552,7 +559,12 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       // The printer gets its pictures from here, so they are drawn before anything goes to it.
       if (step.do !== "keep") await keepPicture(code, key);
       if (step.do === "slice") plate = await slicePlate.mutateAsync({ code, send: after === "send" ? send : undefined });
-      if (step.do === "send") plate = await sendPlate.mutateAsync({ code, ...send! });
+      if (step.do === "send") {
+        const sent = await sendPlate.mutateAsync({ code, ...send! });
+        // Gone already; the spool may have matched another profile or colour than it was sliced with.
+        warnAfterSend(sent);
+        plate = sent;
+      }
       done(key, plate, false);
     }
     await Promise.allSettled([...out].filter(([key]) => ["create", "update"].includes(steps.get(key)!.do)).map(([key, plate]) => keepPicture(plate.code, key)));
@@ -963,6 +975,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
               options={options}
               material={here.material}
               colourHex={here.colourHex}
+              colourName={here.colourName}
               printerView={printerView}
               printerViews={printers.data}
               // An edited plate keeps "no nozzle picked" until it moves printer; a new one gets the best.

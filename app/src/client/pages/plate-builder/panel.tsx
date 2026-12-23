@@ -5,10 +5,11 @@ import { NumberField, TextArea } from "@client/ui/fields";
 import { Select } from "@client/ui/select";
 import { useToast } from "@client/ui/toast";
 import type { PrintOptions, PrinterView } from "@shared/api";
+import { colourOf } from "@shared/filaments";
 import { BED_TYPES, BRIM_MODES, INFILL_PATTERNS, type PrintSettings } from "@shared/print-settings";
 
 import { pickable } from "./pickable";
-import { isCustom, onPrinter, profileLabel, profilesOf, qualityOf, settle, settleNozzle, withProfile, type Choices } from "./choices";
+import { isCustom, mustPickFilament, onPrinter, profileLabel, profilesOf, qualityOf, settle, settleNozzle, trayProfile, withProfile, type Choices } from "./choices";
 
 /** The Quality select's value while the settings differ from the profile's. Never stored. */
 const CUSTOM = "custom";
@@ -26,6 +27,8 @@ type Props = {
   /** The tab's material: it decides the filament profiles. */
   material: string;
   colourHex: string;
+  /** The tab's colour, by name ("Red"): the plate prints in it, so a profile's settings for it are used. */
+  colourName: string;
   /** The chosen printer as it is now (nozzles, what is loaded), once known: the nozzle is picked from it, out of sight. */
   printerView: PrinterView | undefined;
   /** Every printer as it is now, for each one's status in the list. */
@@ -60,11 +63,12 @@ function Section({ tone, title, children }: { tone: keyof typeof SECTION_TONE; t
 }
 
 /** How one plate prints, in sections: everything is in view, nothing folded away. */
-export function Panel({ options, material, colourHex, printerView, printerViews, pickNozzle, choices: asGiven, onChoose }: Props) {
+export function Panel({ options, material, colourHex, colourName, printerView, printerViews, pickNozzle, choices: asGiven, onChoose }: Props) {
   const toast = useToast();
   const printer = options.find((p) => p.code === asGiven.printerCode) ?? options[0]!;
   // A value no select offers (another printer's profile, an old plate's) shows as the nearest one it does, never blank.
-  const choices = settleNozzle(settle(asGiven, printer, material), printerView, material, colourHex, pickNozzle);
+  const colourId = colourOf(material, colourName)?.id ?? null;
+  const choices = settleNozzle(settle(asGiven, printer, material, colourId), printerView, material, colourHex, pickNozzle);
   useEffect(() => {
     if (choices !== asGiven) onChoose(choices);
   }, [choices, asGiven, onChoose]);
@@ -73,6 +77,20 @@ export function Panel({ options, material, colourHex, printerView, printerViews,
   const setting = (patch: Partial<PrintSettings>) => set({ settings: { ...choices.settings, ...patch } });
   const s = choices.settings;
   const profiles = profilesOf(printer, material);
+  const mustPick = mustPickFilament(printer);
+  const chosenProfile = profiles.find((p) => p.name === choices.filamentPreset);
+  const loaded = trayProfile(printer, material, colourId);
+  const loadedIn = loaded === choices.filamentPreset ? (printer.trays ?? []).find((t) => t.profileName === loaded && t.colourId === colourId)?.label : undefined;
+  const filamentHint = !chosenProfile
+    ? mustPick
+      ? `The ${printer.name} can't tell what is loaded: pick the profile of the ${material} on it.`
+      : undefined
+    : [
+        chosenProfile.colours ? (chosenProfile.colours.includes(colourId ?? "") ? `Uses ${colourName} settings.` : `No ${colourName} settings: uses the profile's own values.`) : null,
+        loadedIn ? `Matches what is in ${loadedIn}.` : null,
+      ]
+        .filter(Boolean)
+        .join(" ") || undefined;
   const custom = isCustom(choices, printer);
   const base = qualityOf(choices.processPreset);
   const pickProfile = (processPreset: string) => {
@@ -87,7 +105,7 @@ export function Panel({ options, material, colourHex, printerView, printerViews,
         <Select
           label="Printer"
           value={printer.code}
-          onChange={(code) => onChoose(onPrinter(choices, printer, options.find((p) => p.code === code)!, material))}
+          onChange={(code) => onChoose(onPrinter(choices, printer, options.find((p) => p.code === code)!, material, colourId))}
           options={options.map((p) => {
             const pick = pickable(p, printerViews?.find((v) => v.code === p.code));
             return { value: p.code, label: p.name, disabled: !pick.ok && p.code !== printer.code, hint: `${pick.words} · Bed ${p.bed.width} × ${p.bed.depth} mm, ${p.bed.height} mm tall` };
@@ -97,7 +115,9 @@ export function Panel({ options, material, colourHex, printerView, printerViews,
           <Select
             label="Filament profile"
             value={choices.filamentPreset || null}
-            placeholder="Pick a profile"
+            placeholder={mustPick ? "Pick the loaded filament's profile" : "Pick a profile"}
+            error={mustPick && !chosenProfile ? "Pick one to slice." : null}
+            hint={filamentHint}
             onChange={(filamentPreset) => set({ filamentPreset })}
             options={profiles.map((p) => ({ value: p.name, label: profileLabel(p.name), hint: p.mine ? "Set up by the makerspace" : undefined }))}
           />

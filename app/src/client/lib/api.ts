@@ -41,6 +41,7 @@ import type {
   QueueView,
   ResetPasswordInput,
   SendInput,
+  SendResult,
   SignInMode,
   SlicingView,
   Topic,
@@ -453,7 +454,7 @@ export const useRenamePlate = () =>
   usePlateChange(({ code, name }: { code: string; name: string }) => request<PlateDetail>(`/plates/${encodeURIComponent(code)}`, { method: "PATCH", json: { name } }));
 
 export const useSendPlate = () =>
-  usePlateChange(({ code, ...options }: { code: string } & SendInput) => request<PlateDetail>(`/plates/${encodeURIComponent(code)}/send`, { method: "POST", json: options }));
+  usePlateChange(({ code, ...options }: { code: string } & SendInput) => request<SendResult>(`/plates/${encodeURIComponent(code)}/send`, { method: "POST", json: options }));
 
 export const useControlPlate = () =>
   usePlateChange(({ code, action }: { code: string } & ControlInput) =>

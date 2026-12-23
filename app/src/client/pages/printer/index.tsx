@@ -31,6 +31,8 @@ import { Toolheads } from "../printers/toolheads";
 import { Trays } from "../printers/trays";
 import { jobShownOf, onlineOf } from "../printers/words";
 
+import { ProfileSections } from "./profiles";
+
 const Heading = ({ children }: { children: string }) => <h3 className="m-0 text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-faint">{children}</h3>;
 
 /** One printer: a big drawing (or its camera) on the left; its state, controls and connection on the right. */
@@ -127,16 +129,16 @@ function Printer({ printer }: { printer: PrinterView }) {
   );
 }
 
-/** The big drawing, or the camera in its place once someone asks for it. */
-/** The drawing, with the "Watch live" camera button over it, as on the old cards. */
+/** The drawing, with the "Watch live" camera button over it, and the printer's own profiles under it. */
 function Left({ printer }: { printer: PrinterView }) {
   return (
-    <div className="lg:sticky lg:top-6">
+    <div className="flex min-w-0 flex-col gap-6">
       <div className="ground px relative flex h-[320px] items-end justify-center overflow-hidden sm:h-[400px] lg:h-[430px]">
         <ArtFloor className="absolute inset-x-0 bottom-0 h-[24px] w-full" />
         <PrinterArt {...drawingOf(printer)} className="relative mb-[24px] !h-[260px] !w-[336px] sm:!h-[325px] sm:!w-[420px] lg:!h-[351px] lg:!w-[454px]" />
         {printer.configured && <LiveCamera key={`${printer.code}-${printer.host}`} printer={printer} />}
       </div>
+      <ProfileSections printer={printer} />
     </div>
   );
 }

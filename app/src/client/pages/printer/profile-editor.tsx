@@ -1,0 +1,263 @@
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+
+import { useResolvedPreset, usePatchColour, usePatchProfile } from "@client/lib/profiles";
+import { Button, IconButton } from "@client/ui/button";
+import { Checkbox } from "@client/ui/checkbox";
+import { SearchField, TextField, boxClass } from "@client/ui/fields";
+import { Dialog } from "@client/ui/overlay";
+import { Select, Swatch } from "@client/ui/select";
+import { Skeleton } from "@client/ui/surface";
+import { Tabs } from "@client/ui/tabs";
+import { useToast } from "@client/ui/toast";
+import { OTHERS, diffOverrides, fieldsOf, firstOf, isNumberText, isOn, isSplit, sameValue, tabsFor, writeAll, writeAt, type ProfileField } from "@shared/profile-fields";
+import type { Overrides, ProfileColourView, ProfileValue, ProfileView } from "@shared/profiles";
+
+import { colourById } from "./colours";
+
+/** What is being edited: a profile, or one colour of a filament profile. `opened` tells one opening from the next. */
+export type EditTarget = { profile: ProfileView; colour?: ProfileColourView; opened: number };
+
+/**
+ * The slicer-style settings box. A profile inherits from its stock preset; a
+ * colour inherits from that plus the profile's changes. Every field shows
+ * what it inherits, greyed, until it is changed; Save sends only the keys
+ * that differ from what it inherits.
+ */
+export function ProfileEditor({ code, target, onClose }: { code: string; target: EditTarget | null; onClose: () => void }) {
+  // Kept while the box animates away.
+  const last = useRef(target);
+  if (target) last.current = target;
+  const shown = last.current;
+  if (!shown) return null;
+  return <Editor key={`${shown.profile.id}-${shown.colour?.id ?? ""}-${shown.opened}`} code={code} target={shown} open={Boolean(target)} onClose={onClose} />;
+}
+
+function sameOverrides(a: Overrides, b: Overrides) {
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => sameValue(a[k], b[k]));
+}
+
+const badNumber = (f: ProfileField, v: ProfileValue | undefined) => f.kind === "number" && v !== undefined && [v].flat().some((x) => x !== "" && !isNumberText(x));
+
+function Editor({ code, target, open, onClose }: { code: string; target: EditTarget; open: boolean; onClose: () => void }) {
+  const { profile, colour } = target;
+  const kind = profile.kind;
+  const toast = useToast();
+  const resolved = useResolvedPreset(code, kind, profile.base, open);
+  const patchProfile = usePatchProfile(code);
+  const patchColour = usePatchColour(code);
+  const saving = patchProfile.isPending || patchColour.isPending;
+
+  const inherited = useMemo<Overrides>(() => (resolved.data ? (colour ? { ...resolved.data.values, ...profile.overrides } : resolved.data.values) : {}), [resolved.data, colour, profile.overrides]);
+  const own = colour ? colour.overrides : profile.overrides;
+  const [draft, setDraft] = useState<Overrides>(own);
+  const [name, setName] = useState(profile.name);
+  const tabs = tabsFor(kind);
+  const [tab, setTab] = useState<string>(tabs[0]!);
+  const [query, setQuery] = useState("");
+
+  const fields = useMemo(() => fieldsOf(kind, new Set([...Object.keys(inherited), ...Object.keys(draft)])), [kind, inherited, draft]);
+  const changed = (key: string) => key in draft && !sameValue(draft[key], inherited[key]);
+  const valueOf = (key: string): ProfileValue | undefined => (key in draft ? draft[key] : inherited[key]);
+
+  const set = (key: string, value: ProfileValue) => setDraft((d) => ({ ...d, [key]: value }));
+  const reset = (key: string) =>
+    setDraft((d) => {
+      const next = { ...d };
+      delete next[key];
+      return next;
+    });
+
+  const bad = fields.filter((f) => f.key in draft && badNumber(f, draft[f.key]));
+  const overrides = diffOverrides(inherited, draft);
+  const renamed = !colour && name.trim() !== profile.name;
+  const dirty = renamed || !sameOverrides(overrides, diffOverrides(inherited, own));
+  const colourName = colour ? (colourById(colour.colourId)?.name ?? colour.colourId) : null;
+  const title = colour ? `${profile.name} · ${colourName}` : profile.name;
+
+  const save = () => {
+    const done = {
+      onSuccess: () => {
+        toast.say(`Saved ${colour ? title : name.trim()}.`);
+        onClose();
+      },
+      onError: (e: unknown) => toast.oops(e),
+    };
+    if (colour) patchColour.mutate({ id: colour.id, overrides }, done);
+    else patchProfile.mutate({ id: profile.id, overrides, ...(renamed ? { name: name.trim() } : {}) }, done);
+  };
+
+  const q = query.trim().toLowerCase();
+  const shown = q ? fields.filter((f) => f.label.toLowerCase().includes(q) || f.key.toLowerCase().includes(q)) : fields.filter((f) => f.tab === tab);
+  const changedIn = (t: string) => fields.filter((f) => f.tab === t && changed(f.key)).length;
+  const count = Object.keys(overrides).length;
+  const row = (f: ProfileField) => <FieldRow key={f.key} field={f} value={valueOf(f.key)} inherited={inherited[f.key]} edited={f.key in draft} changed={changed(f.key)} onSet={(v) => set(f.key, v)} onReset={() => reset(f.key)} />;
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      wide
+      title={
+        <span className="inline-flex items-center gap-2.5">
+          {colour && <Swatch hex={colourById(colour.colourId)?.hex} size={20} />}
+          {title}
+        </span>
+      }
+      footer={
+        <>
+          <span className="mr-auto self-center text-[0.86rem] text-quiet">{count === 0 ? `Same as ${colour ? profile.name : "the stock profile"}` : `${count} changed`}</span>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            kind="main"
+            icon="check"
+            disabled={!dirty || bad.length > 0 || !resolved.data || (!colour && !name.trim())}
+            busy={saving && "Saving"}
+            onClick={save}
+            title={bad.length ? `${bad[0]!.label} needs a number.` : undefined}
+          >
+            Save
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        {colour ? (
+          <p className="m-0 text-[0.9rem] leading-snug text-quiet">
+            Starts from {profile.name}. What you change here is used only for {colourName} {profile.filamentType ?? "filament"}; everything else stays the profile's.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-1">
+            <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} error={name.trim() ? null : "Give it a name."} />
+            {profile.base !== profile.name && <p className="m-0 text-[0.84rem] text-quiet">Based on {profile.base}</p>}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <Tabs
+            size="s"
+            label="Settings"
+            value={q ? "" : tab}
+            onChange={(t) => {
+              setTab(t);
+              setQuery("");
+            }}
+            items={tabs.map((t) => ({ value: t, label: t, count: changedIn(t) || undefined }))}
+          />
+          <SearchField className="min-w-[12rem] flex-1" value={query} onChange={setQuery} placeholder="Search a setting" label="Search a setting" />
+        </div>
+
+        <div className="-mx-2 max-h-[min(56vh,32rem)] min-h-[16rem] overflow-y-auto px-2">
+          {resolved.error ? (
+            <p className="m-0 text-[0.9rem] font-semibold text-back-deep">{resolved.error.message}</p>
+          ) : !resolved.data ? (
+            <div className="flex flex-col gap-2" aria-busy aria-label="Loading the settings">
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <Skeleton key={i} className="h-9" />
+              ))}
+            </div>
+          ) : shown.length === 0 ? (
+            <p className="m-0 py-6 text-center text-[0.9rem] text-quiet">{q ? `No setting matches “${query.trim()}”.` : `This profile sets nothing under ${tab}.`}</p>
+          ) : q ? (
+            tabs
+              .filter((t) => shown.some((f) => f.tab === t))
+              .map((t) => (
+                <Group key={t} title={t}>
+                  {shown.filter((f) => f.tab === t).map(row)}
+                </Group>
+              ))
+          ) : (
+            <div className="flex flex-col">{shown.map(row)}</div>
+          )}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="mb-3">
+      <h4 className="m-0 mb-1 text-[0.74rem] font-semibold uppercase tracking-[0.06em] text-faint">{title}</h4>
+      <div className="flex flex-col">{children}</div>
+    </div>
+  );
+}
+
+const said = (v: string) => (v === "nil" ? "Not set" : v);
+
+/** One setting: its name, its box (or a box per extruder when they differ), and ↺ once changed. */
+function FieldRow({
+  field,
+  value,
+  inherited,
+  edited,
+  changed,
+  onSet,
+  onReset,
+}: {
+  field: ProfileField;
+  value: ProfileValue | undefined;
+  inherited: ProfileValue | undefined;
+  /** In the draft, even if it matches what it inherits (while typing). */
+  edited: boolean;
+  changed: boolean;
+  onSet: (v: ProfileValue) => void;
+  onReset: () => void;
+}) {
+  const id = useId();
+  const like = inherited ?? value;
+  const split = isSplit(value) || isSplit(inherited);
+  const others = field.tab === OTHERS;
+
+  const box = (text: string, placeholder: string, write: (t: string) => void, label: string, i?: number) => {
+    const bad = field.kind === "number" && text !== "" && !isNumberText(text);
+    const long = field.kind === "text" && (text.length > 48 || text.includes("\n") || placeholder.length > 48 || placeholder.includes("\n"));
+    const common = {
+      id: i === undefined ? id : `${id}-${i}`,
+      "aria-label": label,
+      "aria-invalid": bad || undefined,
+      value: text,
+      placeholder,
+    };
+    const look = `${boxClass(bad)} min-w-0 w-full px-2.5 text-[0.9rem] ${field.kind === "number" ? "tnum" : ""} ${others ? "font-mono text-[0.82rem]" : ""}`;
+    return long ? (
+      <textarea key={common.id} {...common} rows={3} className={`${look} resize-y py-1.5 font-mono text-[0.8rem] leading-snug`} onChange={(e) => write(e.target.value)} />
+    ) : (
+      <input key={common.id} {...common} inputMode={field.kind === "number" ? "decimal" : undefined} className={`${look} h-9`} onChange={(e) => write(e.target.value)} />
+    );
+  };
+
+  let control: ReactNode;
+  if (field.kind === "bool") {
+    control = <Checkbox checked={isOn(firstOf(value))} label={field.label} onChange={(next) => onSet(writeAll(like, next ? "1" : "0"))} />;
+  } else if (field.kind === "enum") {
+    const now = firstOf(value);
+    const options = [...(field.options ?? [])];
+    if (now && !options.some((o) => o.value === now)) options.push({ value: now, label: now });
+    control = <Select size="s" hideLabel label={field.label} value={now || null} onChange={(v) => onSet(writeAll(like, v))} options={options} />;
+  } else if (split) {
+    const from = (Array.isArray(inherited) ? inherited : (value as string[])) ?? [];
+    const list = edited && Array.isArray(value) ? value : from;
+    control = (
+      <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.min(list.length, 4)}, minmax(0, 1fr))` }}>
+        {list.map((x, i) => box(edited ? x : "", said(from[i] ?? ""), (t) => onSet(writeAt(list, i, t === "" ? (from[i] ?? "") : t)), `${field.label}, extruder ${i + 1}`, i))}
+      </div>
+    );
+  } else {
+    control = box(edited ? firstOf(value) : "", said(firstOf(inherited)), (t) => (t === "" ? onReset() : onSet(writeAll(like, t))), field.label);
+  }
+
+  return (
+    <div className={`grid grid-cols-[minmax(0,1fr)_minmax(0,15rem)_2rem] items-center gap-3 border-l-[3px] py-1 pl-3 ${changed ? "border-flame" : "border-transparent"}`}>
+      <label htmlFor={field.kind === "bool" || field.kind === "enum" ? undefined : split ? `${id}-0` : id} className="min-w-0">
+        <span className={`block truncate text-[0.9rem] ${others ? "font-mono text-[0.82rem]" : "font-medium"} ${changed ? "font-semibold text-text" : ""}`} title={field.key}>
+          {field.label}
+        </span>
+        {field.unit && <span className="text-[0.78rem] text-faint">{field.unit}</span>}
+      </label>
+      <div className="min-w-0">{control}</div>
+      {changed ? <IconButton size="s" icon="undo" label={`Back to ${inherited === undefined ? "not set" : said(firstOf(inherited))}`} onClick={onReset} /> : <span />}
+    </div>
+  );
+}

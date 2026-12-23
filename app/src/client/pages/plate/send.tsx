@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 
-import { useMe, useSendPlate } from "@client/lib/api";
+import { useMe, useSendPlate, useSlicePlate } from "@client/lib/api";
 import { Button } from "@client/ui/button";
 import { Checkbox } from "@client/ui/checkbox";
 import { cheerBuddy, sadBuddy } from "@client/ui/creature";
@@ -9,7 +9,7 @@ import { FilamentChip } from "@client/ui/part-thumb";
 import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
 import { Swatch } from "@client/ui/select";
 import { useToast } from "@client/ui/toast";
-import type { PlateView, PrinterView, SendInput } from "@shared/api";
+import type { PlateView, PrinterView, SendInput, SendResult } from "@shared/api";
 import { nozzleCount, sendProblem } from "@shared/nozzles";
 import { family } from "@shared/tray-match";
 
@@ -228,6 +228,23 @@ export const sliceAndSendWords = (printerName: string) => ({
 });
 
 /**
+ * After a send: the server may say the spool in the tray matched another
+ * filament profile or colour than the plate was sliced with. The print has
+ * gone; this offers to slice it again.
+ */
+export function useSendWarning() {
+  const toast = useToast();
+  const slice = useSlicePlate();
+  return (result: Pick<SendResult, "code" | "name" | "warning">) => {
+    if (!result.warning) return;
+    toast.warn(result.warning, {
+      label: "Slice again",
+      run: () => slice.mutate({ code: result.code }, { onSuccess: () => toast.say(`Slicing ${result.name} again.`), onError: (e) => toast.oops(e) }),
+    });
+  };
+}
+
+/**
  * The last look before a ready plate goes to its printer. The server has
  * the final word (a demo plate was never sliced, a printer may be away),
  * and what it says shows here. A plate without its printer pictures gets
@@ -236,6 +253,7 @@ export const sliceAndSendWords = (printerName: string) => ({
 export function SendDialog({ plate, printer, open, onClose }: { plate: PlateView; printer: PrinterView | undefined; open: boolean; onClose: () => void }) {
   const toast = useToast();
   const send = useSendPlate();
+  const warn = useSendWarning();
   const [drawing, setDrawing] = useState(false);
   const name = plate.printer.name;
 
@@ -249,9 +267,10 @@ export function SendDialog({ plate, printer, open, onClose }: { plate: PlateView
     setDrawing(false);
     // A promise, not mutate's callbacks: once the plate turns to "sending" this dialog goes away.
     return send.mutateAsync({ code: plate.code, ...options }).then(
-      () => {
+      (result) => {
         cheerBuddy();
         toast.say(`${plate.code} is on its way to the ${name}.`);
+        warn(result);
         onClose();
       },
       (error: unknown) => {

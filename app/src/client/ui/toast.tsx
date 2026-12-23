@@ -5,7 +5,9 @@ import { BUSY_EVENT } from "@client/lib/api";
 
 import { PixelIcon } from "./pixel/icons";
 
-type Toast = { id: number; text: string; kind: "good" | "bad" | "info" };
+/** A button on a toast, for the one thing to do about it ("Slice again"). */
+export type ToastAction = { label: string; run: () => void };
+type Toast = { id: number; text: string; kind: "good" | "bad" | "info"; action?: ToastAction };
 type Api = {
   /** Good news. */
   say: (text: string) => void;
@@ -13,6 +15,8 @@ type Api = {
   oops: (what: unknown) => void;
   /** Plain news. */
   note: (text: string) => void;
+  /** A heads-up with something to do about it: stays a while longer, with its button. */
+  warn: (text: string, action?: ToastAction) => void;
 };
 
 const Context = createContext<Api | null>(null);
@@ -22,17 +26,18 @@ export function Toaster({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const count = useRef(0);
 
-  const push = useCallback((text: string, kind: Toast["kind"]) => {
+  const push = useCallback((text: string, kind: Toast["kind"], action?: ToastAction) => {
     count.current += 1;
     const id = count.current;
-    setToasts((list) => [...list.slice(-2), { id, text, kind }]);
-    setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), Math.max(3500, text.length * 70));
+    setToasts((list) => [...list.slice(-2), { id, text, kind, action }]);
+    setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), Math.max(action ? 12000 : 3500, text.length * 70));
   }, []);
 
   const api = useMemo<Api>(
     () => ({
       say: (text) => push(text, "good"),
       note: (text) => push(text, "info"),
+      warn: (text, action) => push(text, "info", action),
       oops: (what) => push(what instanceof Error ? what.message : String(what), "bad"),
     }),
     [push],
@@ -56,16 +61,16 @@ export function Toaster({ children }: { children: ReactNode }) {
       <div aria-live="polite" className="pointer-events-none fixed left-1/2 top-[4.5rem] z-[60] flex w-[min(26rem,calc(100vw-2.5rem))] -translate-x-1/2 flex-col items-center gap-2.5 sm:top-5">
         <AnimatePresence initial={false}>
           {toasts.map((t) => (
-            <motion.button
+            <motion.div
               layout
               key={t.id}
-              type="button"
+              role={t.action ? "status" : "button"}
               onClick={() => setToasts((list) => list.filter((x) => x.id !== t.id))}
               initial={{ y: -24, opacity: 0, scale: 0.96 }}
               animate={{ y: 0, opacity: 1, scale: 1 }}
               exit={{ y: -16, opacity: 0, transition: { duration: 0.15 } }}
               transition={{ type: "spring", stiffness: 480, damping: 30 }}
-              className="px pointer-events-auto flex w-full items-start gap-3 bg-card px-4 py-3 text-left text-[0.92rem] font-medium leading-snug text-text [--px-b:2px] [--px-c:var(--color-ink)] [--px-d:4px] [--px-dc:var(--color-ink)] [--px-r:12px]"
+              className="px pointer-events-auto flex w-full cursor-pointer items-start gap-3 bg-card px-4 py-3 text-left text-[0.92rem] font-medium leading-snug text-text [--px-b:2px] [--px-c:var(--color-ink)] [--px-d:4px] [--px-dc:var(--color-ink)] [--px-r:12px]"
               style={{ rotate: `${t.id % 2 ? -0.8 : 0.6}deg` }}
             >
               <span
@@ -73,8 +78,23 @@ export function Toaster({ children }: { children: ReactNode }) {
               >
                 <PixelIcon name={t.kind === "bad" ? "x" : t.kind === "good" ? "check" : "info"} size={14} weight={3} />
               </span>
-              <span className="min-w-0 flex-1">{t.text}</span>
-            </motion.button>
+              <span className="min-w-0 flex-1">
+                {t.text}
+                {t.action && (
+                  <button
+                    type="button"
+                    className="mt-1.5 block cursor-pointer font-semibold text-link underline underline-offset-2"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setToasts((list) => list.filter((x) => x.id !== t.id));
+                      t.action!.run();
+                    }}
+                  >
+                    {t.action.label}
+                  </button>
+                )}
+              </span>
+            </motion.div>
           ))}
         </AnimatePresence>
       </div>
