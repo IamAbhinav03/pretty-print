@@ -6,7 +6,8 @@ import { HttpError } from "@server/http";
 import { isUniqueViolation, withCode } from "@server/ids";
 import type { Role } from "@shared/api";
 
-import type { ZitadelUser } from "./zitadel";
+/** Who Zitadel says signed in. */
+export type ZitadelUser = { id: string; email: string; name: string };
 
 /**
  * Our row for someone Zitadel just vouched for. Found by their Zitadel id;

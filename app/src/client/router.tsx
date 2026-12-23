@@ -99,7 +99,6 @@ function Lost() {
 }
 
 const SignIn = lazy(() => import("@client/pages/sign-in"));
-const ResetPassword = lazy(() => import("@client/pages/sign-in/reset"));
 const Print = lazy(() => import("@client/pages/print"));
 const Queue = lazy(() => import("@client/pages/queue"));
 const AllPrints = lazy(() => import("@client/pages/all-prints"));
@@ -118,7 +117,6 @@ export const router = createBrowserRouter([
     element: <Root />,
     children: [
       { path: SIGN_IN_PATH, element: <SignIn /> },
-      { path: "/reset-password", element: <ResetPassword /> },
       {
         element: <SignedIn />,
         children: [

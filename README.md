@@ -99,7 +99,7 @@ cp .env.example .env        # change POSTGRES_PASSWORD, and set APP_ENCRYPTION_K
 docker compose up -d --build
 ```
 
-Open **http://&lt;this-machine-ip&gt;:3000** and sign in as one of the seeded accounts. With no Zitadel settings there are no passwords: you pick *Makerspace Admin* or *Guest Member*. For real email and password sign-in, set up Zitadel (see SECURITY.md); then only that sign-in exists.
+Open **http://&lt;this-machine-ip&gt;:3000** and sign in as one of the seeded accounts. With no Zitadel settings there are no passwords: you pick *Makerspace Admin* or *Guest Member*. For real sign-in (Google, passwords and the rest, on Zitadel's own login page), set up Zitadel (see SECURITY.md); then only that sign-in exists.
 
 > [!NOTE]
 > Bambu Studio's Linux build is x86_64 only. On Apple Silicon, Docker emulates the slicer container. It works, but slices are slower than on an x86 server.

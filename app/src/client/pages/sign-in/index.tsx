@@ -8,7 +8,7 @@ import { SignInCard, SignInFrame } from "./frame";
 
 // Each in its own chunk: with Zitadel set up, the account picker is never downloaded.
 const PickSignIn = lazy(() => import("./pick"));
-const PasswordSignIn = lazy(() => import("./password"));
+const ZitadelSignIn = lazy(() => import("./zitadel"));
 
 /** Where to go after signing in: a path on this site, never "//elsewhere.com", "/\\elsewhere.com" or a full address. */
 export function safeNext(next: string | null) {
@@ -37,18 +37,5 @@ export default function SignIn() {
       </SignInFrame>
     );
   }
-  return mode.data.mode === "zitadel" ? (
-    <PasswordSignIn next={next} ranOut={ranOut} google={mode.data.google ? { problem: GOOGLE_PROBLEM[params.get("google") ?? ""] ?? null } : null} />
-  ) : (
-    <PickSignIn next={next} ranOut={ranOut} />
-  );
+  return mode.data.mode === "zitadel" ? <ZitadelSignIn next={next} ranOut={ranOut} error={params.get("error")} /> : <PickSignIn next={next} ranOut={ranOut} />;
 }
-
-/** Why a Google sign-in came back without signing in, from ?google= on the way back. */
-const GOOGLE_PROBLEM: Record<string, string> = {
-  failed: "Signing in with Google did not work. Try again.",
-  again: "That Google sign-in was not started here, or took too long. Try again.",
-  down: "The sign-in service is not answering. Try again in a minute.",
-  unverified: "Google has not confirmed that email address, so it cannot be used here.",
-  "no-access": "Your account has no access to Pretty Print yet. Ask an admin to add you.",
-};

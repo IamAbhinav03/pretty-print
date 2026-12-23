@@ -76,22 +76,16 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-0}
       # How long a sign-in lasts, in hours, counted from signing in.
       SESSION_HOURS: ${SESSION_HOURS:-24}
-      # Sign-in through Zitadel (see SECURITY.md). Leave all of these empty for
-      # the test sign-in (pick an account). Set all of them for email and
-      # password; half set, the app refuses to start.
+      # Sign-in on Zitadel's own login page (see SECURITY.md). Leave these
+      # empty for the test sign-in (pick an account). Set all four for
+      # Zitadel; half set, the app refuses to start.
       ZITADEL_URL: ${ZITADEL_URL:-}
-      ZITADEL_TOKEN: ${ZITADEL_TOKEN:-}
-      ZITADEL_TOKEN_FILE: ${ZITADEL_TOKEN_FILE:-}
+      ZITADEL_CLIENT_ID: ${ZITADEL_CLIENT_ID:-}
       ZITADEL_PROJECT_ID: ${ZITADEL_PROJECT_ID:-}
-      ZITADEL_INSTANCE_HOST: ${ZITADEL_INSTANCE_HOST:-}
-      ZITADEL_ADMIN_ROLE: ${ZITADEL_ADMIN_ROLE:-}
-      ZITADEL_GOOGLE_IDP_ID: ${ZITADEL_GOOGLE_IDP_ID:-}
-      ZITADEL_GOOGLE_DOMAINS: ${ZITADEL_GOOGLE_DOMAINS:-}
       APP_URL: ${APP_URL:-}
+      ZITADEL_ADMIN_ROLE: ${ZITADEL_ADMIN_ROLE:-}
     volumes:
       - appdata:/data
-      # The token file the bundled Zitadel writes on first start (profile "zitadel").
-      - zitadel-bootstrap:/zitadel:ro
       - models:/models
     ports:
       - "${PORT:-3000}:3000"

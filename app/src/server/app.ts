@@ -9,7 +9,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { streamSSE } from "hono/streaming";
 
 import { zitadelConfig } from "@server/auth/config";
-import { Zitadel } from "@server/auth/zitadel";
+import { Oidc } from "@server/auth/oidc";
 import { db } from "@server/db";
 import { onAnnounce } from "@server/events";
 import { HttpError, currentUser, signedIn } from "@server/http";
@@ -20,7 +20,7 @@ import { plateRoutes } from "@server/routes/plates";
 import { printerRoutes } from "@server/routes/printers";
 import { queueRoutes } from "@server/routes/queue";
 import { accountRoutes, meRoutes, sessionRoutes } from "@server/routes/session";
-import { zitadelSessionRoutes } from "@server/routes/sign-in-zitadel";
+import { oidcRoutes } from "@server/routes/sign-in-oidc";
 import { uploadRoutes } from "@server/routes/uploads";
 import { sameOriginOnly } from "@server/security/csrf";
 import { isHttps } from "@server/security/proxy";
@@ -37,11 +37,12 @@ const SITE = path.resolve(process.env.SITE_DIR ?? "dist/client");
  * mounted: they answer like any other unknown address.
  */
 const authConfig = zitadelConfig();
-export const zitadel = authConfig ? new Zitadel(authConfig) : null;
-export const signInMode: SignInMode["mode"] = zitadel ? "zitadel" : "pick";
+export const oidc = authConfig ? new Oidc(authConfig) : null;
+export const signInMode: SignInMode["mode"] = oidc ? "zitadel" : "pick";
+const oidcSignIn = oidc ? oidcRoutes(oidc) : null;
 
-const signInRoutes = zitadel
-  ? new Hono().route("/session", zitadelSessionRoutes(zitadel, authConfig!.googleIdpId ? { idpId: authConfig!.googleIdpId, appUrl: authConfig!.appUrl, domains: authConfig!.googleDomains } : null))
+const signInRoutes = oidcSignIn
+  ? new Hono().route("/auth", oidcSignIn.auth).route("/session", oidcSignIn.session)
   : new Hono().route("/accounts", accountRoutes).route("/session", sessionRoutes);
 
 const limiter = rateLimit(currentUser);
@@ -56,7 +57,7 @@ const api = new Hono()
     return c.json({ app: "ok", database: ok ? "ok" : "down", slicer: slicer.status === "fulfilled" ? slicer.value : { ok: false } }, ok ? 200 : 503);
   })
 
-  .get("/session/mode", (c) => c.json({ mode: signInMode, google: Boolean(authConfig?.googleIdpId) } satisfies SignInMode))
+  .get("/session/mode", (c) => c.json({ mode: signInMode } satisfies SignInMode))
   .route("/", signInRoutes)
 
   // Everything below needs someone signed in; only the sign-in routes above and /health are open.

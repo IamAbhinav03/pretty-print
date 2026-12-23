@@ -29,7 +29,7 @@ export const notFound = () => new HttpError(404, "That is not here.");
 
 /*
  * Signing in. The sign-in routes decide who may sign in (routes/session.ts
- * for the test list, routes/sign-in-zitadel.ts for Zitadel), then call signIn.
+ * for the test list, routes/sign-in-oidc.ts for Zitadel), then call signIn.
  *
  * The browser keeps a random token in an httpOnly cookie. The sessions table
  * keeps only sha256(token), so a leaked database holds no live sessions. A

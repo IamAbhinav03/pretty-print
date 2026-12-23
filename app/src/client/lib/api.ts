@@ -14,9 +14,7 @@ import type {
   ArrangeInput,
   ArrangeResult,
   CatalogueModel,
-  CodeSignInInput,
   ControlInput,
-  ForgotPasswordInput,
   JobPage,
   JobQuery,
   JobUpdate,
@@ -28,8 +26,6 @@ import type {
   NewPrinterInput,
   PartRejection,
   PartUpdate,
-  PasswordSignInInput,
-  PasswordSignInResult,
   PlateDetail,
   PlateUpdate,
   PlateView,
@@ -39,7 +35,6 @@ import type {
   PrinterView,
   PrintOptions,
   QueueView,
-  ResetPasswordInput,
   SendInput,
   SendResult,
   SignInMode,
@@ -231,7 +226,7 @@ export function useSignIn() {
   });
 }
 
-/** Which sign-in this install has: the test account list, or Zitadel's email and password. Needs no sign-in. */
+/** Which sign-in this install has: the test account list, or Zitadel's login page. Needs no sign-in. */
 export const useSignInMode = () =>
   useQuery({ queryKey: keys.signInMode, queryFn: () => request<SignInMode>("/session/mode"), staleTime: Infinity, retry: 2 });
 
@@ -242,35 +237,14 @@ function signedInAs(client: QueryClient, me: Me) {
   leaving = false;
 }
 
-export function usePasswordSignIn() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (input: PasswordSignInInput) => request<PasswordSignInResult>("/session/password", { method: "POST", json: input }),
-    onSuccess: (result) => {
-      if ("me" in result) signedInAs(client, result.me);
-    },
-  });
-}
-
-/** The code from their authenticator app, after the password. */
-export function useCodeSignIn() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (input: CodeSignInInput) => request<Me>("/session/code", { method: "POST", json: input }),
-    onSuccess: (me) => signedInAs(client, me),
-  });
-}
-
-export const useForgotPassword = () => useMutation({ mutationFn: (input: ForgotPasswordInput) => request<{ ok: true }>("/session/forgot", { method: "POST", json: input }) });
-export const useResetPassword = () => useMutation({ mutationFn: (input: ResetPasswordInput) => request<{ ok: true }>("/session/reset", { method: "POST", json: input }) });
-
 export function useSignOut() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => request<{ ok: true }>("/session", { method: "DELETE" }),
-    onSettled: () => {
+    mutationFn: () => request<{ ok: true; signOutUrl?: string | null }>("/session", { method: "DELETE" }),
+    onSettled: (result) => {
       client.clear();
-      if (typeof window !== "undefined") window.location.assign(SIGN_IN_PATH);
+      // With Zitadel, sign out there too, or "Sign in" would let them straight back in; it comes back to the sign-in page.
+      if (typeof window !== "undefined") window.location.assign(result?.signOutUrl ?? SIGN_IN_PATH);
     },
   });
 }
