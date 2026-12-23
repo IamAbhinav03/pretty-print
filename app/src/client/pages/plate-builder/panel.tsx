@@ -112,47 +112,41 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
             return { value: p.code, label: p.name, disabled: !pick.ok && p.code !== printer.code, hint: `${pick.words} · Bed ${p.bed.width} × ${p.bed.depth} mm, ${p.bed.height} mm tall` };
           })}
         />
-        {profiles.length > 0 ? (
-          <Select
-            label="Filament profile"
-            value={choices.filamentPreset || null}
-            placeholder={mustPick ? "Pick the loaded filament's profile" : "Pick a profile"}
-            error={mustPick && !chosenProfile ? "Pick one to slice." : null}
-            hint={filamentHint}
-            onChange={(filamentPreset) => set({ filamentPreset })}
-            options={profiles.map((p) => ({ value: p.name, label: profileLabel(p.name), hint: p.mine ? "Set up by the makerspace" : undefined }))}
-          />
-        ) : (
-          <p className="m-0 text-[0.88rem] leading-snug text-quiet" role="note">
-            The {printer.name} has no {material} profile yet. Pick another printer, or add one on{" "}
-            <Link to={`/printers/${printer.code}`} className="font-semibold text-link underline underline-offset-2">
-              its page
-            </Link>
-            .
-          </p>
-        )}
+        <Select
+          label="Filament profile"
+          value={choices.filamentPreset || null}
+          placeholder={profiles.length === 0 ? "None yet" : mustPick ? "Pick the loaded filament's profile" : "Pick a profile"}
+          error={mustPick && profiles.length > 0 && !chosenProfile ? "Pick one to slice." : null}
+          hint={
+            profiles.length === 0 ? (
+              <>
+                No {material} profile on the {printer.name} yet. Add one on <AddOnPage code={printer.code} />.
+              </>
+            ) : (
+              filamentHint
+            )
+          }
+          onChange={(filamentPreset) => set({ filamentPreset })}
+          options={profiles.map((p) => ({ value: p.name, label: profileLabel(p.name), hint: p.mine ? "Set up by the makerspace" : undefined }))}
+        />
       </Section>
 
       <Section tone="quality" title="Quality">
-        {printer.processes.length === 0 ? (
-          <p className="m-0 text-[0.88rem] leading-snug text-quiet" role="note">
-            The {printer.name} has no process profile yet. Add one on{" "}
-            <Link to={`/printers/${printer.code}`} className="font-semibold text-link underline underline-offset-2">
-              its page
-            </Link>{" "}
-            to slice.
-          </p>
-        ) : (
-          <Select
+        <Select
           label="Quality"
-          value={custom ? CUSTOM : choices.processPreset}
+          value={printer.processes.length === 0 ? null : custom ? CUSTOM : choices.processPreset}
+          placeholder="None yet"
           onChange={pickProfile}
           options={[
             ...printer.processes.map((p) => ({ value: p, ...qualityOf(p) })),
             ...(custom ? [{ value: CUSTOM, label: "Custom", hint: "Your own changes. Pick a profile to start again.", disabled: true }] : []),
           ]}
           hint={
-            custom ? (
+            printer.processes.length === 0 ? (
+              <>
+                No process profile on the {printer.name} yet. Add one on <AddOnPage code={printer.code} /> to slice.
+              </>
+            ) : custom ? (
               <>
                 Based on {base.label}
                 {base.hint && ` (${base.hint})`}.{" "}
@@ -163,7 +157,6 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
             ) : undefined
           }
         />
-        )}
         <div className="grid grid-cols-2 gap-x-3 gap-y-4">
           <NumberField compact label="Top layers" value={s.topShells} min={0} max={20} onChange={(topShells) => setting({ topShells })} />
           <NumberField compact label="Bottom layers" value={s.bottomShells} min={0} max={20} onChange={(bottomShells) => setting({ bottomShells })} />
@@ -209,3 +202,11 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
   );
 }
 
+/** "its page": the printer's page, where its profiles are added. */
+function AddOnPage({ code }: { code: string }) {
+  return (
+    <Link to={`/printers/${code}`} className="font-semibold text-link underline underline-offset-2">
+      its page
+    </Link>
+  );
+}
