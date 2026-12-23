@@ -64,10 +64,11 @@ export default function AllPrints() {
   // clicking In review later still shows the empty tab.
   const arrivedOnDefault = useRef(!new URLSearchParams(window.location.search).has("status"));
   useEffect(() => {
-    if (!arrivedOnDefault.current || !jobs.data || jobs.isPlaceholderData) return;
+    // Wait for this visit's own answer: the cached list from an earlier visit can be out of date.
+    if (!arrivedOnDefault.current || !jobs.data || jobs.isPlaceholderData || !jobs.isFetchedAfterMount || jobs.isFetching) return;
     arrivedOnDefault.current = false;
     if (params.filter === "in_review" && jobs.data.counts.in_review === 0) set({ filter: "in_queue" }, { replace: true });
-  }, [jobs.data, jobs.isPlaceholderData, params.filter, set]);
+  }, [jobs.data, jobs.isPlaceholderData, jobs.isFetchedAfterMount, jobs.isFetching, params.filter, set]);
 
   // A page past the end (the list shrank, or an old link): go to the last one.
   useEffect(() => {
