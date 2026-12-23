@@ -549,6 +549,8 @@ export type PrinterPatch = {
   maintenance?: { on: boolean; note?: string };
   /** Switch to the profile for this nozzle size, e.g. "0.6": the machine preset, process and bed follow. */
   nozzle?: string;
+  /** The sizes on hand, for a printer that cannot say its own nozzle. */
+  nozzles?: string[];
 };
 
 /** What a plate can be made with, per printer. */

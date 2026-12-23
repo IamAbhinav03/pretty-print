@@ -31,6 +31,7 @@ import { Toolheads } from "../printers/toolheads";
 import { Trays } from "../printers/trays";
 import { jobShownOf, onlineOf } from "../printers/words";
 
+import { NozzleSection } from "./nozzles";
 import { ProfileSections } from "./profiles";
 
 const Heading = ({ children }: { children: string }) => <h3 className="m-0 text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-faint">{children}</h3>;
@@ -138,6 +139,7 @@ function Left({ printer }: { printer: PrinterView }) {
         <PrinterArt {...drawingOf(printer)} className="relative mb-[24px] !h-[260px] !w-[336px] sm:!h-[325px] sm:!w-[420px] lg:!h-[351px] lg:!w-[454px]" />
         {printer.configured && <LiveCamera key={`${printer.code}-${printer.host}`} printer={printer} />}
       </div>
+      <NozzleSection printer={printer} />
       <ProfileSections printer={printer} />
     </div>
   );

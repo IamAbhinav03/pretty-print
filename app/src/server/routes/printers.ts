@@ -213,6 +213,23 @@ const NewPrinter = z.object({
     .optional(),
 }) satisfies z.ZodType<NewPrinterInput, unknown>;
 
+/**
+ * The nozzle sizes a printer that cannot say its own has: only what its model has a profile for, at least one.
+ * Its own size no longer among them: it becomes the smallest one that is.
+ */
+async function nozzleSizesSet(printer: Printer, wanted: string[]): Promise<Partial<typeof printers.$inferInsert>> {
+  const entry = (await catalogue().catch(() => [])).find((e) => e.engine === printer.engine && e.model === printer.model);
+  let sizes: string[];
+  try {
+    sizes = cleanNozzles(wanted, entry?.nozzles.map((n) => n.nozzle) ?? sizesOf(printer));
+  } catch (error) {
+    throw new HttpError(400, (error as Error).message, { nozzles: (error as Error).message });
+  }
+  const set: Partial<typeof printers.$inferInsert> = { nozzles: sizes };
+  if (!sizes.some((s) => sameSize(s, printer.nozzle))) Object.assign(set, await nozzleProfile(printer, sizes[0]!));
+  return set;
+}
+
 const Patch = z.object({
   name: z
     .string()
@@ -229,6 +246,8 @@ const Patch = z.object({
     .trim()
     .regex(/^\d(\.\d{1,2})?$/, "A nozzle size like 0.4.")
     .optional(),
+  /** Only for a printer that cannot report its nozzle. */
+  nozzles: z.array(z.string().regex(/^\d(\.\d{1,2})?$/, "A nozzle size like 0.4.")).max(8).optional(),
 }) satisfies z.ZodType<PrinterPatch, unknown>;
 
 /** How the app reaches a model by default. */
@@ -763,6 +782,10 @@ export const printerRoutes = new Hono()
       // A printer that says its nozzle is just set to it; one that cannot keeps its other sizes, with this one among them.
       set.nozzles = reportsNozzleOf(printer) ? [String(set.nozzle)] : sizesOf({ nozzle: String(set.nozzle), nozzles: printer.nozzles });
     }
+    if (input.nozzles !== undefined) {
+      if (reportsNozzleOf(printer)) throw new HttpError(409, `The ${printer.name} says which nozzle it has: its sizes are not set here.`);
+      Object.assign(set, await nozzleSizesSet(printer, input.nozzles));
+    }
     if (input.maintenance?.on) {
       set.maintenance = true;
       set.maintenanceNote = input.maintenance.note || null;
@@ -831,18 +854,7 @@ export const printerRoutes = new Hono()
       if (input.bedType) set.bedType = input.bedType;
     } else if (link !== "none" && input.apiKey) set.apiKey = input.apiKey;
     // The sizes to offer: only where the printer cannot say its own, and only what the model has a profile for.
-    if (input.nozzles !== undefined && !reportsNozzleOf(printer)) {
-      const entry = (await catalogue().catch(() => [])).find((e) => e.engine === printer.engine && e.model === printer.model);
-      let sizes: string[];
-      try {
-        sizes = cleanNozzles(input.nozzles, entry?.nozzles.map((n) => n.nozzle) ?? sizesOf(printer));
-      } catch (error) {
-        throw new HttpError(400, (error as Error).message, { nozzles: (error as Error).message });
-      }
-      set.nozzles = sizes;
-      // Its own size is no longer offered: it becomes the smallest one that is.
-      if (!sizes.some((s) => sameSize(s, printer.nozzle))) Object.assign(set, await nozzleProfile(printer, sizes[0]!));
-    }
+    if (input.nozzles !== undefined && !reportsNozzleOf(printer)) Object.assign(set, await nozzleSizesSet(printer, input.nozzles));
     const [row] = await db
       .update(printers)
       .set(set)

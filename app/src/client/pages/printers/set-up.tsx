@@ -1,9 +1,8 @@
 import { useId, useState, type FormEvent } from "react";
 
-import { RequestError, useCatalogue, useForgetAccessCode, useForgetApiKey, useSavePrinter } from "@client/lib/api";
+import { RequestError, useForgetAccessCode, useForgetApiKey, useSavePrinter } from "@client/lib/api";
 import { IdChip } from "@client/ui/badge";
 import { Button } from "@client/ui/button";
-import { Checkbox } from "@client/ui/checkbox";
 import { cheerBuddy, sadBuddy } from "@client/ui/creature";
 import { TextField } from "@client/ui/fields";
 import { Drawer } from "@client/ui/overlay";
@@ -11,8 +10,6 @@ import { PixelIcon } from "@client/ui/pixel/icons";
 import { Select } from "@client/ui/select";
 import { useToast } from "@client/ui/toast";
 import type { PrinterInput, PrinterView } from "@shared/api";
-import { mm } from "@shared/nozzles";
-import { sameSize } from "@shared/nozzle-sizes";
 import { BED_TYPES } from "@shared/print-settings";
 
 import { missingOf } from "./words";
@@ -74,11 +71,6 @@ export function SetUpForm({
   const [apiKey, setApiKey] = useState("");
   const [camera, setCamera] = useState(printer.cameraUrl ?? "");
   const link = printer.link;
-  // Printers that cannot say what nozzle is on: the sizes the makerspace has for it, picked here.
-  const model = useCatalogue().data?.find((m) => m.engine === printer.engine && m.model === printer.model);
-  const offered = (model?.nozzles ?? []).map((n) => n.nozzle).sort((a, b) => Number(a) - Number(b));
-  const [nozzles, setNozzles] = useState<string[]>(printer.nozzles);
-  const picksNozzles = !printer.reportsNozzle && offered.length > 1;
   const [forgetting, setForgetting] = useState(false);
   const fields = save.error instanceof RequestError ? save.error.fields : {};
 
@@ -102,7 +94,6 @@ export function SetUpForm({
       {
         code: printer.code,
         ...details,
-        ...(picksNozzles ? { nozzles } : {}),
       },
       {
         onSuccess: (saved) => {
@@ -263,31 +254,6 @@ export function SetUpForm({
           {secret}
           {cameraField}
         </>
-      )}
-      {picksNozzles && (
-        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-          <legend className="mb-1 p-0 text-[0.92rem] font-bold">Nozzles</legend>
-          <div className="flex flex-wrap gap-x-5 gap-y-2">
-            {offered.map((size) => {
-              const on = nozzles.some((s) => sameSize(s, size));
-              return (
-                <Checkbox
-                  key={size}
-                  label={mm(size)}
-                  showLabel
-                  checked={on}
-                  // At least one stays ticked.
-                  disabled={on && nozzles.length === 1}
-                  onChange={(next) => setNozzles(next ? [...nozzles, size] : nozzles.filter((s) => !sameSize(s, size)))}
-                />
-              );
-            })}
-          </div>
-          <p className="m-0 text-[0.84rem] text-quiet">
-            The {printer.name} cannot say which nozzle is on it. Tick the sizes you have for it: plates pick one of them, and the {mm(printer.nozzle)} stays the default until you untick it.
-          </p>
-          {fields.nozzles && <p className="m-0 text-[0.84rem] font-semibold text-back-deep">{fields.nozzles}</p>}
-        </fieldset>
       )}
       {inline && (
         <div className="flex justify-end">
