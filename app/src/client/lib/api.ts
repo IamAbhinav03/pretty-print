@@ -498,7 +498,7 @@ export const usePrinters = () =>
   useQuery({
     queryKey: keys.printers,
     queryFn: () => request<PrinterView[]>("/printers"),
-    refetchInterval: (q) => (q.state.data?.some((p) => p.configured && (!p.live || p.live.connection === "connecting")) ? 3_000 : 20_000),
+    refetchInterval: (q) => (q.state.data?.some((p) => p.configured && (!p.live || p.live.connection === "connecting")) ? 3_000 : 10_000),
   });
 
 /**
@@ -583,7 +583,8 @@ export function useToolheadAction() {
 export const checkCamera = (code: string, signal?: AbortSignal) => request<{ ok: true }>(`/printers/${encodeURIComponent(code)}/camera?check`, { signal });
 
 /** Printers with the profiles each can print with. Under its own key: live printer news does not change it. 502 while the slicer is away. */
-export const usePrintOptions = () => useQuery({ queryKey: keys.printOptions, queryFn: () => request<PrintOptions>("/printers/options"), staleTime: 5 * 60_000 });
+// Every 10 s: what is loaded in each AMS and toolhead, and which nozzles, can change at the printer.
+export const usePrintOptions = () => useQuery({ queryKey: keys.printOptions, queryFn: () => request<PrintOptions>("/printers/options"), staleTime: 5_000, refetchInterval: 10_000 });
 
 export function useSavePrinter() {
   const client = useQueryClient();

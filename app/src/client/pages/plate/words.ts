@@ -42,6 +42,7 @@ export function plainSliceError(error: string | null, detail: string | null) {
   if (/timed? ?out|sigkill|sigterm/.test(said)) return "The slicer took too long and gave up. Try again, or put fewer things on the plate.";
   if (/floating|no contact|build plate/.test(said)) return "Something is floating above the bed. Edit the plate and lay that object flat.";
   if (/outside|out of|beyond|boundary|not fit|too (large|big|tall)|exceed/.test(said)) return "Something does not fit on the bed. Edit the plate and move it, or take it off.";
+  if (/wipe tower|prime tower|g-code conflicts/.test(said)) return "The slicer found toolpaths that clash, usually the prime tower against an object or two objects' brims. Edit the plate and leave more room, or auto-arrange with more space between objects.";
   if (/overlap|collision|conflict|too close/.test(said)) return "Two things on the plate touch each other. Edit the plate and move them apart.";
   if (/not found|no such file/.test(said)) return "A model file has gone missing. Ask for it to be sent in again.";
   if (/empty|no (layers|object)|nothing to slice/.test(said)) return "The slicer found nothing to print. The model may be broken or far too thin.";

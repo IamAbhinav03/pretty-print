@@ -30,7 +30,7 @@ export const usePrinterProfiles = (code: string, enabled = true) =>
     queryFn: () => request<PrinterProfiles>(base(code)),
     enabled,
     // What is loaded changes without any profile changing: look again now and then.
-    refetchInterval: (q) => (q.state.data?.reportsFilament ? 15_000 : false),
+    refetchInterval: (q) => (q.state.data?.reportsFilament ? 10_000 : false),
   });
 
 export const useStockPresets = (code: string, enabled = true) =>
