@@ -153,7 +153,10 @@ function Preview({ toolpaths: t, bed, colourHex, filament, seconds, grams, compa
   const [travel, setTravel] = useState(false);
   const [keyOpen, setKeyOpen] = useState(() => roomy());
 
-  const drawing = useMemo(() => makeToolpaths(t, [colourHex, ...t.info.filamentColours.slice(1)]), [t, colourHex]);
+  // One filament: the plate's colour on whichever toolhead or nozzle prints it (T1 on a U1's second
+  // toolhead), not the file's colour for that slot, which is often a stand-in white. Several: the file's own.
+  const single = t.tools.length <= 1;
+  const drawing = useMemo(() => makeToolpaths(t, single ? [colourHex] : [colourHex, ...t.info.filamentColours.slice(1)]), [t, colourHex, single]);
   useEffect(() => () => drawing.dispose(), [drawing]);
 
   /** A new top layer shows all of its moves, as in a slicer. */
@@ -287,7 +290,7 @@ function Preview({ toolpaths: t, bed, colourHex, filament, seconds, grams, compa
                 <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-[0.78rem]">
                   {(t.tools.length ? t.tools : [0]).map((n) => (
                     <li key={n} className="tnum flex items-center gap-2 px-1.5">
-                      <span aria-hidden className="size-3.5 flex-none rounded-[4px_2px_4px_3px] border-2 border-text" style={{ background: n === 0 ? colourHex : (t.info.filamentColours[n] ?? colourHex) }} />
+                      <span aria-hidden className="size-3.5 flex-none rounded-[4px_2px_4px_3px] border-2 border-text" style={{ background: single || n === 0 ? colourHex : (t.info.filamentColours[n] ?? colourHex) }} />
                       <span className="min-w-0 flex-1 truncate font-semibold">{t.tools.length > 1 ? `Filament ${n + 1}` : (filament ?? "Filament")}</span>
                       <span className="font-mono text-quiet">{perMm ? gramsOf((t.toolFilament[n] ?? 0) * perMm) : lengthOf(t.toolFilament[n] ?? 0)}</span>
                     </li>
