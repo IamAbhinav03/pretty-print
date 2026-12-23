@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { useEffect, type ReactNode } from "react";
 
 import { Switch } from "@client/ui/checkbox";
@@ -6,20 +7,49 @@ import { Select } from "@client/ui/select";
 import { useToast } from "@client/ui/toast";
 import type { PrintOptions, PrinterView } from "@shared/api";
 import { colourOf } from "@shared/filaments";
-import { BED_TYPES, BRIM_MODES, INFILL_PATTERNS, type PrintSettings } from "@shared/print-settings";
+import {
+  BED_TYPES,
+  BRIM_MODES,
+  INFILL_PATTERNS,
+  type PrintSettings,
+} from "@shared/print-settings";
 
 import { pickable } from "./pickable";
-import { isCustom, mustPickFilament, onPrinter, profileLabel, profilesOf, qualityOf, settle, settleNozzle, trayProfile, withProfile, type Choices } from "./choices";
+import {
+  isCustom,
+  mustPickFilament,
+  onPrinter,
+  profileLabel,
+  profilesOf,
+  qualityOf,
+  settle,
+  settleNozzle,
+  trayProfile,
+  withProfile,
+  type Choices,
+} from "./choices";
 
 /** The Quality select's value while the settings differ from the profile's. Never stored. */
 const CUSTOM = "custom";
 
-const SUPPORTS: Array<{ value: PrintSettings["support"]; label: string; hint: string }> = [
+const SUPPORTS: Array<{
+  value: PrintSettings["support"];
+  label: string;
+  hint: string;
+}> = [
   { value: "off", label: "None", hint: "For prints that hold themselves up" },
   { value: "tree", label: "Trees", hint: "Under overhangs, easy to snap off" },
   { value: "auto", label: "Blocks", hint: "Under overhangs, sturdier" },
-  { value: "painted", label: "Painted", hint: "Only where you paint them on an object" },
-  { value: "painted-tree", label: "Painted trees", hint: "Tree supports only where you paint them" },
+  {
+    value: "painted",
+    label: "Painted",
+    hint: "Only where you paint them on an object",
+  },
+  {
+    value: "painted-tree",
+    label: "Painted trees",
+    hint: "Tree supports only where you paint them",
+  },
 ];
 
 type Props = {
@@ -49,12 +79,28 @@ const SECTION_TONE = {
   note: { dot: "bg-wait", text: "text-wait-deep" },
 } as const;
 
-function Section({ tone, title, children }: { tone: keyof typeof SECTION_TONE; title: string; children: ReactNode }) {
+function Section({
+  tone,
+  title,
+  children,
+}: {
+  tone: keyof typeof SECTION_TONE;
+  title: string;
+  children: ReactNode;
+}) {
   const t = SECTION_TONE[tone];
   return (
-    <section className="flex flex-col gap-3 border-t border-rule pt-3 first:border-t-0 first:pt-0" aria-label={title}>
-      <h3 className={`m-0 flex items-center gap-2 text-[0.78rem] font-bold uppercase tracking-[0.08em] ${t.text}`}>
-        <span aria-hidden className={`size-2.5 flex-none rounded-full border-[1.5px] border-ink ${t.dot}`} />
+    <section
+      className="flex flex-col gap-3 border-t border-rule pt-3 first:border-t-0 first:pt-0"
+      aria-label={title}
+    >
+      <h3
+        className={`m-0 flex items-center gap-2 text-[0.78rem] font-bold uppercase tracking-[0.08em] ${t.text}`}
+      >
+        <span
+          aria-hidden
+          className={`size-2.5 flex-none rounded-full border-[1.5px] border-ink ${t.dot}`}
+        />
         {title}
       </h3>
       {children}
@@ -63,30 +109,57 @@ function Section({ tone, title, children }: { tone: keyof typeof SECTION_TONE; t
 }
 
 /** How one plate prints, in sections: everything is in view, nothing folded away. */
-export function Panel({ options, material, colourHex, colourName, printerView, printerViews, pickNozzle, choices: asGiven, onChoose }: Props) {
+export function Panel({
+  options,
+  material,
+  colourHex,
+  colourName,
+  printerView,
+  printerViews,
+  pickNozzle,
+  choices: asGiven,
+  onChoose,
+}: Props) {
   const toast = useToast();
-  const printer = options.find((p) => p.code === asGiven.printerCode) ?? options[0]!;
+  const printer =
+    options.find((p) => p.code === asGiven.printerCode) ?? options[0]!;
   // A value no select offers (another printer's profile, an old plate's) shows as the nearest one it does, never blank.
   const colourId = colourOf(material, colourName)?.id ?? null;
-  const choices = settleNozzle(settle(asGiven, printer, material, colourId), printerView, material, colourHex, pickNozzle);
+  const choices = settleNozzle(
+    settle(asGiven, printer, material, colourId),
+    printerView,
+    material,
+    colourHex,
+    pickNozzle,
+  );
   useEffect(() => {
     if (choices !== asGiven) onChoose(choices);
   }, [choices, asGiven, onChoose]);
 
   const set = (patch: Partial<Choices>) => onChoose({ ...choices, ...patch });
-  const setting = (patch: Partial<PrintSettings>) => set({ settings: { ...choices.settings, ...patch } });
+  const setting = (patch: Partial<PrintSettings>) =>
+    set({ settings: { ...choices.settings, ...patch } });
   const s = choices.settings;
   const profiles = profilesOf(printer, material);
   const mustPick = mustPickFilament(printer);
   const chosenProfile = profiles.find((p) => p.name === choices.filamentPreset);
   const loaded = trayProfile(printer, material, colourId);
-  const loadedIn = loaded === choices.filamentPreset ? (printer.trays ?? []).find((t) => t.profileName === loaded && t.colourId === colourId)?.label : undefined;
+  const loadedIn =
+    loaded === choices.filamentPreset
+      ? (printer.trays ?? []).find(
+          (t) => t.profileName === loaded && t.colourId === colourId,
+        )?.label
+      : undefined;
   const filamentHint = !chosenProfile
     ? mustPick
       ? `The ${printer.name} can't tell what is loaded: pick the profile of the ${material} on it.`
       : undefined
     : [
-        chosenProfile.colours ? (chosenProfile.colours.includes(colourId ?? "") ? `Uses ${colourName} settings.` : `No ${colourName} settings: uses the profile's own values.`) : null,
+        chosenProfile.colours
+          ? chosenProfile.colours.includes(colourId ?? "")
+            ? `Uses ${colourName} settings.`
+            : `No ${colourName} settings: uses the profile's own values.`
+          : null,
         loadedIn ? `Matches what is in ${loadedIn}.` : null,
       ]
         .filter(Boolean)
@@ -96,7 +169,8 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
   const pickProfile = (processPreset: string) => {
     if (processPreset === CUSTOM) return;
     onChoose(withProfile(choices, printer, processPreset));
-    if (custom) toast.note(`Settings reset to ${qualityOf(processPreset).label}.`);
+    if (custom)
+      toast.note(`Settings reset to ${qualityOf(processPreset).label}.`);
   };
 
   return (
@@ -105,67 +179,164 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
         <Select
           label="Printer"
           value={printer.code}
-          onChange={(code) => onChoose(onPrinter(choices, printer, options.find((p) => p.code === code)!, material, colourId))}
+          onChange={(code) =>
+            onChoose(
+              onPrinter(
+                choices,
+                printer,
+                options.find((p) => p.code === code)!,
+                material,
+                colourId,
+              ),
+            )
+          }
           options={options.map((p) => {
-            const pick = pickable(p, printerViews?.find((v) => v.code === p.code));
-            return { value: p.code, label: p.name, disabled: !pick.ok && p.code !== printer.code, hint: `${pick.words} · Bed ${p.bed.width} × ${p.bed.depth} mm, ${p.bed.height} mm tall` };
+            const pick = pickable(
+              p,
+              printerViews?.find((v) => v.code === p.code),
+            );
+            return {
+              value: p.code,
+              label: p.name,
+              disabled: !pick.ok && p.code !== printer.code,
+              hint: `${pick.words} · Bed ${p.bed.width} × ${p.bed.depth} mm, ${p.bed.height} mm tall`,
+            };
           })}
         />
         {profiles.length > 0 ? (
           <Select
             label="Filament profile"
             value={choices.filamentPreset || null}
-            placeholder={mustPick ? "Pick the loaded filament's profile" : "Pick a profile"}
+            placeholder={
+              mustPick ? "Pick the loaded filament's profile" : "Pick a profile"
+            }
             error={mustPick && !chosenProfile ? "Pick one to slice." : null}
             hint={filamentHint}
             onChange={(filamentPreset) => set({ filamentPreset })}
-            options={profiles.map((p) => ({ value: p.name, label: profileLabel(p.name), hint: p.mine ? "Set up by the makerspace" : undefined }))}
+            options={profiles.map((p) => ({
+              value: p.name,
+              label: profileLabel(p.name),
+              hint: p.mine ? "Set up by the makerspace" : undefined,
+            }))}
           />
         ) : (
           <p className="m-0 text-[0.88rem] leading-snug text-quiet" role="note">
-            The {printer.name} has no {material} profile. Pick another printer, or add a {material} profile to it in Settings.
+            The {printer.name} has no {material} profile yet. Pick another
+            printer, or add one on{" "}
+            <Link
+              to={`/printers/${printer.code}`}
+              className="font-semibold text-link underline underline-offset-2"
+            >
+              its page
+            </Link>
+            .
           </p>
         )}
       </Section>
 
       <Section tone="quality" title="Quality">
-        <Select
-          label="Quality"
-          value={custom ? CUSTOM : choices.processPreset}
-          onChange={pickProfile}
-          options={[
-            ...printer.processes.map((p) => ({ value: p, ...qualityOf(p) })),
-            ...(custom ? [{ value: CUSTOM, label: "Custom", hint: "Your own changes. Pick a profile to start again.", disabled: true }] : []),
-          ]}
-          hint={
-            custom ? (
-              <>
-                Based on {base.label}
-                {base.hint && ` (${base.hint})`}.{" "}
-                <button type="button" className="cursor-pointer font-semibold text-link underline underline-offset-2" onClick={() => pickProfile(choices.processPreset)}>
-                  Reset to profile
-                </button>
-              </>
-            ) : undefined
-          }
-        />
+        {printer.processes.length === 0 ? (
+          <p className="m-0 text-[0.88rem] leading-snug text-quiet" role="note">
+            The {printer.name} has no process profile yet. Add one on{" "}
+            <Link
+              to={`/printers/${printer.code}`}
+              className="font-semibold text-link underline underline-offset-2"
+            >
+              its page
+            </Link>{" "}
+            to slice.
+          </p>
+        ) : (
+          <Select
+            label="Quality"
+            value={custom ? CUSTOM : choices.processPreset}
+            onChange={pickProfile}
+            options={[
+              ...printer.processes.map((p) => ({ value: p, ...qualityOf(p) })),
+              ...(custom
+                ? [
+                    {
+                      value: CUSTOM,
+                      label: "Custom",
+                      hint: "Your own changes. Pick a profile to start again.",
+                      disabled: true,
+                    },
+                  ]
+                : []),
+            ]}
+            hint={
+              custom ? (
+                <>
+                  Based on {base.label}
+                  {base.hint && ` (${base.hint})`}.{" "}
+                  <button
+                    type="button"
+                    className="cursor-pointer font-semibold text-link underline underline-offset-2"
+                    onClick={() => pickProfile(choices.processPreset)}
+                  >
+                    Reset to profile
+                  </button>
+                </>
+              ) : undefined
+            }
+          />
+        )}
         <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-          <NumberField compact label="Top layers" value={s.topShells} min={0} max={20} onChange={(topShells) => setting({ topShells })} />
-          <NumberField compact label="Bottom layers" value={s.bottomShells} min={0} max={20} onChange={(bottomShells) => setting({ bottomShells })} />
+          <NumberField
+            compact
+            label="Top layers"
+            value={s.topShells}
+            min={0}
+            max={20}
+            onChange={(topShells) => setting({ topShells })}
+          />
+          <NumberField
+            compact
+            label="Bottom layers"
+            value={s.bottomShells}
+            min={0}
+            max={20}
+            onChange={(bottomShells) => setting({ bottomShells })}
+          />
         </div>
       </Section>
 
       <Section tone="strength" title="Strength">
         <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-          <NumberField compact label="Walls" value={s.wallLoops} min={1} max={12} onChange={(wallLoops) => setting({ wallLoops })} />
-          <NumberField compact label="Infill %" value={s.infillDensity} min={0} max={100} onChange={(infillDensity) => setting({ infillDensity })} />
-          <Select label="Infill pattern" className="col-span-2" value={s.infillPattern} onChange={(infillPattern) => setting({ infillPattern })} options={[...INFILL_PATTERNS]} />
+          <NumberField
+            compact
+            label="Walls"
+            value={s.wallLoops}
+            min={1}
+            max={12}
+            onChange={(wallLoops) => setting({ wallLoops })}
+          />
+          <NumberField
+            compact
+            label="Infill %"
+            value={s.infillDensity}
+            min={0}
+            max={100}
+            onChange={(infillDensity) => setting({ infillDensity })}
+          />
+          <Select
+            label="Infill pattern"
+            className="col-span-2"
+            value={s.infillPattern}
+            onChange={(infillPattern) => setting({ infillPattern })}
+            options={[...INFILL_PATTERNS]}
+          />
         </div>
       </Section>
 
       <Section tone="supports" title="Supports">
         <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-          <Select label="Supports" value={s.support} onChange={(support) => setting({ support })} options={SUPPORTS} />
+          <Select
+            label="Supports"
+            value={s.support}
+            onChange={(support) => setting({ support })}
+            options={SUPPORTS}
+          />
           <NumberField
             compact
             label="Support angle °"
@@ -176,21 +347,50 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
             hint={s.support === "off" ? "Supports are off" : undefined}
           />
         </div>
-        <Switch label="Supports only from the bed up" on={s.supportBuildPlateOnly} onChange={(supportBuildPlateOnly) => setting({ supportBuildPlateOnly })} />
+        <Switch
+          label="Supports only from the bed up"
+          on={s.supportBuildPlateOnly}
+          onChange={(supportBuildPlateOnly) =>
+            setting({ supportBuildPlateOnly })
+          }
+        />
       </Section>
 
       <Section tone="adhesion" title="Sticking to the bed">
-        <Select label="Bed sheet" value={choices.bedType} onChange={(bedType) => set({ bedType })} options={BED_TYPES.map((b) => ({ value: b, label: b }))} />
+        <Select
+          label="Bed sheet"
+          value={choices.bedType}
+          onChange={(bedType) => set({ bedType })}
+          options={BED_TYPES.map((b) => ({ value: b, label: b }))}
+        />
         <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-          <Select label="Brim" value={s.brim} onChange={(brim) => setting({ brim })} options={[...BRIM_MODES]} />
-          <NumberField compact label="Raft layers" value={s.raftLayers} min={0} max={10} onChange={(raftLayers) => setting({ raftLayers })} />
+          <Select
+            label="Brim"
+            value={s.brim}
+            onChange={(brim) => setting({ brim })}
+            options={[...BRIM_MODES]}
+          />
+          <NumberField
+            compact
+            label="Raft layers"
+            value={s.raftLayers}
+            min={0}
+            max={10}
+            onChange={(raftLayers) => setting({ raftLayers })}
+          />
         </div>
       </Section>
 
       <Section tone="note" title="Notes">
-        <TextArea label="Note to yourself" optional rows={2} maxLength={1000} value={choices.notes} onChange={(e) => set({ notes: e.target.value })} />
+        <TextArea
+          label="Note to yourself"
+          optional
+          rows={2}
+          maxLength={1000}
+          value={choices.notes}
+          onChange={(e) => set({ notes: e.target.value })}
+        />
       </Section>
     </div>
   );
 }
-

@@ -428,6 +428,10 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     }
     for (const t of list) if (checks[t.key]!.advice) return `${on(t.key)}${checks[t.key]!.advice}`;
     for (const t of list) {
+      const p = printerOf(t.key);
+      if (!choices[t.key]!.processPreset || p.processes.length === 0) return `${on(t.key)}The ${p.name} has no process profile yet: add one on its page.`;
+    }
+    for (const t of list) {
       if (choices[t.key]!.filamentPreset) continue;
       const p = printerOf(t.key);
       return `${on(t.key)}${mustPickFilament(p) ? `The ${p.name} can't tell what is loaded: pick its filament profile.` : "Pick a filament profile."}`;

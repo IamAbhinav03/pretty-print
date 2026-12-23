@@ -539,11 +539,9 @@ async function loadOptions(): Promise<PrintOptions> {
         profilesOf(p.processGroup, "process"),
         profilesOf(p.filamentGroup, "filament"),
       ]);
-      // The printer's own profiles replace the stock list once it has any.
+      // Only the profiles added on the printer's page: none added, none offered (the builder says where to add them).
       const stockProcess = (base: string) => presets.processes.find((x) => x.name === base);
-      const processes = ownProcesses.length
-        ? ownProcesses.map((x) => ({ name: x.name, settings: settingsFromPreset(mergedValues(stockProcess(x.base)?.values ?? {}, x.overrides)) }))
-        : presets.processes.map((x) => ({ name: x.name, settings: settingsFromPreset(x.values ?? {}) }));
+      const processes = ownProcesses.map((x) => ({ name: x.name, settings: settingsFromPreset(mergedValues(stockProcess(x.base)?.values ?? {}, x.overrides)) }));
       return {
         id: p.id,
         code: p.code,
@@ -555,23 +553,15 @@ async function loadOptions(): Promise<PrintOptions> {
         canSend: isConfigured(p) && !p.maintenance,
         bed: bedOf(p),
         bedType: bedTypeOf(p.bedType),
-        defaultProcess: ownProcesses.length ? (ownProcesses.find((x) => x.isDefault) ?? ownProcesses[0]!).name : p.defaultProcess,
+        defaultProcess: ownProcesses.length ? (ownProcesses.find((x) => x.isDefault) ?? ownProcesses[0]!).name : "",
         processes: processes.map((x) => x.name),
         processSettings: Object.fromEntries(processes.map((x) => [x.name, x.settings])),
-        filaments: ownFilaments.length
-          ? ownFilaments.map((x) => ({
-              name: x.name,
-              type: x.filamentType ?? "",
-              mine: true,
-              colours: x.colours.map((c) => c.colourId),
-            }))
-          : presets.filaments
-              .filter((x) => FILAMENT_IDS.includes(x.filamentType ?? "") && !/support for/i.test(x.name))
-              .map((x) => ({
-                name: x.name,
-                type: x.filamentType!,
-                mine: x.origin === "user",
-              })),
+        filaments: ownFilaments.map((x) => ({
+          name: x.name,
+          type: x.filamentType ?? "",
+          mine: true,
+          colours: x.colours.map((c) => c.colourId),
+        })),
         reportsFilament: p.link === "bambu",
         trays: [],
       };
