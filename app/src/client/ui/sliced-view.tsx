@@ -44,7 +44,7 @@ export type SlicedViewProps = {
   filament?: string;
   seconds?: number | null;
   grams?: number | null;
-  /** Start with the key folded away, for a smaller box. */
+  /** Kept for callers; the list now starts open on any screen but a phone. */
   compact?: boolean;
   className?: string;
 };
@@ -151,7 +151,7 @@ function Preview({ toolpaths: t, bed, colourHex, filament, seconds, grams, compa
   const [hidden, setHidden] = useState<ReadonlySet<FeatureGroup>>(() => new Set());
   const [mode, setMode] = useState<ColourMode>("feature");
   const [travel, setTravel] = useState(false);
-  const [keyOpen, setKeyOpen] = useState(() => !compact && roomy());
+  const [keyOpen, setKeyOpen] = useState(() => roomy());
 
   const drawing = useMemo(() => makeToolpaths(t, [colourHex, ...t.info.filamentColours.slice(1)]), [t, colourHex]);
   useEffect(() => () => drawing.dispose(), [drawing]);
