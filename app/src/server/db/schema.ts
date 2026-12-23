@@ -211,6 +211,8 @@ export const plates = pgTable(
 
     processPreset: text("process_preset").notNull(),
     filamentPreset: text("filament_preset").notNull(),
+    /** Whose colour settings it is sliced with: null follows the loaded spool, "none" uses none, else a colour id. */
+    spoolColourId: text("spool_colour_id"),
     /** Which nozzle or toolhead prints it, as the printer counts them from 0 (H2: 0 right, 1 left; U1: T1 is 0). Null: the printer's default. */
     extruder: integer("extruder"),
     /** The nozzle size in mm it is sliced for ("0.6"), when it is not the printer's own. Null: the printer's own. */

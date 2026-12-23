@@ -107,6 +107,7 @@ export function toPlateView(plate: PlateRow): PlateView {
     colourHex: plate.colourHex,
     processPreset: plate.processPreset,
     filamentPreset: plate.filamentPreset,
+    spoolColourId: plate.spoolColourId,
     extruder: plate.extruder,
     nozzle: plate.nozzle,
     reach: plate.reach ?? null,

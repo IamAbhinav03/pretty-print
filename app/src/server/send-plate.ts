@@ -19,6 +19,7 @@ import { traySlicedWarning } from "@server/profile-resolve";
 import { appWorkDir, dataPath, removeStored } from "@server/storage";
 import type { SendInput } from "@shared/api";
 import { colourOf } from "@shared/filaments";
+import { NO_COLOUR_SETTINGS, colourLabel } from "@shared/profile-colours";
 import { sendProblem, sendTarget } from "@shared/nozzles";
 import { lookOf } from "@shared/printer-look";
 
@@ -109,8 +110,12 @@ export async function sendWarning(plate: PlateRow, options: SendInput): Promise<
   if (plate.printer.link !== "bambu" || options.amsTray == null) return null;
   const match = await trayMatchFor(plate.printer, options.amsTray);
   if (!match) return null;
-  const plateColour = colourOf(plate.material, plate.colourName);
-  return traySlicedWarning({ profileName: match.profileName, colourId: match.colourId }, { filamentPreset: plate.filamentPreset, colourId: plateColour?.id ?? null, colourName: plate.colourName });
+  const plateColour = colourOf(plate.material, plate.colourName)?.id ?? null;
+  // A plate following the loaded spool, or using no colour settings, was not sliced for one colour.
+  if (!plate.spoolColourId || plate.spoolColourId === NO_COLOUR_SETTINGS) {
+    return traySlicedWarning({ profileName: match.profileName, colourId: null }, { filamentPreset: plate.filamentPreset, colourId: plateColour, colourName: plate.colourName });
+  }
+  return traySlicedWarning({ profileName: match.profileName, colourId: match.colourId }, { filamentPreset: plate.filamentPreset, colourId: plate.spoolColourId, colourName: colourLabel(plate.spoolColourId) });
 }
 
 /**

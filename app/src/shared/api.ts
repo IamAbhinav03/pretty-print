@@ -238,6 +238,8 @@ export type PlateView = {
   colourHex: string;
   processPreset: string;
   filamentPreset: string;
+  /** Whose colour settings it is sliced with: null follows the loaded spool, "none" uses none, else a colour id. */
+  spoolColourId: string | null;
   /** Which nozzle or toolhead prints it (H2: 0 right, 1 left; toolchanger: 0 is T1). Null: the printer's default. */
   extruder: number | null;
   /** The nozzle size in mm it is sliced for, when not the printer's own. Null: the printer's own. */
@@ -334,6 +336,8 @@ export type NewPlateInput = {
   printerCode: string;
   processPreset: string;
   filamentPreset: string;
+  /** Whose colour settings to slice with: missing or null follows the loaded spool, "none" uses none, else a colour id. */
+  spoolColourId?: string | null;
   /** Which nozzle or toolhead: the printer's own index from 0. Missing or null: its default; ignored by one-nozzle printers. */
   extruder?: number | null;
   /** The nozzle size in mm, one of the printer's `nozzles`. Missing or null: the printer's own. */

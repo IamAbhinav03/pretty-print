@@ -13,6 +13,8 @@ export type Choices = {
   printerCode: string;
   processPreset: string;
   filamentPreset: string;
+  /** Whose colour settings it slices with: null (or missing) follows the spool loaded on the printer, "none" uses none, else a colour id. */
+  spoolColourId?: string | null;
   /** Which nozzle or toolhead, the printer's own index from 0. Null on one-nozzle printers, or not picked yet. */
   extruder: number | null;
   /** The nozzle size in mm ("0.6") when it is not the printer's own, on a printer that has several sizes. Null: the printer's own. */
@@ -346,6 +348,7 @@ export function choicesOf(plate: PlateDetail): Choices {
     printerCode: plate.printer.code,
     processPreset: plate.processPreset,
     filamentPreset: plate.filamentPreset,
+    spoolColourId: plate.spoolColourId ?? null,
     extruder: plate.extruder ?? null,
     nozzle: plate.nozzle ?? null,
     bedType: plate.bedType,
@@ -380,6 +383,8 @@ export function onPrinter(choices: Choices, from: Printer, to: Printer, material
     printerCode: to.code,
     processPreset,
     filamentPreset: nearestFilament(choices.filamentPreset, from, to, material, colourId),
+    // Another printer's spools: follow what is loaded on this one.
+    spoolColourId: null,
     // Another printer's nozzles are not these: its own default is picked once it is known.
     extruder: null,
     nozzle: null,

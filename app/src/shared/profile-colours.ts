@@ -97,3 +97,37 @@ export function profileColourFor(plateColourId: string | null | undefined, colou
   if (colourIds.includes(plateColourId)) return plateColourId;
   return nearestColour(hexOfColourId(plateColourId), colourIds.filter(isHexId))?.colourId ?? null;
 }
+
+/**
+ * The loaded spool a plate prints from, for its colour settings: a tray of
+ * the plate's filament profile, in the plate's colour when one is loaded,
+ * else the nearest colour, else the first. Null: none of that profile is loaded.
+ */
+export function loadedSpool<T extends { profileName: string | null; colourId: string | null }>(trays: readonly T[], filamentPreset: string, plateColourId: string | null): T | null {
+  const ofProfile = trays.filter((t) => t.profileName === filamentPreset && t.colourId);
+  if (ofProfile.length === 0) return null;
+  const exact = ofProfile.find((t) => t.colourId === plateColourId);
+  if (exact) return exact;
+  const hex = hexOfColourId(plateColourId);
+  let best: { tray: T; d: number } | null = null;
+  for (const tray of ofProfile) {
+    const own = hexOfColourId(tray.colourId);
+    const d = hex && own ? colourDistance(hex, own) : null;
+    if (d !== null && (!best || d < best.d)) best = { tray, d };
+  }
+  return best?.tray ?? ofProfile[0]!;
+}
+
+/** A plate's choice of colour settings: follow the loaded spool (null), a colour id, or none at all. */
+export const NO_COLOUR_SETTINGS = "none";
+
+/**
+ * Whose colour settings a plate is sliced with. `choice` null follows the
+ * spool loaded on the printer (the filament it really prints with), falling
+ * back to the plate's colour when none of its profile is loaded. Null: none.
+ */
+export function settingsColourId(choice: string | null | undefined, trays: readonly { profileName: string | null; colourId: string | null }[], filamentPreset: string, plateColourId: string | null): string | null {
+  if (choice === NO_COLOUR_SETTINGS) return null;
+  if (choice) return choice;
+  return loadedSpool(trays, filamentPreset, plateColourId)?.colourId ?? plateColourId;
+}

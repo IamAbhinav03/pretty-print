@@ -7,13 +7,13 @@ import { Select } from "@client/ui/select";
 import { useToast } from "@client/ui/toast";
 import type { PrintOptions, PrinterView } from "@shared/api";
 import { colourOf } from "@shared/filaments";
-import { profileColourFor } from "@shared/profile-colours";
+import { NO_COLOUR_SETTINGS, colourLabel, loadedSpool, profileColourFor, settingsColourId } from "@shared/profile-colours";
 import { hasNozzleChoice, mm, nozzleBlock, nozzleChoices, nozzleNoun, sameNozzleSize } from "@shared/nozzles";
 import { BED_TYPES, BRIM_MODES, INFILL_PATTERNS, type PrintSettings } from "@shared/print-settings";
 
 import { NozzleHeads, headsOf } from "../plate/nozzle-heads";
 import { pickable } from "./pickable";
-import { isCustom, mustPickFilament, nozzleSizesOf, nozzleWarning, onPrinter, profileLabel, profilesOf, qualityOf, settle, settleNozzle, trayProfile, withProfile, type Choices } from "./choices";
+import { isCustom, mustPickFilament, nozzleSizesOf, nozzleWarning, onPrinter, profileLabel, profilesOf, qualityOf, settle, settleNozzle, withProfile, type Choices } from "./choices";
 
 /** The Quality select's value while the settings differ from the profile's. Never stored. */
 const CUSTOM = "custom";
@@ -68,6 +68,9 @@ function Section({ tone, title, children }: { tone: keyof typeof SECTION_TONE; t
   );
 }
 
+/** The colour settings choice that follows the spool loaded on the printer. */
+const AUTO = "auto";
+
 /** How one plate prints, in sections: everything is in view, nothing folded away. */
 export function Panel({ options, material, colourHex, colourName, printerView, printerViews, pickNozzle, reach = null, choices: asGiven, onChoose }: Props) {
   const toast = useToast();
@@ -94,18 +97,26 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
   const profiles = profilesOf(printer, material);
   const mustPick = mustPickFilament(printer);
   const chosenProfile = profiles.find((p) => p.name === choices.filamentPreset);
-  const loaded = trayProfile(printer, material, colourId);
-  const loadedIn = loaded === choices.filamentPreset ? (printer.trays ?? []).find((t) => t.profileName === loaded && profileColourFor(colourId, t.colourId ? [t.colourId] : []))?.label : undefined;
+  // The colour settings follow the filament it really prints with: the spool loaded on the printer, unless picked by hand.
+  const trays = printer.trays ?? [];
+  const spool = chosenProfile ? loadedSpool(trays, chosenProfile.name, colourId) : null;
+  const spoolChoice = choices.spoolColourId ?? null;
+  const settingsFor = chosenProfile ? settingsColourId(spoolChoice, trays, chosenProfile.name, colourId) : null;
+  const applied = chosenProfile?.colours && settingsFor ? profileColourFor(settingsFor, chosenProfile.colours) : null;
+  const hasColours = Boolean(chosenProfile?.colours?.length);
   const filamentHint = !chosenProfile
     ? mustPick
       ? `The ${printer.name} can't tell what is loaded: pick the profile of the ${material} on it.`
       : undefined
-    : [
-        chosenProfile.colours ? (profileColourFor(colourId, chosenProfile.colours) ? `Uses ${colourName} settings.` : `No ${colourName} settings: uses the profile's own values.`) : null,
-        loadedIn ? `Matches what is in ${loadedIn}.` : null,
-      ]
-        .filter(Boolean)
-        .join(" ") || undefined;
+    : spool
+      ? `Matches the ${colourLabel(spool.colourId!)} spool in ${spool.label}.`
+      : undefined;
+  const colourHint =
+    spoolChoice === NO_COLOUR_SETTINGS
+      ? "Uses the profile's own values."
+      : applied
+        ? `Uses the ${colourLabel(applied)} settings${!spoolChoice && spool ? `, because that is the colour loaded in ${spool.label}` : !spoolChoice ? `: no ${material} of this profile is loaded, so the plate's own colour` : ""}.`
+        : `No settings for ${settingsFor ? colourLabel(settingsFor) : colourName}: uses the profile's own values.`;
   const sizes = nozzleSizesOf(printer, view);
   const size = choices.nozzle ?? printer.nozzle;
   const heldBy = (z: string) =>
@@ -171,9 +182,26 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
               filamentHint
             )
           }
-          onChange={(filamentPreset) => set({ filamentPreset })}
+          onChange={(filamentPreset) => set({ filamentPreset, spoolColourId: null })}
           options={profiles.map((p) => ({ value: p.name, label: profileLabel(p.name), hint: p.mine ? "Set up by the makerspace" : undefined }))}
         />
+        {chosenProfile && hasColours && (
+          <Select
+            label="Colour settings"
+            value={spoolChoice ?? AUTO}
+            hint={colourHint}
+            onChange={(v) => set({ spoolColourId: v === AUTO ? null : v })}
+            options={[
+              {
+                value: AUTO,
+                label: spool ? `The loaded spool: ${colourLabel(spool.colourId!)}` : `Follow the loaded spool`,
+                hint: spool ? `In ${spool.label}` : `None loaded: uses ${colourName}, the plate's colour`,
+              },
+              ...chosenProfile.colours!.map((id) => ({ value: id, label: colourLabel(id) })),
+              { value: NO_COLOUR_SETTINGS, label: "None", hint: "The profile's own values" },
+            ]}
+          />
+        )}
       </Section>
 
       <Section tone="quality" title="Quality">

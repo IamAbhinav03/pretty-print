@@ -160,6 +160,7 @@ export async function printAgain(plate: PlateRow, adminId: string): Promise<{ id
         createdBy: adminId,
         processPreset: plate.processPreset,
         filamentPreset: plate.filamentPreset,
+        spoolColourId: plate.spoolColourId,
         extruder: plate.extruder,
         nozzle: plate.nozzle,
         material: plate.material,

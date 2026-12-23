@@ -1,0 +1,1 @@
+ALTER TABLE "plates" ADD COLUMN "spool_colour_id" text;

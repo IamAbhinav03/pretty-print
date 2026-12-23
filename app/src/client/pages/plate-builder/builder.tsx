@@ -481,6 +481,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       printerCode: c.printerCode,
       processPreset: c.processPreset,
       filamentPreset: c.filamentPreset,
+      spoolColourId: c.spoolColourId ?? null,
       extruder: c.extruder,
       nozzle: c.nozzle,
       filament: t.material,

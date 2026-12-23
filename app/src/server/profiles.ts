@@ -23,6 +23,7 @@ import { reportsFilamentOf } from "@server/filament-sense";
 import { matchTray, trayLabel, type MatchProfile } from "@server/profile-match";
 import { resolveSlice, type SliceChoice } from "@server/profile-resolve";
 import { colourOf } from "@shared/filaments";
+import { settingsColourId } from "@shared/profile-colours";
 import { toBambuOverrides, type PrintSettings } from "@shared/print-settings";
 import type { AmsTray } from "@shared/printer-state";
 import type {
@@ -140,15 +141,18 @@ export async function sliceChoiceFor(plate: {
   printer: Printer;
   processPreset: string;
   filamentPreset: string;
+  spoolColourId: string | null;
   material: string;
   colourName: string;
   settings: PrintSettings;
 }): Promise<SliceChoice> {
   const [processes, filaments] = await Promise.all([profilesOf(plate.printer.processGroup, "process"), profilesOf(plate.printer.filamentGroup, "filament")]);
+  // The colour settings of the filament it really prints with: the loaded spool, unless the plate says otherwise.
+  const trays = plate.spoolColourId ? [] : (await trayViewsFor(plate.printer, filaments)).map((t) => ({ profileName: t.match?.profileName ?? null, colourId: t.match?.colourId ?? null }));
   return resolveSlice({
     processName: plate.processPreset,
     filamentName: plate.filamentPreset,
-    colourId: colourOf(plate.material, plate.colourName)?.id ?? null,
+    colourId: settingsColourId(plate.spoolColourId, trays, plate.filamentPreset, colourOf(plate.material, plate.colourName)?.id ?? null),
     processes,
     filaments,
     plateOverrides: toBambuOverrides(plate.settings),

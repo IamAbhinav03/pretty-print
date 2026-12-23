@@ -58,6 +58,7 @@ const PlateInput = z
     printerCode: z.string().min(1, "Pick a printer."),
     processPreset: z.string().min(1).max(200),
     filamentPreset: z.string().min(1).max(200),
+    spoolColourId: z.string().trim().max(40).nullish(),
     extruder: z.number().int().min(0).max(7).nullish(),
     nozzle: z
       .string()
@@ -201,6 +202,7 @@ export const plateRoutes = new Hono()
           createdBy: admin.id,
           processPreset: input.processPreset,
           filamentPreset: input.filamentPreset,
+          spoolColourId: input.spoolColourId || null,
           extruder: input.extruder ?? null,
           nozzle: nozzleOf(printer, input.nozzle),
           material: input.filament,
@@ -254,6 +256,7 @@ export const plateRoutes = new Hono()
           printerId: printer.id,
           processPreset: input.processPreset,
           filamentPreset: input.filamentPreset,
+          spoolColourId: input.spoolColourId || null,
           extruder: input.extruder ?? null,
           nozzle: nozzleOf(printer, input.nozzle),
           material: input.filament,
