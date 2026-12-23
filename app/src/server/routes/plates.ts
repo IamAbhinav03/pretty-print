@@ -14,6 +14,7 @@ import { normaliseCode } from "@server/ids";
 import {
   DEMO_NEVER_SENT,
   claimCopies,
+  doneAsExtras,
   getPlate,
   getPlateById,
   heldBy,
@@ -206,6 +207,7 @@ export const plateRoutes = new Hono()
     const admin = await viewer(c);
     const resolved = await Promise.all(data.plates.map(resolvePlateInput));
     const ids = await inTransaction(async (tx) => {
+      for (const plate of data.plates) plate.parts = await doneAsExtras(tx, plate.parts);
       await claimCopies(tx, wanted(data.plates));
       const names = await namesFor(tx, data.plates.map((p) => p.name));
       const made: string[] = [];
@@ -263,6 +265,7 @@ export const plateRoutes = new Hono()
       if (!editable(locked.status)) throw new HttpError(409, "It was taken apart a moment ago, so it cannot be changed.");
       // Printed: its jobs were marked done. They are not any more, as it will be printed again.
       if (locked.status === "printed") await reopenJobs(tx, plate.id);
+      input.parts = await doneAsExtras(tx, input.parts);
       await claimCopies(tx, wanted([input]), plate.id);
       // No name keeps the one it has.
       const name = input.name === undefined ? plate.name : (await namesFor(tx, [input.name], plate.id))[0]!;

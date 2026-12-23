@@ -302,6 +302,8 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     }
     return { wanted };
   };
+  /** What Ctrl/Cmd+C copied: pasting clones these. */
+  const copied = useRef<string[]>([]);
   /** Clone asks how many first. */
   const [cloning, setCloning] = useState<string[] | null>(null);
   const [cloneCount, setCloneCount] = useState(1);
@@ -421,6 +423,14 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     const key = e.key.toLowerCase();
     if ((e.key === "Delete" || e.key === "Backspace") && !mod && picked.size) remove([...picked]);
     else if (mod && key === "a") setSelected(new Set(layout.copies.map((c) => c.id)));
+    // Copy what is picked, then paste to add a clone of each, as many times as you like.
+    else if (mod && key === "c" && picked.size) {
+      copied.current = [...picked];
+      toast.note(picked.size === 1 ? "Copied. Paste to add a clone." : `Copied ${picked.size} objects. Paste to add a clone of each.`);
+    } else if (mod && key === "v" && copied.current.length) {
+      const here = copied.current.filter((id) => layout.copies.some((c) => c.id === id));
+      if (here.length) cloneOf(here);
+    }
     else if (mod && key === "z" && !e.shiftKey) undo(tab);
     else if (mod && ((key === "z" && e.shiftKey) || key === "y")) redo(tab);
     else if (e.key === "Escape" && tool) setTool(null);

@@ -287,6 +287,18 @@ export function wanted(list: ReadonlyArray<Pick<NewPlateInput, "parts">>): Map<s
   return out;
 }
 
+/**
+ * Copies of a done print can only be extra ones: the builder may still count them as its own (a print
+ * marked done by hand with copies left), so they become extras here instead of turning the save away.
+ */
+export async function doneAsExtras<P extends NewPlateInput["parts"][number]>(tx: Tx, parts: readonly P[]): Promise<P[]> {
+  const ids = [...new Set(parts.map((p) => p.partId))];
+  if (ids.length === 0) return [...parts];
+  const done = await tx.select({ id: jobParts.id }).from(jobParts).innerJoin(jobs, eq(jobs.id, jobParts.jobId)).where(and(inArray(jobParts.id, ids), eq(jobs.state, "done")));
+  const isDone = new Set(done.map((d) => d.id));
+  return parts.map((p) => (isDone.has(p.partId) && extrasOf(p) < p.matrices.length ? { ...p, extras: p.matrices.length } : p));
+}
+
 /** The job's own copies a plate already holds, per part (to claim them back). Extra copies need no claim. */
 export const heldBy = (plate: { objects: ReadonlyArray<Pick<PlateObject, "partId" | "extra">> }) => {
   const out = new Map<string, number>();
