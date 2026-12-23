@@ -27,8 +27,8 @@ export const ArrangeBody = z.object({
 }) satisfies z.ZodType<ArrangeInput, unknown>;
 
 /**
- * Lay the objects out on the printer's bed with Bambu Studio's arranger
- * (through the slicer service). Nothing is saved. Objects that did not fit
+ * Lay the objects out on the printer's bed with its own slicer's arranger
+ * (Bambu Studio or OrcaSlicer, through the slicer service). Nothing is saved. Objects that did not fit
  * are named in `left` and have no placement; every other object gets a new
  * matrix that keeps its tilt.
  */

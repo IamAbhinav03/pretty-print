@@ -499,7 +499,7 @@ export function usePrintAgain() {
 /** The sliced 3MF, to download. */
 export const plateFileUrl = (code: string) => `/api/plates/${encodeURIComponent(code)}/file`;
 
-/** Bambu Studio's arranger, through the slicer: where each object should go. Nothing is saved. */
+/** The printer's slicer's arranger (Bambu Studio or OrcaSlicer): where each object should go. Nothing is saved. */
 export function arrangePlate(input: ArrangeInput): Promise<ArrangeResult> {
   return request<ArrangeResult>("/plates/arrange", { method: "POST", json: input });
 }

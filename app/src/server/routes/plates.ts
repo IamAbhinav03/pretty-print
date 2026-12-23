@@ -215,7 +215,7 @@ export const plateRoutes = new Hono()
     return c.json(await Promise.all(ids.map(detail)), 201);
   })
 
-  /** Lay objects out with Bambu Studio's arranger. Nothing is saved. */
+  /** Lay objects out with the printer's slicer's arranger (Bambu Studio or OrcaSlicer). Nothing is saved. */
   .post("/arrange", async (c) => c.json(await arrangeOnBed(await body(c, ArrangeBody))))
 
   .get("/:code", async (c) => c.json(toPlateDetail(await need(c))))

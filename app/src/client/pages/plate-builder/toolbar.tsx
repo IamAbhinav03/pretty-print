@@ -64,6 +64,8 @@ const Divider = () => <span aria-hidden className="mx-0.5 h-6 w-px bg-rule" />;
 export type ArrangeBar = {
   /** Why it can't be used right now, if it can't. */
   off: string | null;
+  /** The slicer whose arranger does it: "Bambu Studio" or "OrcaSlicer". */
+  slicer: string;
   turn: boolean;
   onTurn: (on: boolean) => void;
   /** Resolves when the arranging is over. */
@@ -127,7 +129,7 @@ export function Toolbar({
 }
 
 /** Auto-arrange: a small box to say how, then the button that does it. */
-function ArrangeButton({ off, turn, onTurn, run }: ArrangeBar) {
+function ArrangeButton({ off, slicer, turn, onTurn, run }: ArrangeBar) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const go = async () => {
@@ -163,7 +165,7 @@ function ArrangeButton({ off, turn, onTurn, run }: ArrangeBar) {
             className="px px-card z-[55] w-[min(20rem,calc(100vw-1.5rem))] p-4 [--px-c:var(--color-ink)] [--px-d:4px] [--px-dc:var(--color-ink)] motion-safe:animate-[px-rise_140ms_ease-out]"
           >
             <h3 className="text-[1rem] font-bold">Auto-arrange</h3>
-            <p className="mt-1 text-[0.86rem] leading-snug text-quiet">Bambu Studio fits everything on the bed, with room between.</p>
+            <p className="mt-1 text-[0.86rem] leading-snug text-quiet">{slicer} fits everything on the bed, with room between.</p>
             <div className="mt-3">
               <Checkbox checked={turn} onChange={onTurn} label="Turn objects to fit more" showLabel disabled={busy} />
               <p className="ml-7 mt-1 text-[0.8rem] leading-snug text-quiet">Objects may be spun flat on the bed. Ones you tipped stay tipped.</p>

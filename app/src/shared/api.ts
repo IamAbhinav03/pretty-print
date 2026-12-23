@@ -381,8 +381,9 @@ export type SendInput = {
 /** PATCH /plates/:code. Blank is "Untitled"; a name in use gets " (1)", " (2)"… */
 export type PlateRename = { name: string };
 /**
- * POST /plates/arrange (admin): lay objects out on a printer's bed with Bambu
- * Studio's own arranger, run through its command line. Nothing is saved.
+ * POST /plates/arrange (admin): lay objects out on a printer's bed with its
+ * slicer's own arranger (Bambu Studio or OrcaSlicer), run through its command
+ * line. Nothing is saved.
  */
 export type ArrangeInput = {
   printerCode: string;
@@ -473,6 +474,9 @@ export type PrinterJobView = {
 
 /** Which slicer makes the G-code for a printer. */
 export type PrinterEngine = "bambu" | "orca";
+
+/** The slicer's name, as people know it. */
+export const slicerName = (engine: PrinterEngine) => (engine === "orca" ? "OrcaSlicer" : "Bambu Studio");
 
 /** How the app talks to a printer. */
 export type PrinterLinkKind = "bambu" | "moonraker" | "prusalink" | "none";

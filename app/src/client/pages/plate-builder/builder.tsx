@@ -33,7 +33,7 @@ import { Page } from "@client/ui/shell";
 import { Card } from "@client/ui/surface";
 import { Tabs } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
-import type { AfterSave, ArrangeInput, NewPlateInput, PartView, PlateDetail, PrintOptions, SendInput } from "@shared/api";
+import { slicerName, type AfterSave, type ArrangeInput, type NewPlateInput, type PartView, type PlateDetail, type PrintOptions, type SendInput } from "@shared/api";
 import { DEFAULT_PLATE_NAME, PLATE_NAME_MAX, tidyPlateName } from "@shared/plate-name";
 import type { SupportPaint } from "@shared/geometry/paint";
 import { matrixOf } from "@shared/geometry/placement";
@@ -308,9 +308,10 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     } catch {}
   };
 
-  /** Bambu Studio's arranger through the server; if it can't, the arranger here does it. One undoable change either way. */
+  /** The printer's slicer's arranger through the server; if it can't, the arranger here does it. One undoable change either way. */
   const arrange = async () => {
     const key = tab;
+    const slicer = slicerName(printerOf(key).engine);
     const items = checks[key]!.placed;
     try {
       const input: ArrangeInput = {
@@ -328,7 +329,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       );
     } catch {
       change(key, (l) => settle(tidy(l), models, bedOf(key)));
-      toast.note("Bambu Studio's arranger was not available, so the objects were tidied here instead. Undo puts them back.");
+      toast.note(`${slicer}'s arranger was not available, so the objects were tidied here instead. Undo puts them back.`);
     }
   };
 
@@ -852,7 +853,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
               canRedo={canRedo(tab)}
               onUndo={() => undo(tab)}
               onRedo={() => redo(tab)}
-              arrange={{ off: arrangeOff, turn: turnToFit, onTurn: rememberTurn, run: arrange }}
+              arrange={{ off: arrangeOff, slicer: slicerName(printer.engine), turn: turnToFit, onTurn: rememberTurn, run: arrange }}
               status={barStatus}
             />
           )}
