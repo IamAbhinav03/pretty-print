@@ -5,7 +5,8 @@ import { z } from "zod";
 import { db } from "@server/db";
 import { jobParts, jobs, plateObjects, plates, printRuns, printers, users, type PrintRun } from "@server/db/schema";
 import { HttpError, adminOnly, notFound, uuidParam } from "@server/http";
-import { RUN_STATUSES, type HistoryPage, type RunDetail, type RunView } from "@shared/history";
+import { RUN_STATUSES, type HistoryPage, type HistoryStats, type RunDetail, type RunStatus, type RunView } from "@shared/history";
+import { MAKERSPACE_ZONE, addDays, bucketSizeFor, dayIn, fillBuckets, gramsByType, noCounts, successRate } from "@shared/history-stats";
 
 const PAGE_SIZE = 50;
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}/, "Use a date like 2026-12-23.").transform((s) => s.slice(0, 10));
@@ -19,6 +20,36 @@ const Query = z.object({
   to: Day.optional(),
   page: z.coerce.number().int().min(1).default(1),
 });
+
+type Filters = Omit<z.infer<typeof Query>, "page">;
+
+/** The makerspace's zone, for SQL: `at time zone ${ZONE}`. */
+const ZONE = sql.raw(`'${MAKERSPACE_ZONE}'`);
+/** A day in the makerspace's zone, as the instant it starts. */
+const dayStart = (day: string) => sql`((${day}::date)::timestamp at time zone ${ZONE})`;
+
+/** The WHERE for the list and the stats alike. Needs printers and plates joined. Dates are the makerspace's days. */
+function whereOf(f: Filters) {
+  const where: Array<SQL | undefined> = [];
+  if (f.printer) where.push(eq(printers.code, f.printer.toUpperCase()));
+  if (f.status) where.push(eq(printRuns.status, f.status as never));
+  if (f.source) where.push(eq(printRuns.source, f.source));
+  if (f.filament) where.push(sql`exists (select 1 from jsonb_array_elements(${printRuns.filaments}) fil where lower(fil->>'type') = lower(${f.filament}))`);
+  if (f.from) where.push(gte(printRuns.startedAt, dayStart(f.from)));
+  if (f.to) where.push(lt(printRuns.startedAt, dayStart(addDays(f.to, 1))));
+  if (f.q) {
+    const like = `%${escapeLike(f.q)}%`;
+    where.push(
+      or(
+        ilike(printRuns.name, like),
+        ilike(printRuns.file, like),
+        ilike(plates.code, like),
+        sql`exists (select 1 from plate_objects po join job_parts jp on jp.id = po.part_id join jobs j on j.id = jp.job_id join users u on u.id = j.owner_id where po.plate_id = ${printRuns.plateId} and u.name ilike ${like})`,
+      ),
+    );
+  }
+  return and(...where);
+}
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, "\\$&");
 
@@ -76,25 +107,7 @@ export const historyRoutes = new Hono()
     const parsed = Query.safeParse(c.req.query());
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "That search did not look right.");
     const f = parsed.data;
-    const where: Array<SQL | undefined> = [];
-    if (f.printer) where.push(eq(printers.code, f.printer.toUpperCase()));
-    if (f.status) where.push(eq(printRuns.status, f.status as never));
-    if (f.source) where.push(eq(printRuns.source, f.source));
-    if (f.filament) where.push(sql`exists (select 1 from jsonb_array_elements(${printRuns.filaments}) fil where lower(fil->>'type') = lower(${f.filament}))`);
-    if (f.from) where.push(gte(printRuns.startedAt, sql`${f.from}::date`));
-    if (f.to) where.push(lt(printRuns.startedAt, sql`(${f.to}::date + 1)`));
-    if (f.q) {
-      const like = `%${escapeLike(f.q)}%`;
-      where.push(
-        or(
-          ilike(printRuns.name, like),
-          ilike(printRuns.file, like),
-          ilike(plates.code, like),
-          sql`exists (select 1 from plate_objects po join job_parts jp on jp.id = po.part_id join jobs j on j.id = jp.job_id join users u on u.id = j.owner_id where po.plate_id = ${printRuns.plateId} and u.name ilike ${like})`,
-        ),
-      );
-    }
-    const condition = and(...where);
+    const condition = whereOf(f);
     const [totalRow] = await db
       .select({ n: sql<number>`count(*)::int` })
       .from(printRuns)
@@ -117,9 +130,143 @@ export const historyRoutes = new Hono()
     } satisfies HistoryPage);
   })
 
+  .get("/stats", async (c) => {
+    const parsed = Query.omit({ page: true }).safeParse(c.req.query());
+    if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "That search did not look right.");
+    c.header("Cache-Control", "no-store");
+    return c.json(await statsOf(parsed.data));
+  })
+
   .get("/:id", async (c) => {
     const [row] = await select().where(eq(printRuns.id, uuidParam(c)));
     if (!row) throw notFound();
     const people = await peopleOf(row.run.plateId ? [row.run.plateId] : []);
     return c.json({ ...toRunView(row, (row.run.plateId && people.get(row.run.plateId)) || []), reported: row.run.reported } satisfies RunDetail);
   });
+
+const localStart = sql`(${printRuns.startedAt} at time zone ${ZONE})`;
+const hoursOf = sql<number>`coalesce(sum(extract(epoch from (${printRuns.endedAt} - ${printRuns.startedAt}))) filter (where ${printRuns.endedAt} is not null), 0)::float8 / 3600`;
+
+/** The tiles and charts for the filters. Every query joins runs as the list does, so whereOf fits. */
+export async function statsOf(f: Filters): Promise<HistoryStats> {
+  const condition = whereOf(f);
+  const num = (v: unknown) => Number(v ?? 0);
+
+  const [statusRows, [totals], printerRows, heatRows, printedRuns] = await Promise.all([
+    db
+      .select({ status: sql<RunStatus>`${printRuns.status}`, n: sql<number>`count(*)::int` })
+      .from(printRuns)
+      .innerJoin(printers, eq(printers.id, printRuns.printerId))
+      .leftJoin(plates, eq(plates.id, printRuns.plateId))
+      .where(condition)
+      .groupBy(printRuns.status),
+    db
+      .select({
+        outside: sql<number>`count(*) filter (where ${printRuns.source} = 'printer')::int`,
+        hours: hoursOf,
+        grams: sql<number>`coalesce(sum(coalesce(${printRuns.gramsUsed}, ${printRuns.gramsEstimated})) filter (where ${printRuns.status} = 'printed'), 0)::float8`,
+        estimated: sql<number>`coalesce(sum(${printRuns.gramsEstimated}) filter (where ${printRuns.status} = 'printed' and ${printRuns.gramsUsed} is null), 0)::float8`,
+        first: sql<string | null>`to_char(min(${localStart}), 'YYYY-MM-DD')`,
+      })
+      .from(printRuns)
+      .innerJoin(printers, eq(printers.id, printRuns.printerId))
+      .leftJoin(plates, eq(plates.id, printRuns.plateId))
+      .where(condition),
+    db
+      .select({
+        code: sql<string>`${printers.code}`,
+        name: sql<string>`${printers.name}`,
+        prints: sql<number>`count(*)::int`,
+        hours: hoursOf,
+        printed: sql<number>`count(*) filter (where ${printRuns.status} = 'printed')::int`,
+        failed: sql<number>`count(*) filter (where ${printRuns.status} = 'failed')::int`,
+        cancelled: sql<number>`count(*) filter (where ${printRuns.status} = 'cancelled')::int`,
+      })
+      .from(printRuns)
+      .innerJoin(printers, eq(printers.id, printRuns.printerId))
+      .leftJoin(plates, eq(plates.id, printRuns.plateId))
+      .where(condition)
+      .groupBy(printers.code, printers.name),
+    db
+      .select({
+        dow: sql<number>`(extract(isodow from ${localStart}) - 1)::int`,
+        hour: sql<number>`extract(hour from ${localStart})::int`,
+        n: sql<number>`count(*)::int`,
+      })
+      .from(printRuns)
+      .innerJoin(printers, eq(printers.id, printRuns.printerId))
+      .leftJoin(plates, eq(plates.id, printRuns.plateId))
+      .where(condition)
+      .groupBy(sql`1`, sql`2`),
+    db
+      .select({
+        filaments: sql<PrintRun["filaments"]>`${printRuns.filaments}`,
+        gramsUsed: sql<number | null>`${printRuns.gramsUsed}`,
+        gramsEstimated: sql<number | null>`${printRuns.gramsEstimated}`,
+      })
+      .from(printRuns)
+      .innerJoin(printers, eq(printers.id, printRuns.printerId))
+      .leftJoin(plates, eq(plates.id, printRuns.plateId))
+      .where(and(condition, eq(printRuns.status, "printed"))),
+  ]);
+
+  const counts = noCounts();
+  for (const r of statusRows) counts[r.status] = num(r.n);
+  const total = RUN_STATUSES.reduce((a, s) => a + counts[s], 0);
+
+  // The timeline runs over the picked dates, else from the first run shown to today.
+  const today = dayIn(new Date());
+  const from = f.from ?? totals?.first ?? today;
+  const to = f.to ?? (from > today ? from : today);
+  const size = bucketSizeFor(from, to);
+  const unit = size === "week" ? sql.raw("'week'") : sql.raw("'day'");
+  const timelineRows = total
+    ? await db
+        .select({
+          start: sql<string>`to_char(date_trunc(${unit}, ${localStart}), 'YYYY-MM-DD')`,
+          status: sql<RunStatus>`${printRuns.status}`,
+          n: sql<number>`count(*)::int`,
+        })
+        .from(printRuns)
+        .innerJoin(printers, eq(printers.id, printRuns.printerId))
+        .leftJoin(plates, eq(plates.id, printRuns.plateId))
+        .where(condition)
+        .groupBy(sql`1`, printRuns.status)
+    : [];
+
+  const materials = new Map<string, { type: string; grams: number; estimated: boolean }>();
+  for (const run of printedRuns) {
+    for (const part of gramsByType(run)) {
+      const key = part.type.toUpperCase();
+      const m = materials.get(key) ?? { type: part.type, grams: 0, estimated: false };
+      m.grams += part.grams;
+      if (run.gramsUsed == null) m.estimated = true;
+      materials.set(key, m);
+    }
+  }
+
+  const heatmap = Array.from({ length: 7 }, () => Array<number>(24).fill(0));
+  for (const r of heatRows) if (heatmap[num(r.dow)]) heatmap[num(r.dow)]![num(r.hour)] = num(r.n);
+
+  return {
+    total,
+    counts,
+    successRate: successRate(counts),
+    grams: { total: num(totals?.grams), estimated: num(totals?.estimated) },
+    printHours: num(totals?.hours),
+    outside: num(totals?.outside),
+    timeline: { size, from, to, buckets: fillBuckets(timelineRows.map((r) => ({ start: r.start, status: r.status, n: num(r.n) })), from, to, size) },
+    materials: [...materials.values()].map((m) => ({ ...m, grams: Math.round(m.grams * 10) / 10 })).sort((a, b) => b.grams - a.grams),
+    printers: printerRows
+      .map((r) => ({
+        code: r.code,
+        name: r.name,
+        prints: num(r.prints),
+        hours: num(r.hours),
+        successRate: successRate({ printed: num(r.printed), failed: num(r.failed), cancelled: num(r.cancelled) }),
+      }))
+      .sort((a, b) => b.prints - a.prints),
+    heatmap,
+    zone: MAKERSPACE_ZONE,
+  };
+}

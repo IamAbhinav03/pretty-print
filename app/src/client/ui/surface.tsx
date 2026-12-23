@@ -83,9 +83,9 @@ export function StatTile({ value, label, hint, tone = "plain", icon }: { value: 
   );
 }
 
-/** A row of stat tiles that wraps. */
-export function Stats({ children }: { children: ReactNode }) {
-  return <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{children}</div>;
+/** A row of stat tiles that wraps. `className` sets other columns (the default is 2, then 4 on wide screens). */
+export function Stats({ children, className = "lg:grid-cols-4" }: { children: ReactNode; className?: string }) {
+  return <div className={`grid grid-cols-2 gap-4 ${className}`}>{children}</div>;
 }
 
 /** Pale pencil blocks while something loads. */

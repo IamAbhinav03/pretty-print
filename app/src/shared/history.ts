@@ -76,3 +76,30 @@ export type RunDetail = RunView & { reported: Record<string, unknown> };
 
 /** Live updates: the server announces the topic "history" when a run starts, moves (at most every 10 s) or ends. */
 export const HISTORY_TOPIC = "history" as const;
+
+/** GET /api/history/stats: the same filters as the list, without `page`. */
+export type HistoryStatsQuery = Omit<HistoryQuery, "page">;
+
+type Counts = Record<RunStatus, number>;
+
+/** The tiles and charts above the History table. Days and hours are the makerspace's (see MAKERSPACE_ZONE). */
+export type HistoryStats = {
+  total: number;
+  counts: Counts;
+  /** Printed ÷ (printed + failed + cancelled), 0–1; null when nothing has ended. */
+  successRate: number | null;
+  /** Grams of the runs that finished printed: used when known, else the slicer's estimate. */
+  grams: { total: number; estimated: number };
+  /** Hours of every run that ended, start to end. */
+  printHours: number;
+  /** Runs started on the printer, not sent from the portal. */
+  outside: number;
+  timeline: { size: "day" | "week"; from: string; to: string; buckets: Array<{ start: string; counts: Counts }> };
+  /** Grams per filament type, most first (printed runs). `estimated`: some of it is the slicer's guess. */
+  materials: Array<{ type: string; grams: number; estimated: boolean }>;
+  /** Most prints first. */
+  printers: Array<{ code: string; name: string; prints: number; hours: number; successRate: number | null }>;
+  /** Starts by weekday (0 = Monday) then hour (0–23). */
+  heatmap: number[][];
+  zone: string;
+};

@@ -5,7 +5,7 @@
  */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
-import type { HistoryPage, HistoryQuery, RunDetail } from "@shared/history";
+import type { HistoryPage, HistoryQuery, HistoryStats, HistoryStatsQuery, RunDetail } from "@shared/history";
 
 import { request } from "./api";
 
@@ -13,10 +13,11 @@ export const historyKeys = {
   all: ["history"] as const,
   list: (query: HistoryQuery) => ["history", "list", query] as const,
   run: (id: string) => ["history", "one", id] as const,
+  stats: (query: HistoryStatsQuery) => ["history", "stats", query] as const,
 };
 
 /** "?a=1&b=x" from the values that are set, or "". */
-function search(query: HistoryQuery) {
+function search(query: HistoryQuery | HistoryStatsQuery) {
   const out = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== null && value !== "") out.set(key, String(value));
   const text = out.toString();
@@ -37,4 +38,13 @@ export const useRun = (id: string | null | undefined) =>
     queryKey: historyKeys.run(id ?? ""),
     queryFn: ({ signal }) => request<RunDetail>(`/history/${encodeURIComponent(id!)}`, { signal }),
     enabled: Boolean(id),
+  });
+
+/** The tiles and charts over the same filters as the list (no page). Keeps the last numbers while new ones load. */
+export const useHistoryStats = (query: HistoryStatsQuery, enabled = true) =>
+  useQuery({
+    queryKey: historyKeys.stats(query),
+    queryFn: ({ signal }) => request<HistoryStats>(`/history/stats${search(query)}`, { signal }),
+    placeholderData: keepPreviousData,
+    enabled,
   });
