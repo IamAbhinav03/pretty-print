@@ -126,7 +126,8 @@ const baseHeaders = secureHeaders({
     styleSrc: ["'self'", "'unsafe-inline'"],
     imgSrc: ["'self'", "data:", "blob:"],
     fontSrc: ["'self'", "data:"],
-    connectSrc: ["'self'"],
+    // blob: lets the page read a file the user just picked, to draw it before it is sent.
+    connectSrc: ["'self'", "blob:"],
     workerSrc: ["'self'", "blob:"],
     mediaSrc: ["'self'", "blob:"],
     manifestSrc: ["'self'"],

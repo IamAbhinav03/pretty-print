@@ -31,7 +31,9 @@ async function fetchBytes(url: string, report: (progress: LoadProgress) => void)
   try {
     response = await fetch(url, { credentials: "same-origin" });
   } catch {
-    throw new Error("Couldn't reach the server for this model.");
+    throw new Error(
+      url.startsWith("blob:") ? "Couldn't open this file on your computer. Was it moved or changed? Add it again." : "Couldn't reach the server for this model.",
+    );
   }
   if (!response.ok) {
     throw new Error(response.status === 404 ? "That model file is gone." : `Couldn't fetch the model (HTTP ${response.status}).`);
