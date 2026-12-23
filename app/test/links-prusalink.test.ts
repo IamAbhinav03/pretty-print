@@ -26,6 +26,10 @@ describe("prusaState", () => {
     expect(s.remainingMinutes).toBe(30);
     expect(s.subtask).toBe("P-AB12CD");
   });
+  it("prefers display_name over the short 8.3 name", () => {
+    expect(prusaState(status("PRINTING"), { file: { name: "P-AB12~1.GCO", display_name: "P-AB12CD.gcode" } }).subtask).toBe("P-AB12CD");
+  });
+
   it("falls back to display_name", () => {
     expect(prusaState(status("PRINTING"), { file: { display_name: "box.bgcode" } }).subtask).toBe("box");
   });

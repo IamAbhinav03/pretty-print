@@ -44,7 +44,8 @@ export function prusaState(status: Json, job?: Json | null, prev?: PrinterState)
     error,
     percent: num(j.progress) === null ? null : Math.round(j.progress),
     remainingMinutes: remaining === null ? null : Math.round(remaining / 60),
-    subtask: jobName(file.name ?? file.display_name),
+    // `name` is the USB stick's short 8.3 name (P-AB12~1.GCO); `display_name` is the name the file was sent with.
+    subtask: jobName(file.display_name ?? file.name),
     nozzleTemp: num(printer.temp_nozzle),
     nozzleTarget: num(printer.target_nozzle),
     bedTemp: num(printer.temp_bed),
