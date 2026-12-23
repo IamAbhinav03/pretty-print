@@ -1,0 +1,1 @@
+ALTER TABLE "printer_profiles" ADD COLUMN "hidden" boolean DEFAULT false NOT NULL;

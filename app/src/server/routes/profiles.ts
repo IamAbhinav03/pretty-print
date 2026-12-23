@@ -9,7 +9,7 @@ import { HttpError, body, notFound } from "@server/http";
 import { normaliseCode } from "@server/ids";
 import { clearOptions } from "@server/options-cache";
 import { isKnownColour } from "@server/profile-match";
-import { isHexId, normaliseHex } from "@shared/profile-colours";
+import { MAX_STOPS, MIN_STOPS, isHexId, normaliseHex, normaliseStops } from "@shared/profile-colours";
 import { copyName, uniqueName } from "@server/profile-resolve";
 import {
   checkSyncable,
@@ -40,12 +40,31 @@ const ColourId = z
   .transform((s) => normaliseHex(s) ?? s)
   .refine(isKnownColour, "That is not a colour we know, nor a hex code like #1A2B3C.");
 const ColourName = z.string().trim().max(60).nullable().optional();
+/** A gradient's stops: 2 to 4 hex codes, stored as "#RRGGBB". */
+const Stops = z
+  .array(z.string().max(10))
+  .min(MIN_STOPS)
+  .max(MAX_STOPS)
+  .transform((list, ctx) => {
+    const stops = normaliseStops(list);
+    if (!stops) {
+      ctx.addIssue({ code: "custom", message: "Every gradient stop must be a hex code like #1A2B3C." });
+      return z.NEVER;
+    }
+    return stops;
+  });
 
 const AddInput = z.object({ kind: Kind, base: z.string().min(1).max(200), name: Name.optional() });
 const DuplicateInput = z.object({ name: Name.optional() });
-const PatchInput = z.object({ name: Name.optional(), overrides: OverridesInput.optional(), isDefault: z.boolean().optional() });
-const AddColour = z.object({ colourId: ColourId, name: ColourName, overrides: OverridesInput.optional() });
-const PatchColour = z.object({ colourId: ColourId.optional(), name: ColourName, overrides: OverridesInput.optional() });
+const PatchInput = z.object({ name: Name.optional(), overrides: OverridesInput.optional(), isDefault: z.boolean().optional(), hidden: z.boolean().optional() });
+/** With stops the colour is a gradient, and its colourId is the first stop whatever was sent. */
+const AddColour = z
+  .object({ colourId: ColourId.optional(), name: ColourName, stops: Stops.nullable().optional(), overrides: OverridesInput.optional() })
+  .transform((v) => ({ ...v, colourId: v.stops ? v.stops[0]! : v.colourId }))
+  .refine((v): v is typeof v & { colourId: string } => Boolean(v.colourId), "Give a colour, or a gradient's stops.");
+const PatchColour = z
+  .object({ colourId: ColourId.optional(), name: ColourName, stops: Stops.nullable().optional(), overrides: OverridesInput.optional() })
+  .transform((v) => ({ ...v, colourId: v.stops ? v.stops[0]! : v.colourId }));
 /** Only a custom colour keeps a name of its own; a blank one is none. */
 const nameFor = (colourId: string, name: string | null | undefined) => (isHexId(colourId) && name ? name : null);
 const Sync = z.object({ kind: Kind, printers: z.array(z.string().min(1).max(40)).max(200) }) satisfies z.ZodType<SyncInput, unknown>;
@@ -186,6 +205,9 @@ export const profileRoutes = new Hono()
     }
     const set: Partial<typeof profileColours.$inferInsert> = {};
     if (input.colourId) set.colourId = input.colourId;
+    // Stops sent: a gradient (or null, solid). A new colour without stops is solid, unless it is the gradient's own first stop.
+    if (input.stops !== undefined) set.stops = input.stops;
+    else if (input.colourId && input.colourId !== row.stops?.[0]) set.stops = null;
     if (input.colourId || input.name !== undefined) set.name = nameFor(input.colourId ?? row.colourId, input.name === undefined ? row.name : input.name);
     if (input.overrides) set.overrides = input.overrides;
     const [updated] = Object.keys(set).length
@@ -209,7 +231,7 @@ export const profileRoutes = new Hono()
     if (profile.kind !== "filament") throw new HttpError(400, "Only filament profiles have colours.");
     const input = await body(c, AddColour);
     if (profile.colours.some((x) => x.colourId === input.colourId)) throw new HttpError(409, "This profile has that colour already.");
-    const [row] = await db.insert(profileColours).values({ profileId: profile.id, colourId: input.colourId, name: nameFor(input.colourId, input.name), overrides: (input.overrides ?? {}) as Overrides }).returning();
+    const [row] = await db.insert(profileColours).values({ profileId: profile.id, colourId: input.colourId, name: nameFor(input.colourId, input.name), stops: input.stops ?? null, overrides: (input.overrides ?? {}) as Overrides }).returning();
     done();
     return c.json(colourView(row!), 201);
   })
@@ -222,9 +244,14 @@ export const profileRoutes = new Hono()
     if (input.name !== undefined && input.name !== profile.name && taken.includes(input.name)) {
       throw new HttpError(409, "There is a profile with that name already.");
     }
+    const willDefault = profile.kind === "process" && (input.isDefault || (profile.isDefault && input.isDefault !== false));
+    if (willDefault && (input.hidden ?? profile.hidden)) {
+      throw new HttpError(409, "The default process can't be hidden: new plates start on it. Make another one the default first.");
+    }
     await db.transaction(async (tx) => {
       const set: Partial<typeof printerProfiles.$inferInsert> = {};
       if (input.name !== undefined) set.name = input.name;
+      if (input.hidden !== undefined) set.hidden = input.hidden;
       if (input.overrides) set.overrides = input.overrides;
       if (Object.keys(set).length) await tx.update(printerProfiles).set(set).where(eq(printerProfiles.id, profile.id));
       if (input.isDefault && profile.kind === "process") {

@@ -2,7 +2,7 @@ import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useResolvedPreset, usePatchColour, usePatchProfile } from "@client/lib/profiles";
 import { Button, IconButton } from "@client/ui/button";
-import { Checkbox } from "@client/ui/checkbox";
+import { Checkbox, Switch } from "@client/ui/checkbox";
 import { SearchField, TextField, boxClass } from "@client/ui/fields";
 import { Dialog } from "@client/ui/overlay";
 import { Select, Swatch } from "@client/ui/select";
@@ -23,13 +23,24 @@ export type EditTarget = { profile: ProfileView; colour?: ProfileColourView; ope
  * what it inherits, greyed, until it is changed; Save sends only the keys
  * that differ from what it inherits.
  */
-export function ProfileEditor({ code, target, onClose }: { code: string; target: EditTarget | null; onClose: () => void }) {
+export function ProfileEditor({
+  code,
+  target,
+  onClose,
+  onRemove,
+}: {
+  code: string;
+  target: EditTarget | null;
+  onClose: () => void;
+  /** Remove the profile, or the colour being edited (asks first). */
+  onRemove: (profile: ProfileView, colour?: ProfileColourView) => void;
+}) {
   // Kept while the box animates away.
   const last = useRef(target);
   if (target) last.current = target;
   const shown = last.current;
   if (!shown) return null;
-  return <Editor key={`${shown.profile.id}-${shown.colour?.id ?? ""}-${shown.opened}`} code={code} target={shown} open={Boolean(target)} onClose={onClose} />;
+  return <Editor key={`${shown.profile.id}-${shown.colour?.id ?? ""}-${shown.opened}`} code={code} target={shown} open={Boolean(target)} onClose={onClose} onRemove={onRemove} />;
 }
 
 function sameOverrides(a: Overrides, b: Overrides) {
@@ -39,7 +50,19 @@ function sameOverrides(a: Overrides, b: Overrides) {
 
 const badNumber = (f: ProfileField, v: ProfileValue | undefined) => f.kind === "number" && v !== undefined && [v].flat().some((x) => x !== "" && !isNumberText(x));
 
-function Editor({ code, target, open, onClose }: { code: string; target: EditTarget; open: boolean; onClose: () => void }) {
+function Editor({
+  code,
+  target,
+  open,
+  onClose,
+  onRemove,
+}: {
+  code: string;
+  target: EditTarget;
+  open: boolean;
+  onClose: () => void;
+  onRemove: (profile: ProfileView, colour?: ProfileColourView) => void;
+}) {
   const { profile, colour } = target;
   const kind = profile.kind;
   const toast = useToast();
@@ -52,6 +75,9 @@ function Editor({ code, target, open, onClose }: { code: string; target: EditTar
   const own = colour ? colour.overrides : profile.overrides;
   const [draft, setDraft] = useState<Overrides>(own);
   const [name, setName] = useState(profile.name);
+  const [hidden, setHidden] = useState(profile.hidden);
+  /** New plates start on the default process, so it is always offered. */
+  const cannotHide = kind === "process" && profile.isDefault;
   const tabs = tabsFor(kind);
   const [tab, setTab] = useState<string>(tabs[0]!);
   const [query, setQuery] = useState("");
@@ -72,7 +98,8 @@ function Editor({ code, target, open, onClose }: { code: string; target: EditTar
   const bad = fields.filter((f) => f.key in draft && badNumber(f, draft[f.key]));
   const overrides = diffOverrides(inherited, draft);
   const renamed = !colour && name.trim() !== profile.name;
-  const dirty = renamed || !sameOverrides(overrides, diffOverrides(inherited, own));
+  const hideChanged = !colour && hidden !== profile.hidden;
+  const dirty = renamed || hideChanged || !sameOverrides(overrides, diffOverrides(inherited, own));
   const look = colour ? profileColourLook(colour) : null;
   const colourName = look?.name ?? null;
   const title = colour ? `${profile.name} · ${colourName}` : profile.name;
@@ -86,7 +113,7 @@ function Editor({ code, target, open, onClose }: { code: string; target: EditTar
       onError: (e: unknown) => toast.oops(e),
     };
     if (colour) patchColour.mutate({ id: colour.id, overrides }, done);
-    else patchProfile.mutate({ id: profile.id, overrides, ...(renamed ? { name: name.trim() } : {}) }, done);
+    else patchProfile.mutate({ id: profile.id, overrides, ...(renamed ? { name: name.trim() } : {}), ...(hideChanged ? { hidden } : {}) }, done);
   };
 
   const q = query.trim().toLowerCase();
@@ -102,12 +129,15 @@ function Editor({ code, target, open, onClose }: { code: string; target: EditTar
       wide
       title={
         <span className="inline-flex items-center gap-2.5">
-          {look && <Swatch hex={look.hex} size={20} />}
+          {look && <Swatch hex={look.swatch} size={20} />}
           {title}
         </span>
       }
       footer={
         <>
+          <Button kind="danger" icon="trash" onClick={() => onRemove(profile, colour)} disabled={saving}>
+            {colour ? "Remove colour" : "Remove profile"}
+          </Button>
           <span className="mr-auto self-center text-[0.86rem] text-quiet">{count === 0 ? `Same as ${colour ? profile.name : "the stock profile"}` : `${count} changed`}</span>
           <Button onClick={onClose}>Cancel</Button>
           <Button
@@ -132,6 +162,18 @@ function Editor({ code, target, open, onClose }: { code: string; target: EditTar
           <div className="flex flex-col gap-1">
             <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} error={name.trim() ? null : "Give it a name."} />
             {profile.base !== profile.name && <p className="m-0 text-[0.84rem] text-quiet">Based on {profile.base}</p>}
+            <div className="mt-2 flex flex-col gap-1">
+              {cannotHide ? (
+                <p className="m-0 text-[0.84rem] text-quiet">This is the default process, so it stays in the slicer list. Make another one the default to hide it.</p>
+              ) : (
+                <>
+                  <div>
+                    <Switch on={hidden} onChange={setHidden} label="Hide from the slicer list" />
+                  </div>
+                  {hidden && <p className="m-0 text-[0.84rem] text-quiet">Plates can't pick it, and {kind === "filament" ? "trays are never matched to it" : "it is left out of the list"}. Plates already saved with it still slice with it.</p>}
+                </>
+              )}
+            </div>
           </div>
         )}
 

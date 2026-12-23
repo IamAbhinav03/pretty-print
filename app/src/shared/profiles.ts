@@ -25,6 +25,12 @@ export type ProfileColourView = {
   colourId: string;
   /** A custom colour's own words ("Galaxy Black"), if given. Label: name ?? palette name ?? the hex. */
   name: string | null;
+  /**
+   * A gradient colour's stops, left to right (silk dual-colour, rainbow): 2 to
+   * 4 "#RRGGBB". Its colourId is the first stop, so matching sees that one.
+   * Null for a solid colour.
+   */
+  stops: string[] | null;
   overrides: Overrides;
 };
 
@@ -40,6 +46,8 @@ export type ProfileView = {
   filamentType: string | null;
   /** Process profiles: the one new plates start with. Always false for filaments. */
   isDefault: boolean;
+  /** Kept off the plate builder's lists ("Hide from the slicer list"). Never the default process. */
+  hidden: boolean;
   /** Filament profiles only; empty for processes. */
   colours: ProfileColourView[];
 };
@@ -67,6 +75,8 @@ export type TrayView = {
   label: string;
   type: string | null;
   colourHex: string | null;
+  /** A multicolour spool's colours, as the AMS reports them (2 or more); null for one colour. */
+  colourStops: string[] | null;
   infoIdx: string | null;
   match: TrayMatch | null;
 };
@@ -103,10 +113,10 @@ export type SyncInput = { kind: ProfileKind; printers: string[] };
  *   GET    /resolve?kind=&base=      ResolvedPreset
  *   POST   /                         { kind, base, name? }               → ProfileView   (add from stock)
  *   POST   /:id/duplicate            { name? }                           → ProfileView   ("Name (copy)")
- *   PATCH  /:id                      { name?, overrides?, isDefault? }   → ProfileView
+ *   PATCH  /:id                      { name?, overrides?, isDefault?, hidden? } → ProfileView  (409 hiding the default process)
  *   DELETE /:id                                                          → { ok: true }
- *   POST   /:id/colours              { colourId, name?, overrides? }     → ProfileColourView  (colourId: palette id or "#RRGGBB")
- *   PATCH  /colours/:colourRowId     { colourId?, name?, overrides? }    → ProfileColourView
+ *   POST   /:id/colours              { colourId, name?, stops?, overrides? } → ProfileColourView  (colourId: palette id or "#RRGGBB"; with stops, the first stop)
+ *   PATCH  /colours/:colourRowId     { colourId?, name?, stops?, overrides? } → ProfileColourView  (stops: null makes it solid)
  *   DELETE /colours/:colourRowId                                         → { ok: true }
  *   PUT    /sync                     SyncInput (other printer codes)     → PrinterProfiles
  *   PUT    /trays/:tray              { profileId, colourId } | { clear: true } → PrinterProfiles

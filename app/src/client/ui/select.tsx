@@ -2,6 +2,7 @@ import { Select as Base } from "radix-ui";
 import { useId, type ReactNode } from "react";
 
 import type { Colour } from "@shared/filaments";
+import { gradientCss } from "@shared/profile-colours";
 
 import { Field, boxClass } from "./fields";
 import { PixelIcon } from "./pixel/icons";
@@ -114,13 +115,19 @@ export function Select<T extends string>({
   );
 }
 
-/** A colour blob, inked round the edge so white and pale colours show on white. Hatched when there is none. */
-export function Swatch({ hex, size = 14, className = "" }: { hex: string | null | undefined; size?: number; className?: string }) {
+const NONE = "repeating-linear-gradient(45deg,var(--color-rule) 0 2px,var(--color-card) 2px 4px)";
+
+/**
+ * A colour blob, inked round the edge so white and pale colours show on white.
+ * Several colours make a gradient, left to right. Hatched when there is none.
+ */
+export function Swatch({ hex, size = 14, className = "" }: { hex: string | readonly string[] | null | undefined; size?: number; className?: string }) {
+  const list = typeof hex === "string" ? [hex] : (hex ?? []).filter(Boolean);
   return (
     <span
       aria-hidden
       className={`inline-block flex-none rounded-[52%_46%_50%_48%/48%_52%_46%_52%] shadow-[0_0_0_1.5px_var(--color-ink)] ${className}`}
-      style={{ width: size, height: size, background: hex ?? "repeating-linear-gradient(45deg,var(--color-rule) 0 2px,var(--color-card) 2px 4px)" }}
+      style={{ width: size, height: size, background: list.length ? gradientCss(list) : NONE }}
     />
   );
 }

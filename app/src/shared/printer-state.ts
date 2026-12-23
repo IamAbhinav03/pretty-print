@@ -14,6 +14,8 @@ export type AmsTray = {
   type: string | null;
   /** "#RRGGBB", or null for an empty slot. */
   colour: string | null;
+  /** A multicolour spool's colours, "#RRGGBB" each, when the AMS reports more than one. `colour` is the first. */
+  colours?: string[] | null;
   /** Bambu filament id, e.g. "GFA00". */
   infoIdx: string | null;
   /** Percent left, when the AMS knows (Bambu spools). */

@@ -99,12 +99,12 @@ export const useRemoveProfile = (code: string) =>
   useProfileChange(code, (id: string) => request<{ ok: true }>(`${base(code)}/${encodeURIComponent(id)}`, { method: "DELETE" }));
 
 export const useAddColour = (code: string) =>
-  useProfileChange(code, ({ profileId, colourId, name, overrides }: { profileId: string; colourId: string; name?: string | null; overrides?: Overrides }) =>
-    request<ProfileColourView>(`${base(code)}/${encodeURIComponent(profileId)}/colours`, { method: "POST", json: { colourId, name, overrides } }),
+  useProfileChange(code, ({ profileId, colourId, name, stops, overrides }: { profileId: string; colourId: string; name?: string | null; stops?: string[] | null; overrides?: Overrides }) =>
+    request<ProfileColourView>(`${base(code)}/${encodeURIComponent(profileId)}/colours`, { method: "POST", json: { colourId, name, stops, overrides } }),
   );
 
 export const usePatchColour = (code: string) =>
-  useProfileChange(code, ({ id, ...patch }: { id: string; colourId?: string; name?: string | null; overrides?: Overrides }) =>
+  useProfileChange(code, ({ id, ...patch }: { id: string; colourId?: string; name?: string | null; stops?: string[] | null; overrides?: Overrides }) =>
     request<ProfileColourView>(`${base(code)}/colours/${encodeURIComponent(id)}`, { method: "PATCH", json: patch }),
   );
 

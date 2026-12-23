@@ -37,6 +37,13 @@ function colourOf(raw: unknown) {
   return `#${raw.slice(0, 6).toUpperCase()}`;
 }
 
+/** A multicolour spool's colours ("cols": ["FF0000FF", "0000FFFF"]), when there are two or more. */
+function coloursOf(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out = raw.map(colourOf).filter((c): c is string => c !== null);
+  return out.length > 1 ? out : null;
+}
+
 function trayOf(raw: Json, index: number, unit: number, slot: number, extruder: number): AmsTray {
   const type = typeof raw.tray_type === "string" && raw.tray_type ? raw.tray_type : null;
   const remain = num(raw.remain);
@@ -47,6 +54,7 @@ function trayOf(raw: Json, index: number, unit: number, slot: number, extruder: 
     extruder,
     type,
     colour: type ? colourOf(raw.tray_color) : null,
+    colours: type ? coloursOf(raw.cols) : null,
     infoIdx: typeof raw.tray_info_idx === "string" && raw.tray_info_idx ? raw.tray_info_idx : null,
     remain: remain !== null && remain >= 0 ? remain : null,
     name: typeof raw.tray_sub_brands === "string" && raw.tray_sub_brands ? raw.tray_sub_brands : null,

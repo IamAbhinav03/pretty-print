@@ -60,7 +60,7 @@ export async function profilesOf(groupId: string, kind: ProfileKind, q: Q = db):
   return rows.map((r) => ({ ...r, colours: colours.filter((c) => c.profileId === r.id) }));
 }
 
-export const colourView = (c: ColourRow): ProfileColourView => ({ id: c.id, colourId: c.colourId, name: c.name ?? null, overrides: c.overrides });
+export const colourView = (c: ColourRow): ProfileColourView => ({ id: c.id, colourId: c.colourId, name: c.name ?? null, stops: c.stops ?? null, overrides: c.overrides });
 
 export const profileView = (p: ProfileRow): ProfileView => ({
   id: p.id,
@@ -70,6 +70,7 @@ export const profileView = (p: ProfileRow): ProfileView => ({
   overrides: p.overrides,
   filamentType: p.kind === "filament" ? p.filamentType : null,
   isDefault: p.kind === "process" && p.isDefault,
+  hidden: p.hidden,
   colours: p.kind === "filament" ? p.colours.map(colourView) : [],
 });
 
@@ -100,7 +101,8 @@ export async function trayViewsFor(printer: Printer, filaments?: ProfileRow[]): 
   if (trays.length === 0) return [];
   const profiles = filaments ?? (await profilesOf(printer.filamentGroup, "filament"));
   const picks = await db.select().from(printerTrayPicks).where(eq(printerTrayPicks.printerId, printer.id));
-  const forMatch: MatchProfile[] = profiles.map((p) => ({ id: p.id, name: p.name, filamentType: p.filamentType, filamentId: p.filamentId, colours: p.colours }));
+  // Hidden filament profiles are never matched to a tray.
+  const forMatch: MatchProfile[] = profiles.filter((p) => !p.hidden).map((p) => ({ id: p.id, name: p.name, filamentType: p.filamentType, filamentId: p.filamentId, colours: p.colours }));
   return trays.map((t) => {
     const pick = picks.find((x) => x.tray === t.index);
     return {
@@ -108,6 +110,7 @@ export async function trayViewsFor(printer: Printer, filaments?: ProfileRow[]): 
       label: t.label ?? trayLabel(t),
       type: t.type,
       colourHex: t.colour,
+      colourStops: t.colours && t.colours.length > 1 ? t.colours : null,
       infoIdx: t.infoIdx,
       match: matchTray({ type: t.type, colour: t.colour, infoIdx: t.infoIdx }, forMatch, pick ? { profileId: pick.profileId, colourId: pick.colourId } : null),
     };
@@ -163,7 +166,9 @@ export async function trayMatchFor(printer: Printer, tray: number | null) {
 export async function ensureDefault(groupId: string, q: Q = db) {
   const rows = await profilesOf(groupId, "process", q);
   if (rows.length === 0 || rows.some((r) => r.isDefault)) return;
-  await q.update(printerProfiles).set({ isDefault: true }).where(eq(printerProfiles.id, rows[0]!.id));
+  // A shown one if there is any; a hidden one only when all are, and then it is shown again.
+  const next = rows.find((r) => !r.hidden) ?? rows[0]!;
+  await q.update(printerProfiles).set({ isDefault: true, hidden: false }).where(eq(printerProfiles.id, next.id));
 }
 
 /** Plates not yet sent follow a renamed profile. */
@@ -187,10 +192,10 @@ export async function renameInPlates(kind: ProfileKind, groupId: string, from: s
 export async function copyProfile(tx: Tx, from: ProfileRow, groupId: string, name: string, isDefault = false): Promise<string> {
   const [row] = await tx
     .insert(printerProfiles)
-    .values({ groupId, kind: from.kind, name, base: from.base, overrides: from.overrides, filamentType: from.filamentType, filamentId: from.filamentId, isDefault })
+    .values({ groupId, kind: from.kind, name, base: from.base, overrides: from.overrides, filamentType: from.filamentType, filamentId: from.filamentId, isDefault, hidden: isDefault ? false : from.hidden })
     .returning({ id: printerProfiles.id });
   if (from.colours.length) {
-    await tx.insert(profileColours).values(from.colours.map((c) => ({ profileId: row!.id, colourId: c.colourId, name: c.name, overrides: c.overrides })));
+    await tx.insert(profileColours).values(from.colours.map((c) => ({ profileId: row!.id, colourId: c.colourId, name: c.name, stops: c.stops, overrides: c.overrides })));
   }
   return row!.id;
 }

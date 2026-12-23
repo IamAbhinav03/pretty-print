@@ -359,6 +359,8 @@ export const printerProfiles = pgTable(
     /** The stock preset's filament_id ("GFA00"), cached to match AMS trays. */
     filamentId: text("filament_id"),
     isDefault: boolean("is_default").notNull().default(false),
+    /** Left out of the plate builder's lists; still on the printer page, and plates saved with it still slice with it. */
+    hidden: boolean("hidden").notNull().default(false),
     createdAt: created(),
   },
   (t) => [unique("printer_profiles_name").on(t.groupId, t.kind, t.name)],
@@ -376,6 +378,8 @@ export const profileColours = pgTable(
     colourId: text("colour_id").notNull(),
     /** A custom colour's own words ("Galaxy Black"); null for palette colours or when not named. */
     name: text("name"),
+    /** A gradient colour's stops, 2 to 4 "#RRGGBB", left to right; colourId is the first. Null for a solid colour. */
+    stops: jsonb("stops").$type<string[]>(),
     overrides: jsonb("overrides").$type<Record<string, string | string[]>>().notNull().default({}),
   },
   (t) => [unique("profile_colours_colour").on(t.profileId, t.colourId)],

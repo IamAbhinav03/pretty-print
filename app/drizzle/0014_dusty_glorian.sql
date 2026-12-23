@@ -1,0 +1,1 @@
+ALTER TABLE "profile_colours" ADD COLUMN "stops" jsonb;

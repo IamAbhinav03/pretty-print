@@ -28,8 +28,34 @@ export const isProfileColourId = (id: string) => BY_ID.has(id) || isHexId(id);
 /** A colour id's hex: the palette's, or the id itself when it is a hex. Null when unknown. */
 export const hexOfColourId = (id: string | null | undefined): string | null => (!id ? null : (BY_ID.get(id)?.hex ?? (isHexId(id) ? id : null)));
 
-/** The words for a colour: its own name, else the palette's, else the hex. */
-export const colourLabel = (id: string, name?: string | null): string => name?.trim() || BY_ID.get(id)?.name || id;
+/** A gradient colour has 2 to 4 stops, drawn left to right. */
+export const MIN_STOPS = 2;
+export const MAX_STOPS = 4;
+
+/**
+ * A gradient's stops as they are stored: 2 to 4 hex codes, each "#RRGGBB".
+ * Anything else (too few, too many, one bad code) → null.
+ */
+export function normaliseStops(list: unknown): string[] | null {
+  if (!Array.isArray(list) || list.length < MIN_STOPS || list.length > MAX_STOPS) return null;
+  const out: string[] = [];
+  for (const item of list) {
+    const hex = typeof item === "string" ? normaliseHex(item) : null;
+    if (!hex) return null;
+    out.push(hex);
+  }
+  return out;
+}
+
+/** The CSS for a gradient's stops, left to right. One colour is just that colour. */
+export const gradientCss = (stops: readonly string[]): string => (stops.length === 1 ? stops[0]! : `linear-gradient(90deg, ${stops.join(", ")})`);
+
+/**
+ * The words for a colour: its own name, else "Gradient" and its stops for a
+ * gradient, else the palette's name, else the hex.
+ */
+export const colourLabel = (id: string, name?: string | null, stops?: readonly string[] | null): string =>
+  name?.trim() || (stops && stops.length >= MIN_STOPS ? `Gradient ${stops.join(" → ")}` : BY_ID.get(id)?.name || id);
 
 /** Past this RGB distance (of 441 at most) two colours are not "the same colour". */
 export const COLOUR_REACH = 110;

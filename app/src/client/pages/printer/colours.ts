@@ -6,5 +6,12 @@ export const ALL_COLOURS: Colour[] = PALETTE;
 
 export const colourById = (id: string | null | undefined): Colour | null => paletteColour(id);
 
-/** A profile colour's swatch hex and words: palette or custom ("#1A2B3C", with its own name if given). */
-export const profileColourLook = (c: { colourId: string; name?: string | null }) => ({ hex: hexOfColourId(c.colourId), name: colourLabel(c.colourId, c.name) });
+/**
+ * A profile colour's look: `hex` its (first) colour, `swatch` what a Swatch
+ * draws (the stops for a gradient), and its words: palette, custom
+ * ("#1A2B3C", with its own name if given) or "Gradient #… → #…".
+ */
+export const profileColourLook = (c: { colourId: string; name?: string | null; stops?: string[] | null }) => {
+  const hex = hexOfColourId(c.colourId);
+  return { hex, swatch: c.stops && c.stops.length > 1 ? c.stops : hex, name: colourLabel(c.colourId, c.name, c.stops) };
+};

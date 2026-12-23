@@ -595,7 +595,10 @@ async function loadOptions(): Promise<PrintOptions> {
       ]);
       // Only the profiles added on the printer's page: none added, none offered (the builder says where to add them).
       const stockProcess = (base: string) => presets.processes.find((x) => x.name === base);
-      const processes = ownProcesses.map((x) => ({ name: x.name, settings: settingsFromPreset(mergedValues(stockProcess(x.base)?.values ?? {}, x.overrides)) }));
+      // Hidden profiles stay on the printer page but are never offered here. Plates saved with one still slice with it (sliceChoiceFor looks them up by name).
+      const shownProcesses = ownProcesses.filter((x) => !x.hidden);
+      const shownFilaments = ownFilaments.filter((x) => !x.hidden);
+      const processes = shownProcesses.map((x) => ({ name: x.name, settings: settingsFromPreset(mergedValues(stockProcess(x.base)?.values ?? {}, x.overrides)) }));
       // The other sizes it is set up for (a printer that cannot report its nozzle): what does not fit each.
       const nozzleSizes = reportsNozzleOf(p) ? [] : await sizesFor(p, engine, ownProcesses, ownFilaments);
       return {
@@ -611,10 +614,10 @@ async function loadOptions(): Promise<PrintOptions> {
         canSend: isConfigured(p) && !p.maintenance,
         bed: bedOf(p),
         bedType: bedTypeOf(p.bedType),
-        defaultProcess: ownProcesses.length ? (ownProcesses.find((x) => x.isDefault) ?? ownProcesses[0]!).name : "",
+        defaultProcess: shownProcesses.length ? (shownProcesses.find((x) => x.isDefault) ?? shownProcesses[0]!).name : "",
         processes: processes.map((x) => x.name),
         processSettings: Object.fromEntries(processes.map((x) => [x.name, x.settings])),
-        filaments: ownFilaments.map((x) => ({
+        filaments: shownFilaments.map((x) => ({
           name: x.name,
           type: x.filamentType ?? "",
           mine: true,
