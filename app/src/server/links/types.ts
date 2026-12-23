@@ -1,4 +1,5 @@
 import type { PrinterState } from "@shared/printer-state";
+import type { TempSample } from "@shared/printer-temps";
 
 /**
  * What the app needs from any printer, whatever it speaks. state.subtask is the
@@ -25,6 +26,8 @@ export interface Link {
   control(action: "pause" | "resume" | "stop"): Promise<void>;
   /** Stop everything now: the printer's own emergency stop where it has one, else the nearest it offers. */
   emergencyStop(): Promise<void>;
+  /** The printer's own record of its recent temperatures, when it keeps one (Moonraker keeps 20 minutes). */
+  tempHistory?(): Promise<TempSample[]>;
   /** Bring the firmware back after an emergency stop (Klipper). Undefined when the printer needs no such thing. */
   firmwareRestart?(): Promise<void>;
   /** Optional abilities: undefined when the printer cannot. */

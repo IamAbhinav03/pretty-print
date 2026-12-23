@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { TEMP_EVERY_MS, type TempSample } from "@shared/printer-temps";
 
 import type {
   NozzleReading,
@@ -623,6 +624,41 @@ export class MoonrakerLink implements Link {
   /** Klipper's M112: heaters and motors off at once; the firmware then waits for a restart. */
   async emergencyStop() {
     await this.http("/printer/emergency_stop", { method: "POST" });
+  }
+
+  /**
+   * Moonraker's temperature store: one reading a second for the last 20
+   * minutes of every heater. Thinned to one every two seconds, keyed as the
+   * screens key them (t0, t1… on a toolchanger, else nozzle; bed).
+   */
+  async tempHistory(): Promise<TempSample[]> {
+    const res = await this.http("/server/temperature_store");
+    const body = (await res.json()) as { result?: Record<string, { temperatures?: number[]; targets?: number[] }> };
+    const store = body.result ?? {};
+    const tools = (this.state.toolheads ?? []).length > 0;
+    const series: Array<[string, number[], number[] | undefined]> = [];
+    for (const [name, entry] of Object.entries(store)) {
+      const m = /^extruder(\d*)$/.exec(name);
+      const key = m ? (tools ? `t${Number(m[1] || 0)}` : m[1] ? null : "nozzle") : name === "heater_bed" ? "bed" : null;
+      if (key && Array.isArray(entry.temperatures)) series.push([key, entry.temperatures, entry.targets]);
+    }
+    const length = Math.max(0, ...series.map(([, t]) => t.length));
+    const now = Date.now();
+    const tenth = (n: number) => Math.round(n * 10) / 10;
+    const out: TempSample[] = [];
+    // From the newest backwards, so every other reading lands on "now".
+    for (let back = 0; back < length; back += TEMP_EVERY_MS / 1000) {
+      const r: TempSample["r"] = {};
+      for (const [key, temps, targets] of series) {
+        const i = temps.length - 1 - back;
+        const v = temps[i];
+        if (i < 0 || v == null || !Number.isFinite(v)) continue;
+        const target = targets?.[i];
+        r[key] = [tenth(v), target && target > 0 ? tenth(target) : null];
+      }
+      if (Object.keys(r).length > 0) out.push({ t: now - back * 1000, r });
+    }
+    return out.reverse();
   }
 
   async firmwareRestart() {

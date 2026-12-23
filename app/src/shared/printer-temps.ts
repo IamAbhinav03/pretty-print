@@ -15,18 +15,21 @@ export type TempReading = {
 /** P1 and A1 printers send a chamber number without a sensor behind it. */
 export const measuresChamber = (model: string) => !/^\s*(P1|A1)/i.test(model);
 
-const round = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? null : Math.round(n));
-const targetOf = (n: number | null | undefined) => {
-  const t = round(n);
-  return t && t > 0 ? t : null;
-};
+const whole = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? null : Math.round(n));
+/** For the graph: a tenth of a degree, so slow changes draw a curve rather than steps. */
+const tenth = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? null : Math.round(n * 10) / 10);
 
 /**
  * What to show, in order: the nozzles (left then right on a two-nozzle
  * printer), the bed, then the chamber if the printer measures it. Readings
  * it has not sent are left out.
  */
-export function temperaturesOf(live: PrinterState, model: string): TempReading[] {
+export function temperaturesOf(live: PrinterState, model: string, exact = false): TempReading[] {
+  const round = exact ? tenth : whole;
+  const targetOf = (n: number | null | undefined) => {
+    const t = round(n);
+    return t && t > 0 ? t : null;
+  };
   const out: TempReading[] = [];
   const nozzles = live.nozzles ?? [];
   if (nozzles.length >= 2) {
@@ -59,8 +62,9 @@ export type Reading = Omit<TempReading, "key"> & { key: string; kind: TempReadin
  * to T4 (only H2 Bambus have a left and a right); `nozzles: false` leaves
  * the nozzles out, for where the toolhead cards already show them.
  */
-export function readingsOf(live: PrinterState, model: string, { nozzles = true }: { nozzles?: boolean } = {}): Reading[] {
-  const all = temperaturesOf(live, model);
+export function readingsOf(live: PrinterState, model: string, { nozzles = true, exact = false }: { nozzles?: boolean; exact?: boolean } = {}): Reading[] {
+  const all = temperaturesOf(live, model, exact);
+  const round = exact ? tenth : whole;
   const heads = live.toolheads ?? [];
   const rest = all.filter((r) => r.key === "bed" || r.key === "chamber").map((r): Reading => ({ ...r, kind: r.key, size: null }));
   if (!nozzles) return rest;
@@ -72,7 +76,7 @@ export function readingsOf(live: PrinterState, model: string, { nozzles = true }
         const now = h.temp ?? reported?.temp ?? null;
         if (now == null || !Number.isFinite(now)) return [];
         const target = h.target ?? reported?.target ?? null;
-        return [{ key: `t${h.index}`, kind: "nozzle", label: `T${h.index + 1}`, now: Math.round(now), target: target && target > 0 ? Math.round(target) : null, inUse: h.active, size: h.nozzle ?? reported?.diameter ?? null }];
+        return [{ key: `t${h.index}`, kind: "nozzle", label: `T${h.index + 1}`, now: round(now)!, target: target && target > 0 ? round(target) : null, inUse: h.active, size: h.nozzle ?? reported?.diameter ?? null }];
       });
     return [...tools, ...rest];
   }
@@ -96,7 +100,7 @@ export const TEMP_KEEP_MS = 30 * 60_000;
 
 /** A sample from a live state: every reading the printer sent, chamber included (the screen leaves out what it should not show). */
 export function sampleOf(live: PrinterState, t: number): TempSample | null {
-  const readings = readingsOf(live, "");
+  const readings = readingsOf(live, "", { exact: true });
   if (readings.length === 0) return null;
   return { t, r: Object.fromEntries(readings.map((x) => [x.key, [x.now, x.target]])) };
 }

@@ -841,7 +841,7 @@ export const printerRoutes = new Hono()
       .where(eq(printers.code, normaliseCode(c.req.param("code"))))
       .limit(1);
     if (!printer) throw notFound();
-    return c.json(tempHistoryOf(printer.id));
+    return c.json(await tempHistoryOf(printer.id));
   })
 
   .post("/:code/sync", async (c) => {

@@ -21,6 +21,7 @@ import {
   type ToolheadInput,
 } from "@shared/printer-controls";
 
+import { HeatReadout } from "./temp-panel";
 import { Temperatures } from "./temps";
 import { onlineOf } from "./words";
 
@@ -110,6 +111,11 @@ function Panel({ printer }: { printer: PrinterView }) {
           <span aria-hidden className="w-[4.25rem] flex-none text-[0.88rem] font-semibold">
             {label}
           </span>
+          <HeatReadout
+            heater={which}
+            now={which === "bed" ? live?.bedTemp : live?.nozzleTemp}
+            target={which === "bed" ? live?.bedTarget : live?.nozzleTarget}
+          />
           <NumberField
             compact
             className="w-[7.5rem]"

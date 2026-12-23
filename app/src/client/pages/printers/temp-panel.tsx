@@ -19,7 +19,7 @@ const COLOUR: Record<string, string> = {
   bed: "var(--color-marker-blue)",
   chamber: "var(--color-marker-mint)",
 };
-const colourOf = (key: string) => COLOUR[key] ?? "var(--color-quiet)";
+export const colourOf = (key: string) => COLOUR[key] ?? "var(--color-quiet)";
 
 const RANGES = [5, 15, 30] as const;
 type Range = (typeof RANGES)[number];
@@ -146,6 +146,9 @@ function useSamples(code: string, live: PrinterState): TempSample[] {
 }
 
 const H = 190;
+const GAP_MS = TEMP_EVERY_MS * 4;
+/** A reading held longer than this is real (at its target), not a printer slow to report. */
+const HOLD_MS = 8_000;
 const PAD = { l: 34, r: 8, t: 8, b: 20 };
 
 function TempGraph({ samples, series, minutes }: { samples: TempSample[]; series: Reading[]; minutes: number }) {
@@ -179,20 +182,29 @@ function TempGraph({ samples, series, minutes }: { samples: TempSample[]; series
   const y = (v: number) => PAD.t + h - (v / top) * h;
 
   const path = (k: string, which: 0 | 1) => {
-    let d = "";
-    let prev: number | null = null;
+    // Split into runs wherever readings are missing for a while (printer off, app restarted): no line across a gap.
+    const runs: Array<Array<[number, number]>> = [];
+    let run: Array<[number, number]> = [];
+    let prevT = -Infinity;
     for (const s of shown) {
       const v = s.r[k]?.[which];
-      if (v == null) {
-        prev = null;
-        continue;
+      if (v == null || s.t - prevT > GAP_MS) {
+        if (run.length) runs.push(run);
+        run = [];
       }
-      // Targets jump, so they are drawn as steps.
-      if (which === 1 && prev !== null) d += `H${x(s.t).toFixed(1)}V${y(v).toFixed(1)}`;
-      else d += `${prev === null ? "M" : "L"}${x(s.t).toFixed(1)},${y(v).toFixed(1)}`;
-      prev = v;
+      if (v == null) continue;
+      run.push([s.t, v]);
+      prevT = s.t;
     }
-    return d;
+    if (run.length) runs.push(run);
+    return runs
+      .map((points) => {
+        const xy = points.map(([t, v]): [number, number] => [x(t), y(v)]);
+        // Targets jump, so they are drawn as steps.
+        if (which === 1) return xy.map(([px, py], i) => (i === 0 ? `M${px.toFixed(1)},${py.toFixed(1)}` : `H${px.toFixed(1)}V${py.toFixed(1)}`)).join("");
+        return smoothPath(unhold(points).map(([t, v]): [number, number] => [x(t), y(v)]));
+      })
+      .join("");
   };
 
   const yTicks = Array.from({ length: top / step + 1 }, (_, i) => i * step).filter((_, i, all) => all.length <= 7 || i % 2 === 0);
@@ -276,5 +288,73 @@ function TempGraph({ samples, series, minutes }: { samples: TempSample[]; series
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * A printer often repeats its last reading for a few seconds, then jumps:
+ * drawn as is, that is a staircase. Keep only the first reading of a short
+ * held run, so the line ramps between real changes; a long one (it sits at
+ * its target) keeps both ends and stays flat.
+ */
+function unhold(points: Array<[number, number]>): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (let i = 0; i < points.length; ) {
+    let j = i;
+    while (j + 1 < points.length && points[j + 1]![1] === points[i]![1]) j++;
+    out.push(points[i]!);
+    if (j > i && (points[j]![0] - points[i]![0] > HOLD_MS || j === points.length - 1)) out.push(points[j]!);
+    i = j + 1;
+  }
+  return out;
+}
+
+/** A smooth line through the points that never overshoots them (monotone cubic, Fritsch–Carlson). */
+function smoothPath(p: Array<[number, number]>): string {
+  const n = p.length;
+  if (n === 0) return "";
+  const f = (v: number) => v.toFixed(1);
+  if (n < 3) return p.map(([px, py], i) => `${i ? "L" : "M"}${f(px)},${f(py)}`).join("");
+  const dx: number[] = [];
+  const m: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    dx.push(p[i + 1]![0] - p[i]![0] || 1e-6);
+    m.push((p[i + 1]![1] - p[i]![1]) / dx[i]!);
+  }
+  const tan: number[] = [m[0]!];
+  for (let i = 1; i < n - 1; i++) tan.push(m[i - 1]! * m[i]! <= 0 ? 0 : (3 * (dx[i - 1]! + dx[i]!)) / ((2 * dx[i]! + dx[i - 1]!) / m[i - 1]! + (dx[i]! + 2 * dx[i - 1]!) / m[i]!));
+  tan.push(m[n - 2]!);
+  let d = `M${f(p[0]![0])},${f(p[0]![1])}`;
+  for (let i = 0; i < n - 1; i++) {
+    const [x0, y0] = p[i]!;
+    const [x1, y1] = p[i + 1]!;
+    const h = dx[i]! / 3;
+    d += `C${f(x0 + h)},${f(y0 + tan[i]! * h)} ${f(x1 - h)},${f(y1 - tan[i + 1]! * h)} ${f(x1)},${f(y1)}`;
+  }
+  return d;
+}
+
+/**
+ * A heater's reading as Fluidd shows it beside its setting: the actual
+ * temperature large in the heater's colour, "/ target" faded after it, and
+ * a faded wash of the colour filling up as it nears its target.
+ */
+export function HeatReadout({ heater, now, target, className = "" }: { heater: string; now: number | null | undefined; target: number | null | undefined; className?: string }) {
+  if (now == null || !Number.isFinite(now)) return null;
+  const on = target != null && target > 0;
+  const share = on ? Math.max(0, Math.min(1, now / target)) : 0;
+  const colour = colourOf(heater);
+  return (
+    <span
+      className={`tnum relative inline-flex min-w-[6.5rem] items-baseline justify-end gap-0.5 overflow-hidden rounded-[3px] px-2 py-1 font-mono ${className}`}
+      title={on ? `${now.toFixed(1)} °C, heating to ${Math.round(target)} °C` : `${now.toFixed(1)} °C, heater off`}
+    >
+      <span aria-hidden className="absolute inset-0" style={{ background: colour, opacity: 0.08 }} />
+      <span aria-hidden className="absolute inset-y-0 left-0 transition-[width] duration-700" style={{ width: `${share * 100}%`, background: colour, opacity: 0.22 }} />
+      <span className="relative text-[1rem] font-bold" style={{ color: on ? colour : undefined }}>
+        {now.toFixed(1)}°
+      </span>
+      <span className="relative text-[0.8rem] text-faint">/{on ? `${Math.round(target)}°` : "off"}</span>
+    </span>
   );
 }

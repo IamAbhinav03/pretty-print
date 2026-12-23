@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { HeatReadout, colourOf } from "./temp-panel";
 import { useToolheadAction } from "@client/lib/api";
 import { Tag } from "@client/ui/badge";
 import { Button } from "@client/ui/button";
@@ -85,9 +86,16 @@ export function Toolheads({
                 </span>
                 <span className="tnum flex items-baseline justify-between gap-1 font-mono text-[0.78rem] text-quiet">
                   <span>
-                    {t.temp != null
-                      ? `${Math.round(t.temp)}° / ${Math.round(t.target ?? 0)}°`
-                      : "\u00a0"}
+                    {t.temp != null ? (
+                      <>
+                        <span className="font-semibold" style={{ color: t.target ? colourOf(`t${t.index}`) : undefined }}>
+                          {Math.round(t.temp)}°
+                        </span>
+                        <span className="text-faint"> / {t.target ? `${Math.round(t.target)}°` : "off"}</span>
+                      </>
+                    ) : (
+                      "\u00a0"
+                    )}
                   </span>
                   {t.nozzle != null && (
                     <span className="text-faint" title="Nozzle size">
@@ -215,6 +223,7 @@ function ToolheadDialog({
             Temperature
           </span>
           <div className="flex items-center gap-2">
+            <HeatReadout heater={`t${t.index}`} now={t.temp} target={t.target} />
             <NumberField
               compact
               className="w-[7.5rem]"
