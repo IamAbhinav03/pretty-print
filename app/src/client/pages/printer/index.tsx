@@ -22,6 +22,7 @@ import { Help } from "../printers/help";
 import { nozzleMismatch } from "../printers/nozzle-words";
 import { JobSection } from "../printers/job";
 import { useMaintenance, usePrinterMenu } from "../printers/printer-menu";
+import { SyncButton } from "../printers/sync-button";
 import { SetUp, SetUpForm } from "../printers/set-up";
 import { PrinterTag, drawingOf } from "../printers/status";
 import { Temperatures } from "../printers/temps";
@@ -97,7 +98,10 @@ function Printer({ printer }: { printer: PrinterView }) {
               </p>
               <IdChip code={printer.code} className="mt-1.5" />
             </div>
-            <PrinterTag printer={printer} />
+            <div className="flex flex-col items-end gap-2">
+              <PrinterTag printer={printer} />
+              <SyncButton printers={[printer]} label="Sync now" />
+            </div>
           </header>
 
           {printer.maintenance.on && <MaintenanceBanner printer={printer} />}

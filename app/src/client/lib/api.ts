@@ -320,8 +320,14 @@ export const usePlates = (filter: PlateFilter = {}) =>
     queryFn: () => request<PlateView[]>(`/plates${search({ status: filter.status, include: filter.includeCancelled ? "cancelled" : undefined })}`),
   });
 
+/** On a printer now, it is asked again every 15 s too, in case a live update went missing. */
 export const usePlate = (code: string | null | undefined) =>
-  useQuery({ queryKey: keys.plate(code ?? ""), queryFn: () => request<PlateDetail>(`/plates/${encodeURIComponent(code!)}`), enabled: Boolean(code) });
+  useQuery({
+    queryKey: keys.plate(code ?? ""),
+    queryFn: () => request<PlateDetail>(`/plates/${encodeURIComponent(code!)}`),
+    enabled: Boolean(code),
+    refetchInterval: (q) => (q.state.data && ["sending", "printing"].includes(q.state.data.status) ? 15_000 : false),
+  });
 
 /** Any change to plates: the answer is the plates as they are now, and jobs and the queue move with them. */
 function usePlateChange<Input, Output extends PlateDetail | PlateDetail[]>(send: (input: Input) => Promise<Output>) {
@@ -430,7 +436,24 @@ export async function savePrinterPicture(code: string, pictures: { large: Blob; 
 
 /* ---------- printers (admins) ---------- */
 
-export const usePrinters = () => useQuery({ queryKey: keys.printers, queryFn: () => request<PrinterView[]>("/printers") });
+/** Asked again every 20 s as well, in case a live update went missing. */
+export const usePrinters = () => useQuery({ queryKey: keys.printers, queryFn: () => request<PrinterView[]>("/printers"), refetchInterval: 20_000 });
+
+/** Ask printers for everything again now (reconnecting any that dropped), then show what they said. */
+export function useSyncPrinters() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (codes: string[]) =>
+      Promise.all(codes.map((code) => request<{ ok: true; connection: string }>(`/printers/${encodeURIComponent(code)}/sync`, { method: "POST" }))),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: keys.printers }),
+        client.invalidateQueries({ queryKey: ["plates"] }),
+        client.invalidateQueries({ queryKey: ["jobs"] }),
+        client.invalidateQueries({ queryKey: keys.queue }),
+      ]),
+  });
+}
 
 /** A printer's live camera, for an <img>. `take` makes each start a fresh request. */
 export const cameraUrl = (code: string, take: number) => `/api/printers/${encodeURIComponent(code)}/camera?take=${take}`;

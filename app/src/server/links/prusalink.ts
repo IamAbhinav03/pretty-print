@@ -94,6 +94,12 @@ export class PrusaLinkLink implements Link {
     this.timer = setInterval(() => void this.poll(), 2000);
   }
 
+  /** Ask now rather than at the next tick. */
+  sync() {
+    if (!this.timer) return this.start();
+    void this.poll();
+  }
+
   stop() {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;

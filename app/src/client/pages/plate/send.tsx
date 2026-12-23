@@ -14,6 +14,7 @@ import { nozzleCount, sendProblem } from "@shared/nozzles";
 import { family } from "@shared/tray-match";
 
 import { ensurePrinterPicture } from "../plates/printer-picture";
+import { SyncButton } from "../printers/sync-button";
 import { bestRow, rowWarning, rowWords, sendGroups, sendOptionsFor, type SendRow } from "./send-rows";
 import { loadStartChecks, saveStartChecks, type StartChecks } from "./start-checks";
 import { printerProblem } from "./words";
@@ -131,11 +132,15 @@ export function SendOptionsDialog({
       }
     >
       <div className="flex flex-col gap-5">
-        <p className="flex flex-wrap items-center gap-2 text-quiet">
-          <span className="text-text">{plate.what}</span>
-          needs
-          <FilamentChip material={plate.filament} colourName={plate.colourName} colourHex={plate.colourHex} />
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="m-0 flex flex-wrap items-center gap-2 text-quiet">
+            <span className="text-text">{plate.what}</span>
+            needs
+            <FilamentChip material={plate.filament} colourName={plate.colourName} colourHex={plate.colourHex} />
+          </p>
+          {/* Spools changed, or it still says busy: ask the printer again. */}
+          {printer && <SyncButton printers={[printer]} label="Sync printer" quiet />}
+        </div>
 
         {rows.length > 0 && (
           <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">

@@ -379,6 +379,20 @@ export class MoonrakerLink implements Link {
     this.socket = null;
   }
 
+  /** Read everything again now: subscribing answers with the full status. Reconnects at once if down. */
+  sync() {
+    if (this.stopped) return this.start();
+    if (this.socket?.readyState === 1) {
+      void this.subscribe();
+      return;
+    }
+    // Still opening, or already trying: it reads everything once it is in.
+    if (this.socket || this.state.connection === "connecting") return;
+    if (this.timer) clearTimeout(this.timer);
+    this.retry = 2000;
+    void this.connect();
+  }
+
   private again() {
     if (this.stopped) return;
     this.timer = setTimeout(() => void this.connect(), this.retry);

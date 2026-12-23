@@ -7,7 +7,9 @@ import {
   usePlate,
   usePlateStatus,
   usePrinters,
+  useSlicePlate,
 } from "@client/lib/api";
+import { cheerBuddy, sadBuddy } from "@client/ui/creature";
 import { PlateBadge, Tag } from "@client/ui/badge";
 import { Button, ButtonLink } from "@client/ui/button";
 import { useContextMenu } from "@client/ui/context-menu";
@@ -28,9 +30,10 @@ import { PlateFacts } from "./facts";
 import { NowCard } from "./now";
 import { PlateObjects } from "./objects";
 import { PrintAgainButton, usePrintAgainFlow } from "./print-again";
-import { PlateActs, type Offers } from "./actions";
+import { PlateActs, useOffer, type Offers } from "./actions";
 import { PlateName } from "./rename";
-import { SendDialog } from "./send";
+import { SendDialog, SendOptionsDialog, sendFor, sliceAndSendWords } from "./send";
+import { cannotSend, printerProblem } from "./words";
 import { PlateStage } from "./stage";
 import { objects } from "./words";
 
@@ -173,6 +176,7 @@ function Plate({ plate }: { plate: PlateDetail }) {
         }
         actions={
           <>
+            <SendAnyTime plate={plate} />
             <StatusMenu plate={plate} />
             {plate.status === "printed" && <PrintAgainButton plate={plate} />}
             {plate.editable && (
@@ -254,6 +258,69 @@ function SendWhenAsked({ plate }: { plate: PlateDetail }) {
       open={open}
       onClose={() => setOpen(false)}
     />
+  );
+}
+
+/**
+ * "Send to print" whatever the plate's status. A draft and a ready plate have
+ * it in their card already; here it is for the rest. A sliced one is made
+ * ready again and sent (the server checks the printer first); one whose
+ * slicing failed is sliced again and then sent.
+ */
+function SendAnyTime({ plate }: { plate: PlateDetail }) {
+  const toast = useToast();
+  const printers = usePrinters();
+  const slice = useSlicePlate();
+  const [open, setOpen] = useState(false);
+  const printer = printers.data?.find((p) => p.id === plate.printer.id);
+  const name = plate.printer.name;
+  const shown = !["draft", "ready"].includes(plate.status);
+  const sliced = plate.hasFile;
+  const blocked = plate.demo
+    ? "A demo plate is never sent to a printer."
+    : plate.status === "cancelled"
+      ? "It was taken apart. Make a new plate from All prints."
+      : plate.status === "slicing"
+        ? plate.sendQueued
+          ? `It goes to the ${name} as soon as it is sliced.`
+          : "Wait until it is sliced."
+        : printers.isPending
+          ? null
+          : cannotSend(printer, name);
+  useOffer("send", shown ? { label: "Send to print", run: () => setOpen(true), blocked } : null);
+  if (!shown) return null;
+
+  const sliceThenSend = (options: Parameters<typeof slice.mutateAsync>[0]["send"]) =>
+    slice.mutateAsync({ code: plate.code, send: options }).then(
+      () => {
+        cheerBuddy();
+        toast.say(`Slicing ${plate.name}. It goes to the ${name} as soon as it is done.`);
+        setOpen(false);
+      },
+      () => sadBuddy(),
+    );
+
+  return (
+    <>
+      <Button icon="send" disabled={Boolean(blocked)} title={blocked ?? undefined} onClick={() => setOpen(true)}>
+        Send to print
+      </Button>
+      {sliced ? (
+        <SendDialog plate={plate} printer={printer} open={open} onClose={() => setOpen(false)} />
+      ) : (
+        <SendOptionsDialog
+          open={open}
+          onClose={() => setOpen(false)}
+          {...sliceAndSendWords(name)}
+          plate={sendFor(plate)}
+          printer={printer}
+          busy={slice.isPending && "Starting"}
+          error={open ? slice.error : null}
+          problem={printerProblem(printer, name)}
+          onSend={(options) => void sliceThenSend(options)}
+        />
+      )}
+    </>
   );
 }
 

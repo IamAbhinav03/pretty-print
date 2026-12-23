@@ -20,7 +20,8 @@ import { sendProblem, sendTarget } from "@shared/nozzles";
 import { lookOf } from "@shared/printer-look";
 
 /** What a printer reports while it has nothing on: free to start a print. */
-const IDLE = new Set(["IDLE", "FINISH", "FAILED"]);
+/** The printer states a new print can start from. */
+export const IDLE = new Set(["IDLE", "FINISH", "FAILED"]);
 
 /**
  * Upload a ready plate's file to its printer and start it. The plate is

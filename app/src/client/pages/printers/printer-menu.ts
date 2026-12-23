@@ -1,4 +1,4 @@
-import { useUpdatePrinter } from "@client/lib/api";
+import { useSyncPrinters, useUpdatePrinter } from "@client/lib/api";
 import { useContextMenu, type MenuEntry } from "@client/ui/context-menu";
 import { useToast } from "@client/ui/toast";
 import type { PrinterView } from "@shared/api";
@@ -27,10 +27,17 @@ export function useMaintenance() {
 /** The right-click menu of a printer, on its card and on its page. */
 export function usePrinterMenu(printer: PrinterView, opts: { page?: boolean; onSetUp: () => void }) {
   const maintenance = useMaintenance();
+  const sync = useSyncPrinters();
+  const toast = useToast();
   return useContextMenu(
     (): MenuEntry[] => [
       !opts.page && { kind: "link", label: `Open ${printer.name}`, icon: "printer", to: `/printers/${printer.code}` },
       printer.job && { kind: "link", label: `Open ${printer.job.code}, ${printer.job.ended ? "the last plate" : "printing now"}`, icon: "plate", to: `/plates/${printer.job.code}` },
+      printer.configured && {
+        label: "Sync now",
+        icon: "refresh",
+        onSelect: () => sync.mutate([printer.code], { onSuccess: () => toast.say(`Asked the ${printer.name} for its latest news.`), onError: (error) => toast.oops(error) }),
+      },
       {
         label: printer.maintenance.on ? "Back in service" : "Mark under maintenance",
         icon: printer.maintenance.on ? "check" : "warning",

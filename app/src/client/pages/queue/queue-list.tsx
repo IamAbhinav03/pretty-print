@@ -1,5 +1,3 @@
-import type { CSSProperties } from "react";
-
 import { IdChip, JobBadge, Tag } from "@client/ui/badge";
 import { useContextMenu, type MenuEntry } from "@client/ui/context-menu";
 import { Creature } from "@client/ui/creature";
@@ -9,7 +7,7 @@ import type { FinishedStatus } from "@shared/api";
 /*
  * One section of the queue as a list of rows. Each row says only where it
  * is (the place, for the queue), the job code and the print's name.
- * On wide screens long lists run down two columns, still in order.
+ * One job to a line, on every screen.
  */
 
 export type Lane = "printing" | "waiting" | "review" | "completed";
@@ -34,20 +32,13 @@ const CSS = `
 }`;
 
 export function QueueList({ lane, lines, meId, flash }: { lane: Lane; lines: Line[]; meId: string; flash: { key: string; n: number } | null }) {
-  const two = lines.length > 1;
-  const rows = Math.ceil(lines.length / 2);
   return (
     <Card className="overflow-hidden">
       <style>{CSS}</style>
-      <ol
-        className={`m-0 grid list-none gap-px bg-rule/70 p-0 ${two ? "lg:grid-flow-col lg:grid-cols-2 lg:[grid-template-rows:repeat(var(--rows),auto)]" : ""}`}
-        style={{ "--rows": rows } as CSSProperties}
-      >
+      <ol className="m-0 grid list-none gap-px bg-rule/70 p-0">
         {lines.map((line) => (
           <Row key={line.key} lane={lane} line={line} meId={meId} flash={flash} />
         ))}
-        {/* Keeps the second column's foot white when the count is odd. */}
-        {two && lines.length % 2 === 1 && <li aria-hidden className="hidden bg-card lg:block" />}
       </ol>
     </Card>
   );

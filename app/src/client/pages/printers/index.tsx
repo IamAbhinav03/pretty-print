@@ -6,6 +6,7 @@ import { Card, Skeleton } from "@client/ui/surface";
 import type { PrinterView } from "@shared/api";
 
 import { PrinterCard } from "./printer-card";
+import { SyncButton } from "./sync-button";
 import { onPrinter, onlineOf, summaryOf } from "./words";
 
 /** The printers, what each is doing right now, and how Pretty Print reaches them. */
@@ -24,9 +25,12 @@ export default function Printers() {
       scene="printers"
       lead={list ? summaryOf(list, busy) : "\u00a0"}
       actions={
-        <ButtonLink to="/printers/settings" icon="gear">
-          Settings
-        </ButtonLink>
+        <>
+          {list && <SyncButton printers={list} label="Sync all" size="m" />}
+          <ButtonLink to="/printers/settings" icon="gear">
+            Settings
+          </ButtonLink>
+        </>
       }
     >
       {printers.error && !list ? (

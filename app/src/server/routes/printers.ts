@@ -18,6 +18,7 @@ import {
   type OtherLink,
 } from "@server/bambu/monitor";
 import { sendCommand } from "@server/bambu/send";
+import { recheckPrinter } from "@server/bambu/tracker";
 import { ToolheadBody, goHome, moveToolhead } from "@server/bambu/toolhead";
 import { db } from "@server/db";
 import { plates, printers, type Printer } from "@server/db/schema";
@@ -811,6 +812,40 @@ export const printerRoutes = new Hono()
    * Home, pause, resume or stop, on whatever the printer is running (a print
    * from Bambu Studio included). Stopping one of our plates marks it failed.
    */
+  /**
+   * Ask the printer for everything again now (reconnecting if it dropped),
+   * and act on what it says, as if it were news. Waits a moment for the
+   * answer so the page shows it at once.
+   */
+  .post("/:code/sync", async (c) => {
+    const [printer] = await db
+      .select()
+      .from(printers)
+      .where(eq(printers.code, normaliseCode(c.req.param("code"))))
+      .limit(1);
+    if (!printer) throw notFound();
+    const link = getLink(printer.id);
+    if (!link)
+      throw new HttpError(
+        409,
+        `The ${printer.name} is not connected to this app. Add its address on the Printers page.`,
+      );
+    recheckPrinter(printer.id);
+    const heard = new Promise<void>((resolve) => {
+      const timer = setTimeout(done, 4000);
+      const off = link.onChange(() => done());
+      function done() {
+        clearTimeout(timer);
+        off();
+        resolve();
+      }
+    });
+    link.sync();
+    await heard;
+    announce("printers", "plates");
+    return c.json({ ok: true, connection: link.state.connection });
+  })
+
   .post("/:code/control", async (c) => {
     const { action } = await body(c, Control);
     const [printer] = await db
@@ -846,6 +881,8 @@ export const printerRoutes = new Hono()
       if (error instanceof HttpError) throw error;
       throw new HttpError(502, (error as Error).message);
     }
+    // Some printers say little after a command: ask for the whole picture once it has settled.
+    setTimeout(() => link.sync(), 3000);
     const plate =
       action === "stop" ? await markStoppedPlate(printer.id, subtask) : null;
     return c.json({ ok: true, plate });

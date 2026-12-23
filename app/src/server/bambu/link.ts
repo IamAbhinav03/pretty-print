@@ -221,6 +221,17 @@ export class PrinterLink {
     return reply;
   }
 
+  /** Ask for a full report now; reconnect first if the connection is down. */
+  sync() {
+    if (!this.client) return this.start();
+    if (!this.client.connected) {
+      this.set({ connection: "connecting" });
+      this.client.reconnect();
+      return;
+    }
+    this.pushAll();
+  }
+
   pushAll() {
     // Bambu Studio never asks more than once every 3 s; neither do we.
     if (Date.now() - this.lastPushAll < 3000) return;

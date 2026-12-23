@@ -18,13 +18,39 @@ const RUNNING = new Set(["PREPARE", "RUNNING", "PAUSE", "SLICING"]);
 /** Progress is written at most this often per plate; status changes always are. */
 const PROGRESS_EVERY_MS = 10_000;
 
+/** The last report acted on, per printer: the same one twice is skipped. */
+const seen = new Map<string, string>();
+/** The plate each printer was last seen running, to notice one stopped on the printer's own screen. */
+const running = new Map<string, string>();
+
+/** After a manual sync: act on the printer's next report even if it says nothing new. */
+export function recheckPrinter(printerId: string) {
+  seen.delete(printerId);
+}
+
 export function startTracker() {
-  const seen = new Map<string, string>();
   const queue = new Map<string, Promise<void>>();
   const lastProgress = new Map<string, { at: number; key: string }>();
+  const later = (printerId: string, work: () => Promise<void>) => {
+    // One update at a time per printer, in report order.
+    const next = (queue.get(printerId) ?? Promise.resolve()).then(work).catch((error) => console.error(`[tracker] printer ${printerId}:`, error));
+    queue.set(printerId, next);
+  };
 
   onPrinterState((printerId, state) => {
-    if (state.connection !== "online" || !state.subtask || !state.gcodeState) return;
+    if (state.connection !== "online" || !state.gcodeState) return;
+    // Idle with a plate of ours seen running on it: the print was cancelled on the printer (some go straight to idle).
+    if (state.gcodeState === "IDLE") {
+      const was = running.get(printerId);
+      if (!was || seen.get(printerId) === "IDLE") return;
+      seen.set(printerId, "IDLE");
+      running.delete(printerId);
+      later(printerId, () => stoppedOnPrinter(printerId, was));
+      return;
+    }
+    if (!state.subtask) return;
+    if (RUNNING.has(state.gcodeState)) running.set(printerId, state.subtask);
+    else running.delete(printerId);
     const key = `${state.gcodeState}|${state.subtask}`;
     const progressKey = `${state.subtask}|${state.percent}|${state.layer}`;
     const last = lastProgress.get(printerId);
@@ -33,12 +59,20 @@ export function startTracker() {
     if (!statusChanged && !progressDue) return;
     seen.set(printerId, key);
     if (progressDue) lastProgress.set(printerId, { at: Date.now(), key: progressKey });
-    // One update at a time per printer, in report order.
-    const next = (queue.get(printerId) ?? Promise.resolve())
-      .then(() => apply(printerId, state))
-      .catch((error) => console.error(`[tracker] printer ${printerId}:`, error));
-    queue.set(printerId, next);
+    later(printerId, () => apply(printerId, state));
   });
+}
+
+/** The printer went idle in the middle of one of our plates: it was stopped there, so the plate failed. */
+async function stoppedOnPrinter(printerId: string, taskName: string) {
+  const stopped = await db
+    .update(plates)
+    .set({ status: "failed", printError: "The print was stopped on the printer.", finishedAt: new Date(), progress: null })
+    .where(and(eq(plates.printerId, printerId), eq(plates.taskName, taskName), eq(plates.status, "printing")))
+    .returning({ code: plates.code });
+  if (stopped.length === 0) return;
+  announce("plates", "jobs", "queue");
+  console.log(`[tracker] plate ${stopped[0]!.code}: printing → failed (printer went idle)`);
 }
 
 async function apply(printerId: string, state: PrinterState) {

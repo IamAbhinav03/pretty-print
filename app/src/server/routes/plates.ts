@@ -32,7 +32,7 @@ import {
   type PlateRow,
 } from "@server/plates";
 import { printAgain } from "@server/print-again";
-import { sendPlate } from "@server/send-plate";
+import { IDLE, sendPlate } from "@server/send-plate";
 import { dataPath, removeStored, savePicture } from "@server/storage";
 import type { AfterSave, ControlInput, NewPlateInput, NewPlatesInput, PlateRename, PlateStatusInput, PrintAgainResult, SendInput, SliceInput } from "@shared/api";
 import { FILAMENT_IDS } from "@shared/filaments";
@@ -112,6 +112,41 @@ async function lock(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], id:
   const [row] = await tx.select({ status: plates.status, revision: plates.revision }).from(plates).where(eq(plates.id, id)).for("update");
   if (!row) throw notFound();
   return row;
+}
+
+/** Statuses a sliced plate can be sent again from, without editing it first. */
+const SEND_AGAIN = new Set<PlateStatus>(["failed", "printed", "printing", "sending"]);
+
+/**
+ * "Send to print" on a plate that is not ready (it failed, was printed, or
+ * still says printing though the printer has moved on): make it ready again,
+ * the way Make it ready again does, then send. The printer is checked first,
+ * so a plate is not changed when it could not go anyway.
+ */
+async function readyToSendAgain(plate: PlateRow): Promise<PlateRow> {
+  if (plate.status === "cancelled") throw new HttpError(409, "This plate was taken apart. Make a new one.");
+  if (plate.status === "draft" || plate.status === "slicing") throw new HttpError(409, "It is not sliced yet.");
+  if (!SEND_AGAIN.has(plate.status)) throw new HttpError(409, "Only a ready plate can be sent.");
+  if (plate.demo) throw new HttpError(409, "This is a demo plate: it is never sent to a printer.");
+  if (!plate.outputPath) throw new HttpError(409, "It has no sliced file yet. Slice it again first.");
+  const link = getLink(plate.printerId);
+  if (!link || link.state.connection !== "online") throw new HttpError(409, `The ${plate.printer.name} is not answering right now.`);
+  if (!IDLE.has(link.state.gcodeState ?? "IDLE")) {
+    const ours = plate.taskName && link.state.subtask === plate.taskName;
+    throw new HttpError(409, ours ? `It is still printing on the ${plate.printer.name}. Stop it first.` : `The ${plate.printer.name} is busy with another print.`);
+  }
+  await inTransaction(async (tx) => {
+    const locked = await lock(tx, plate.id);
+    if (locked.status !== plate.status) throw new HttpError(409, "Someone else changed this plate a moment ago. Try again.");
+    // Copies a failed plate let go of may have gone on another plate since.
+    if (!holds(locked.status)) await claimCopies(tx, heldBy(plate), plate.id);
+    await tx
+      .update(plates)
+      .set({ status: "ready", printError: null, taskName: null, sentAt: null, finishedAt: null, progress: null, sendOptions: null, sendError: null })
+      .where(eq(plates.id, plate.id));
+  });
+  announce("plates", "jobs", "queue");
+  return (await getPlateById(plate.id))!;
 }
 
 /** Take a plate apart: its copies go back to waiting. Not while it prints, and not once printed. */
@@ -387,9 +422,12 @@ export const plateRoutes = new Hono()
    * "sending" until the printer reports it running; the tracker takes over.
    */
   .post("/:code/send", async (c) => {
-    const plate = await need(c);
+    let plate = await need(c);
+    const options = await body(c, Send);
+    // Sendable from any status that has a sliced file: it is made ready again first.
+    if (plate.status !== "ready") plate = await readyToSendAgain(plate);
     // A plate sliced for another nozzle comes back as "slicing" and goes on its own once sliced.
-    await sendPlate(plate, await body(c, Send));
+    await sendPlate(plate, options);
     return c.json(await detail(plate.id));
   })
 
@@ -407,6 +445,8 @@ export const plateRoutes = new Hono()
     } catch (error) {
       throw new HttpError(502, (error as Error).message);
     }
+    // Some printers say little after a command: ask for the whole picture once it has settled.
+    setTimeout(() => link.sync(), 3000);
     if (action === "stop") {
       // The printer reports FAILED after a stop; say so now, so the page agrees at once.
       await db.update(plates).set({ status: "failed", printError: "Stopped from here.", finishedAt: new Date(), progress: null }).where(eq(plates.id, plate.id));

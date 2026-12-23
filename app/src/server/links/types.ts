@@ -18,6 +18,8 @@ export interface Link {
   start(): void;
   stop(): void;
   onChange(listener: (s: PrinterState) => void): () => void;
+  /** Ask the printer for everything again now, reconnecting if it is not connected. */
+  sync(): void;
   /** Upload a G-code file and start printing it. remoteName is the file name the printer will report back as the job (without folder). */
   printFile(localPath: string, remoteName: string): Promise<void>;
   control(action: "pause" | "resume" | "stop"): Promise<void>;

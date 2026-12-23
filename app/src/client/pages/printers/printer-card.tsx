@@ -8,6 +8,7 @@ import type { PrinterView } from "@shared/api";
 import { ArtFloor, PrinterArt } from "./art";
 import { usePrinterMenu } from "./printer-menu";
 import { SetUp } from "./set-up";
+import { SyncButton } from "./sync-button";
 import { PrinterTag, drawingOf } from "./status";
 
 /** One printer on the Printers page: its drawing, its name and one tag. The whole card opens its page. */
@@ -35,7 +36,11 @@ export function PrinterCard({ printer }: { printer: PrinterView }) {
           <p className="mb-0 mt-1.5 text-[0.9rem] leading-snug text-quiet">{printer.model}</p>
           <IdChip code={printer.code} copy={false} className="mt-2" />
         </div>
-        <PrinterTag printer={printer} className="flex-none" />
+        <div className="flex flex-none flex-col items-end gap-2">
+          <PrinterTag printer={printer} />
+          {/* Above the card's own link, so it syncs rather than opens. */}
+          <SyncButton printers={[printer]} className="relative z-10" />
+        </div>
       </div>
       <SetUp printer={printer} open={settingUp} onClose={() => setSettingUp(false)} />
     </Card>
