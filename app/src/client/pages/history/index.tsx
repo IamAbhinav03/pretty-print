@@ -89,7 +89,7 @@ export default function History() {
   return (
     <Page title="History" lead="Every print on every printer, from the portal or started on the printer." scene="prints" wide>
       <div ref={top} className="scroll-mt-6" />
-      <Toolbar params={params} text={text} onText={setText} set={(patch) => set(patch)} filtered={filtered} onClear={clearFilters} />
+      <Toolbar params={params} text={text} onText={setText} set={(patch) => set(patch)} filtered={filtered} onClear={clearFilters} firstStartedAt={history.data?.firstStartedAt} />
 
       {history.error && !history.data ? (
         <Card className="p-6">

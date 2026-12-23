@@ -13,6 +13,9 @@ const ANY = "any";
 /** Filament types printers commonly say, besides the ones people can ask for. */
 const MORE_TYPES = ["ASA", "PLA-CF", "PETG-CF", "PA", "PC", "PVA"];
 
+/** A date as the date field takes it, in this computer's time zone: "2026-12-23". */
+const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
 /** Search, printer, status, filament, where it came from and the dates. Stacks on phones. */
 export function Toolbar({
   params,
@@ -21,6 +24,7 @@ export function Toolbar({
   set,
   filtered,
   onClear,
+  firstStartedAt,
 }: {
   params: HistoryParams;
   text: string;
@@ -28,8 +32,11 @@ export function Toolbar({
   set: (patch: Partial<HistoryParams>) => void;
   filtered: boolean;
   onClear: () => void;
+  /** Shown in From until a date is picked. */
+  firstStartedAt?: string | null;
 }) {
   const printers = usePrinters();
+  const today = localDay(new Date());
   const printerOptions = (printers.data ?? []).map((p) => ({ value: p.code, label: p.name }));
   if (params.printer && !printerOptions.some((o) => o.value === params.printer)) printerOptions.push({ value: params.printer, label: params.printer });
   const types = [...new Set([...FILAMENTS.map((f) => f.id), ...MORE_TYPES, ...(params.filament ? [params.filament] : [])])];
@@ -77,8 +84,8 @@ export function Toolbar({
         </div>
       </div>
       <div className="flex flex-wrap items-end gap-2.5">
-        <TextField label="From" type="date" className="w-[10.5rem]" value={params.from ?? ""} max={params.to ?? undefined} onChange={(e) => set({ from: e.target.value || null })} />
-        <TextField label="To" type="date" className="w-[10.5rem]" value={params.to ?? ""} min={params.from ?? undefined} onChange={(e) => set({ to: e.target.value || null })} />
+        <TextField label="From" type="date" className="w-[10.5rem]" value={params.from ?? (firstStartedAt ? localDay(new Date(firstStartedAt)) : "")} max={params.to ?? today} onChange={(e) => set({ from: e.target.value || null })} />
+        <TextField label="To" type="date" className="w-[10.5rem]" value={params.to ?? today} min={params.from ?? undefined} max={today} onChange={(e) => set({ to: e.target.value || null })} />
         {filtered && (
           <Button kind="ghost" icon="x" onClick={onClear}>
             Clear filters

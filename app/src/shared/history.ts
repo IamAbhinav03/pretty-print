@@ -67,6 +67,8 @@ export type HistoryPage = {
   total: number;
   page: number;
   pageSize: number;
+  /** When the very first run started, whatever the filters: the From date shows it until one is picked. */
+  firstStartedAt: string | null;
 };
 
 /** GET /api/history/:id: the row plus everything the printer reported, for the drawer on outside runs. */

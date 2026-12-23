@@ -106,12 +106,14 @@ export const historyRoutes = new Hono()
       .orderBy(desc(printRuns.startedAt))
       .limit(PAGE_SIZE)
       .offset((f.page - 1) * PAGE_SIZE);
+    const [first] = await db.select({ at: sql<Date | null>`min(${printRuns.startedAt})` }).from(printRuns);
     const people = await peopleOf(rows.flatMap((r) => (r.run.plateId ? [r.run.plateId] : [])));
     return c.json({
       runs: rows.map((r) => toRunView(r, (r.run.plateId && people.get(r.run.plateId)) || [])),
       total: totalRow?.n ?? 0,
       page: f.page,
       pageSize: PAGE_SIZE,
+      firstStartedAt: first?.at ? new Date(first.at).toISOString() : null,
     } satisfies HistoryPage);
   })
 
