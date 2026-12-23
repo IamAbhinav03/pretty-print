@@ -51,7 +51,7 @@ export default function PickSignIn({ next: safeNext, ranOut }: { next: string; r
                 onClick={(e) => void pick(a, e.clientX, e.clientY)}
                 className={`px px-card px-card-hover group flex w-full items-center gap-3 p-2.5 pr-3 text-left disabled:cursor-wait ${picking === a.id ? "[--px-c:var(--color-flame)] [--px-b:2px]" : ""}`}
               >
-                <span className="grid size-12 flex-none place-items-center bg-well">
+                <span className="grid size-12 flex-none place-items-center">
                   <Creature seed={a.id} size={48} pose={picking === a.id ? "cheer" : "idle"} />
                 </span>
                 <span className="min-w-0">
