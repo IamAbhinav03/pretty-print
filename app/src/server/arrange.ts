@@ -6,7 +6,7 @@ import { jobParts, printers } from "@server/db/schema";
 import { HttpError } from "@server/http";
 import { SlicerError, arrangeObjects } from "@server/slicer";
 import type { ArrangeInput, ArrangeResult } from "@shared/api";
-import { bedTypeOf } from "@shared/print-settings";
+import { PrintSettingsSchema, bedTypeOf, toBambuOverrides } from "@shared/print-settings";
 
 const MAX_OBJECTS = 200;
 
@@ -15,6 +15,7 @@ export const ArrangeBody = z.object({
   printerCode: z.string().min(1, "Pick a printer."),
   rotate: z.boolean(),
   spacing: z.number().finite().min(0).max(50).optional(),
+  settings: PrintSettingsSchema.optional(),
   objects: z
     .array(
       z.object({
@@ -55,11 +56,14 @@ export async function arrangeOnBed(input: ArrangeInput): Promise<ArrangeResult> 
       bedType: bedTypeOf(printer.bedType),
       rotate: input.rotate,
       ...(input.spacing !== undefined ? { spacing: input.spacing } : {}),
+      // Supports and brim as the plate will be sliced: the arranger is told them, and they need room.
+      ...(input.settings ? { overrides: toBambuOverrides(input.settings) } : {}),
       objects: input.objects.map((o) => ({ file: files.get(o.partId)!, matrix: o.matrix })),
     });
     return {
       placements: answer.placements.map((p) => ({ key: input.objects[p.index]!.key, matrix: p.matrix })),
       left: answer.left.map((i) => input.objects[i]!.key),
+      ...(answer.spacing !== undefined ? { spacing: answer.spacing } : {}),
     };
   } catch (error) {
     if (!(error instanceof SlicerError)) throw error;

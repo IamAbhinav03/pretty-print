@@ -218,11 +218,13 @@ export type ArrangeRequest = {
   rotate: boolean;
   /** The space between objects, in mm. */
   spacing?: number;
+  /** Process settings the plate is sliced with (supports, brim). */
+  overrides?: Record<string, string>;
   objects: Array<{ file: string; matrix: number[] }>;
 };
 
 /** By position in `objects`; `left` did not fit the bed. */
-export type ArrangeAnswer = { placements: Array<{ index: number; matrix: number[] }>; left: number[] };
+export type ArrangeAnswer = { placements: Array<{ index: number; matrix: number[] }>; left: number[]; spacing?: number };
 
 /** Lay objects out with the slicer's own arranger. Takes a second or two. */
 export function arrangeObjects(request: ArrangeRequest) {

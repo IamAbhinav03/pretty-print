@@ -170,7 +170,7 @@ function ArrangeButton({ off, slicer, turn, onTurn, spacing, onSpacing, run }: A
             <h3 className="text-[1rem] font-bold">Auto-arrange</h3>
             <p className="mt-1 text-[0.86rem] leading-snug text-quiet">{slicer} fits everything on the bed, with the space you set between them.</p>
             <div className="mt-3">
-              <NumberField compact label="Space between objects (mm)" value={spacing} min={2} max={40} onChange={onSpacing} hint="Room for brims and the nozzle. 8 mm suits most plates." />
+              <NumberField compact label="Space between objects (mm)" value={spacing} min={2} max={40} onChange={onSpacing} hint="8 mm suits most plates. Tree supports and brims get more room by themselves." />
             </div>
             <div className="mt-3">
               <Checkbox checked={turn} onChange={onTurn} label="Turn objects to fit more" showLabel disabled={busy} />

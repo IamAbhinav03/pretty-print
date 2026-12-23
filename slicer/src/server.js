@@ -360,6 +360,18 @@ const ARRANGE_GAP = Number(process.env.ARRANGE_GAP ?? 6);
 const CLI_GAP = 2;
 
 /**
+ * The least room between objects their supports and brim need, in mm. Tree supports grow outwards and,
+ * too close, clash with the next object's (Orca turns the slice away as a G-code conflict: 8 mm failed
+ * with a 5 mm brim, 10 worked), so they get 12; normal supports 6; a brim its width on each side.
+ */
+function roomNeeded(o) {
+  const support = o.enable_support === "1" || o.enable_support === "true";
+  const tree = support && /tree/i.test(String(o.support_type ?? ""));
+  const brim = o.brim_type && o.brim_type !== "no_brim" ? 2 * (Number(o.brim_width) || 0) : 0;
+  return Math.min(40, Math.max(tree ? 12 : support ? 6 : 0, brim));
+}
+
+/**
  * The matrix for arranging an object with `gap` mm round it: its footprint stretched about its own middle,
  * X and Y each by enough to add the gap, Z left alone. The arranger packs these; the real one takes the same move.
  */
@@ -421,8 +433,12 @@ async function arrangePlate(body) {
 
   const fit = arrangeProfiles(body.machine, body.process, body.filament, engine);
   // The CLIs leave about 2 mm between objects, with no setting for it: each goes in a little bigger instead.
-  // `spacing` is the gap wanted between objects: the CLIs leave about 2 mm of their own, the rest is padding.
-  const gap = Number.isFinite(body.spacing) ? Math.max(0, Math.min(50, body.spacing) - CLI_GAP) : ARRANGE_GAP;
+  const overrides = body.overrides && typeof body.overrides === "object" ? body.overrides : {};
+  // `spacing` is the gap wanted between objects, never less than the supports and brim need. The CLIs
+  // leave about 2 mm of their own; the rest is padding.
+  const asked = Number.isFinite(body.spacing) ? Math.max(0, Math.min(50, body.spacing)) : ARRANGE_GAP + CLI_GAP;
+  const spacing = Math.max(asked, roomNeeded(overrides));
+  const gap = Math.max(0, spacing - CLI_GAP);
   const work = path.join(WORK_DIR, `arrange-${crypto.randomUUID()}`);
   fs.mkdirSync(work, { recursive: true });
   try {
@@ -446,7 +462,7 @@ async function arrangePlate(body) {
       "--orient", "0",
       // Rotation is on unless told otherwise, and only the "=" form can turn it off.
       `--allow-rotations=${rotate ? 1 : 0}`,
-      "--load-settings", `${materializePreset(body.machine, {}, engine)};${materializePreset(fit.process, {}, engine)}`,
+      "--load-settings", `${materializePreset(body.machine, {}, engine)};${materializePreset(fit.process, overrides, engine)}`,
       "--load-filaments", materializePreset(fit.filament, {}, engine),
       ...bedArgs(engine, body.bedType ?? ESTIMATE_DEFAULTS.bedType),
       "--outputdir", work,
@@ -483,7 +499,7 @@ async function arrangePlate(body) {
       if (!rotate) move.angle = 0;
       placements.push({ index: i, matrix: moved(o.matrix, move) });
     });
-    return { placements, left, arrangeMs: run.ms };
+    return { placements, left, spacing, arrangeMs: run.ms };
   } finally {
     if (!process.env.KEEP_WORK) fs.rmSync(work, { recursive: true, force: true });
   }

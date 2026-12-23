@@ -399,11 +399,13 @@ export type ArrangeInput = {
   rotate: boolean;
   /** The space left between objects, in mm. Missing: the slicer service's own (8 mm). */
   spacing?: number;
+  /** The plate's print settings: supports and brim need more room, and the arranger is told them. */
+  settings?: PrintSettings;
   /** Every object on the plate: a key of the caller's own, its part, and where it is now (raw mesh → plate, as in PlatePartInput.matrices). */
   objects: Array<{ key: string; partId: string; matrix: number[] }>;
 };
 /** Where each object goes (raw mesh → plate, same convention as the input). `left` names the keys that did not fit on the bed. */
-export type ArrangeResult = { placements: Array<{ key: string; matrix: number[] }>; left: string[] };
+export type ArrangeResult = { placements: Array<{ key: string; matrix: number[] }>; left: string[]; /** The space really left, in mm: more than asked when supports or a brim need it. */ spacing?: number };
 /** POST /plates/:code/slice, for a plate not sliced yet: with `send`, it goes to its printer once sliced. */
 export type SliceInput = { send?: SendInput };
 /** A part of a printed plate that could not come along when it was printed again, and why. */

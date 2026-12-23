@@ -376,15 +376,18 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
         printerCode: choices[key]!.printerCode,
         rotate: turnToFit,
         spacing,
+        settings: choices[key]!.settings,
         objects: items.map((p) => ({ key: p.copy.id, partId: p.copy.partId, matrix: matrixOf(p.transform) })),
       };
       const result = await arrangePlate(input);
       const matrices = Object.fromEntries(result.placements.map((p) => [p.key, p.matrix]));
       change(key, (l) => arranged(l, matrices, result.left, models, bedOf(key)));
+      // More room than asked: its supports or brim need it.
+      const roomier = result.spacing !== undefined && result.spacing > spacing ? ` ${result.spacing} mm apart, as its supports and brim need.` : "";
       toast.note(
         result.left.length
-          ? `Arranged what fits. ${plural(result.left.length, "object")} did not fit on the bed and ${result.left.length === 1 ? "waits" : "wait"} beside it. Undo puts everything back.`
-          : `Arranged ${plural(items.length, "object")}. Undo puts them back.`,
+          ? `Arranged what fits.${roomier} ${plural(result.left.length, "object")} did not fit on the bed and ${result.left.length === 1 ? "waits" : "wait"} beside it. Undo puts everything back.`
+          : `Arranged ${plural(items.length, "object")}.${roomier} Undo puts them back.`,
       );
     } catch (error) {
       change(key, (l) => settle(tidy(l), models, bedOf(key)));
