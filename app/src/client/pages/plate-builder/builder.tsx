@@ -479,6 +479,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       processPreset: c.processPreset,
       filamentPreset: c.filamentPreset,
       extruder: c.extruder,
+      nozzle: c.nozzle,
       filament: t.material,
       colourName: t.colourName,
       bedType: c.bedType,

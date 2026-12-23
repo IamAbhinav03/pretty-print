@@ -82,6 +82,13 @@ export const printers = pgTable("printers", {
   /** How the app talks to it: bambu | moonraker | prusalink | none. */
   link: text("link").notNull().default("bambu"),
   nozzle: text("nozzle").notNull().default("0.4"),
+  /**
+   * The nozzle sizes plates can be sliced for, for a printer that cannot report its own (always includes `nozzle`,
+   * the default). A printer that reports its nozzle keeps just the one it is set to.
+   */
+  nozzles: jsonb("nozzles").$type<string[]>().notNull().default(["0.4"]),
+  /** Whether it says what nozzle is on (a Bambu, a U1's toolheads). Worked out once after set-up, then kept. Null: not known yet. */
+  reportsNozzle: boolean("reports_nozzle"),
   accent: text("accent").notNull().default("orange"),
   /** Only stored for custom printers; null means lookOf(brand, model). */
   look: jsonb("look").$type<PrinterLook>(),
@@ -206,6 +213,8 @@ export const plates = pgTable(
     filamentPreset: text("filament_preset").notNull(),
     /** Which nozzle or toolhead prints it, as the printer counts them from 0 (H2: 0 right, 1 left; U1: T1 is 0). Null: the printer's default. */
     extruder: integer("extruder"),
+    /** The nozzle size in mm it is sliced for ("0.6"), when it is not the printer's own. Null: the printer's own. */
+    nozzle: text("nozzle"),
     material: text("material").notNull(),
     colourName: text("colour_name").notNull(),
     colourHex: text("colour_hex").notNull(),

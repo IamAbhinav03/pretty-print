@@ -52,6 +52,7 @@ import type {
 } from "@shared/api";
 import { FILAMENT_IDS } from "@shared/filaments";
 import { reportsFilamentOf, senseAgain } from "@server/filament-sense";
+import { cleanNozzles, misfits, reportsNozzleOf, sameSize, sizesOf } from "@shared/nozzle-sizes";
 import { BED_TYPES, DEFAULT_BED_TYPE, bedTypeOf, settingsFromPreset } from "@shared/print-settings";
 import {
   isAccent,
@@ -91,6 +92,8 @@ function toView(p: Printer, job: PrinterJobView | null): PrinterView {
     engine: p.engine === "orca" ? "orca" : "bambu",
     link: kindOf(p),
     nozzle: p.nozzle,
+    nozzles: sizesOf(p),
+    reportsNozzle: reportsNozzleOf(p),
     machinePreset: p.machinePreset,
     accent: accentOf(p),
     look: p.look ?? lookOf(p.brand, p.model),
@@ -123,6 +126,8 @@ const viewOf = async (p: Printer) =>
   toView(p, (await printerJobs([p.id])).get(p.id) ?? null);
 
 const Details = z.object({
+  /** Only for a printer that cannot report its nozzle. */
+  nozzles: z.array(z.string().regex(/^\d(\.\d{1,2})?$/, "A nozzle size like 0.4.")).max(8).optional(),
   host: z
     .string()
     .trim()
@@ -529,6 +534,35 @@ async function streamSnapshots(
   });
 }
 
+/**
+ * For a printer with several nozzle sizes: each size, with the printer's own profiles whose slicer base does not
+ * fit that size's machine preset (a 0.4 mm profile for a 0.6 mm nozzle). The slicer's own compatibility decides.
+ * A size the slicer cannot be asked about lists no misfits: the builder never blocks on what is not known.
+ */
+async function sizesFor(
+  p: Printer,
+  engine: "bambu" | "orca",
+  processes: Array<{ name: string; base: string }>,
+  filaments: Array<{ name: string; base: string }>,
+): Promise<PrintOptions[number]["nozzleSizes"]> {
+  const sizes = sizesOf(p);
+  if (sizes.length < 2) return [];
+  const entry = (await catalogue().catch(() => [])).find((e) => e.engine === engine && e.model === p.model);
+  return Promise.all(
+    sizes.map(async (size) => {
+      const found = entry?.nozzles.find((n) => sameSize(n.nozzle, size));
+      if (sameSize(size, p.nozzle) || !found) return { nozzle: size, badProcesses: [], badFilaments: [] };
+      const fit = await presetsFor(found.machine, engine).catch(() => null);
+      if (!fit) return { nozzle: size, badProcesses: [], badFilaments: [] };
+      return {
+        nozzle: size,
+        badProcesses: misfits(processes, fit.processes.map((x) => x.name)),
+        badFilaments: misfits(filaments, fit.filaments.map((x) => x.name)),
+      };
+    }),
+  );
+}
+
 /** What each printer can print with, from the slicer's profiles for its machine. Asked for once; cleared when printers change. */
 async function loadOptions(): Promise<PrintOptions> {
   const rows = await listPrinters();
@@ -543,10 +577,14 @@ async function loadOptions(): Promise<PrintOptions> {
       // Only the profiles added on the printer's page: none added, none offered (the builder says where to add them).
       const stockProcess = (base: string) => presets.processes.find((x) => x.name === base);
       const processes = ownProcesses.map((x) => ({ name: x.name, settings: settingsFromPreset(mergedValues(stockProcess(x.base)?.values ?? {}, x.overrides)) }));
+      // The other sizes it is set up for (a printer that cannot report its nozzle): what does not fit each.
+      const nozzleSizes = reportsNozzleOf(p) ? [] : await sizesFor(p, engine, ownProcesses, ownFilaments);
       return {
         id: p.id,
         code: p.code,
         name: p.name,
+        nozzle: p.nozzle,
+        nozzleSizes,
         engine,
         accent: accentOf(p),
         look: p.look ?? lookOf(p.brand, p.model),
@@ -689,6 +727,7 @@ export const printerRoutes = new Hono()
           machinePreset: nozzle.machine,
           defaultProcess: nozzle.defaultProcess,
           nozzle: nozzle.nozzle,
+          nozzles: [nozzle.nozzle],
           accent,
           look: custom
             ? ((input.look as PrinterLook | undefined) ?? null)
@@ -721,6 +760,8 @@ export const printerRoutes = new Hono()
     if (input.accent) set.accent = input.accent;
     if (input.nozzle !== undefined && Number(input.nozzle) !== Number(printer.nozzle)) {
       Object.assign(set, await nozzleProfile(printer, input.nozzle));
+      // A printer that says its nozzle is just set to it; one that cannot keeps its other sizes, with this one among them.
+      set.nozzles = reportsNozzleOf(printer) ? [String(set.nozzle)] : sizesOf({ nozzle: String(set.nozzle), nozzles: printer.nozzles });
     }
     if (input.maintenance?.on) {
       set.maintenance = true;
@@ -789,6 +830,19 @@ export const printerRoutes = new Hono()
       if (input.accessCode) set.accessCode = input.accessCode;
       if (input.bedType) set.bedType = input.bedType;
     } else if (link !== "none" && input.apiKey) set.apiKey = input.apiKey;
+    // The sizes to offer: only where the printer cannot say its own, and only what the model has a profile for.
+    if (input.nozzles !== undefined && !reportsNozzleOf(printer)) {
+      const entry = (await catalogue().catch(() => [])).find((e) => e.engine === printer.engine && e.model === printer.model);
+      let sizes: string[];
+      try {
+        sizes = cleanNozzles(input.nozzles, entry?.nozzles.map((n) => n.nozzle) ?? sizesOf(printer));
+      } catch (error) {
+        throw new HttpError(400, (error as Error).message, { nozzles: (error as Error).message });
+      }
+      set.nozzles = sizes;
+      // Its own size is no longer offered: it becomes the smallest one that is.
+      if (!sizes.some((s) => sameSize(s, printer.nozzle))) Object.assign(set, await nozzleProfile(printer, sizes[0]!));
+    }
     const [row] = await db
       .update(printers)
       .set(set)

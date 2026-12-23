@@ -82,6 +82,8 @@ const printer = (more: Partial<PrinterView> = {}): PrinterView => ({
   engine: "bambu",
   link: "bambu",
   nozzle: "0.4",
+  nozzles: ["0.4"],
+  reportsNozzle: true,
   machinePreset: "Bambu Lab P2S 0.4 nozzle",
   accent: "yellow",
   look: { base: "bambu-p2", extruders: 1, ams: true, spools: 0 },

@@ -8,9 +8,10 @@ import { HttpError } from "@server/http";
 import { objectCode, partCode, withCode } from "@server/ids";
 import { partUrls, personOf, versionOf } from "@server/jobs";
 import { sliceChoiceFor } from "@server/profiles";
-import { SlicerError, slicePlate, sliceProgress, slicerHealth } from "@server/slicer";
+import { SlicerError, catalogue, slicePlate, type SliceRequest, sliceProgress, slicerHealth } from "@server/slicer";
 import type { NewPlateInput, Person, PlateDetail, PlateView, SendInput, SlicingView } from "@shared/api";
 import { colourOf } from "@shared/filaments";
+import { machineFor, sameSize, sizesOf } from "@shared/nozzle-sizes";
 import { stemOf, tidyPlateName, uniqueNames } from "@shared/plate-name";
 import type { PrinterBed } from "@shared/geometry/printers";
 import { lookOf, isAccent } from "@shared/printer-look";
@@ -106,6 +107,7 @@ export function toPlateView(plate: PlateRow): PlateView {
     processPreset: plate.processPreset,
     filamentPreset: plate.filamentPreset,
     extruder: plate.extruder,
+    nozzle: plate.nozzle,
     bedType: plate.bedType,
     settings: plate.settings,
     notes: plate.notes,
@@ -283,8 +285,16 @@ export async function resolvePlateInput(input: NewPlateInput) {
     if (seen.has(part.partId)) throw new HttpError(400, "A part is on the plate twice. Put all its copies in one place.");
     seen.add(part.partId);
   }
+  // A nozzle size the printer is not set up for would slice with a preset nobody chose.
+  if (input.nozzle != null && !sizesOf(printer).some((s) => sameSize(s, input.nozzle!))) {
+    throw new HttpError(400, `The ${printer.name} has no ${Number(input.nozzle)} mm nozzle set up.`, { nozzle: "Pick one of the printer's nozzles." });
+  }
   return { printer, colour };
 }
+
+/** What to store as a plate's nozzle: nothing when it is the printer's own, so the plate follows the printer. */
+export const nozzleOf = (printer: Pick<Printer, "nozzle">, wanted: string | null | undefined): string | null =>
+  wanted == null || sameSize(wanted, printer.nozzle) ? null : String(Number(wanted));
 
 /** A plate's objects, numbered 1, 2, 3… in order; the last `extras` of each part are extra copies. */
 export function objectsOf(parts: NewPlateInput["parts"]): Array<{ partId: string; n: number; matrix: number[]; extra: boolean }> {
@@ -385,7 +395,16 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
   try {
     // The printer's own profile and colour, when the plate names one; else the stock preset.
     const choice = await sliceChoiceFor(plate);
-    const result = await slicePlate({
+    const engine = plate.printer.engine as "bambu" | "orca";
+    // A nozzle other than the printer's own: that size's machine preset from the catalogue.
+    let machine = plate.printer.machinePreset;
+    if (plate.nozzle != null && !sameSize(plate.nozzle, plate.printer.nozzle)) {
+      const entry = (await catalogue()).find((e) => e.engine === engine && e.model === plate.printer.model);
+      const other = machineFor(plate.printer, plate.nozzle, entry?.nozzles ?? []);
+      if (!other) throw new SlicerError(`There is no profile for a ${Number(plate.nozzle)} mm nozzle on the ${plate.printer.name}.`);
+      machine = other.machine;
+    }
+    const request: SliceRequest = {
       objects: plate.items.map(({ part, job, paint }) => ({
         file: part.modelPath,
         name: `${partCode(job.code, part.n)} ${job.title}`,
@@ -393,8 +412,8 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
         paint,
         filament: 1,
       })),
-      machine: plate.printer.machinePreset,
-      engine: plate.printer.engine as "bambu" | "orca",
+      machine,
+      engine,
       process: choice.process,
       filaments: choice.filaments,
       filamentOverrides: choice.filamentOverrides,
@@ -404,7 +423,17 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
       arrange: false,
       output: `plates/${plate.code}-r${revision}.3mf`,
       job: jobOf(plate),
-    });
+    };
+    let result;
+    try {
+      result = await slicePlate(request);
+    } catch (error) {
+      // Never swap someone's profile behind their back: say why, so they can pick one that fits.
+      if (machine !== plate.printer.machinePreset && error instanceof SlicerError && error.status !== undefined) {
+        throw new SlicerError(`${error.message} The quality or filament profile may be for a ${Number(plate.printer.nozzle)} mm nozzle, not ${Number(plate.nozzle)} mm: add one for ${Number(plate.nozzle)} mm on the printer's page.`, error.detail, error.status);
+      }
+      throw error;
+    }
     const [done] = await db
       .update(plates)
       .set({

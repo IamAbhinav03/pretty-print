@@ -21,6 +21,7 @@ import {
   insertPlate,
   listPlates,
   namesFor,
+  nozzleOf,
   resolvePlateInput,
   runSlice,
   sliceDemo,
@@ -58,6 +59,10 @@ const PlateInput = z
     processPreset: z.string().min(1).max(200),
     filamentPreset: z.string().min(1).max(200),
     extruder: z.number().int().min(0).max(7).nullish(),
+    nozzle: z
+      .string()
+      .regex(/^\d(\.\d{1,2})?$/, "A nozzle size like 0.4.")
+      .nullish(),
     filament: z.enum(FILAMENT_IDS, "Pick a material."),
     colourName: z.string().min(1, "Pick a colour."),
     bedType: z.enum(BED_TYPES).catch(DEFAULT_BED_TYPE),
@@ -197,6 +202,7 @@ export const plateRoutes = new Hono()
           processPreset: input.processPreset,
           filamentPreset: input.filamentPreset,
           extruder: input.extruder ?? null,
+          nozzle: nozzleOf(printer, input.nozzle),
           material: input.filament,
           colourName: colour.name,
           colourHex: colour.hex,
@@ -249,6 +255,7 @@ export const plateRoutes = new Hono()
           processPreset: input.processPreset,
           filamentPreset: input.filamentPreset,
           extruder: input.extruder ?? null,
+          nozzle: nozzleOf(printer, input.nozzle),
           material: input.filament,
           colourName: colour.name,
           colourHex: colour.hex,

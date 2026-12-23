@@ -1,5 +1,6 @@
 import type { PlateDetail, PrintOptions, PrinterView } from "@shared/api";
 import { autoArrange } from "@shared/geometry/arrange";
+import { sameSize } from "@shared/nozzle-sizes";
 import { bestNozzle, hasNozzleChoice, nozzleChoices } from "@shared/nozzles";
 import { BED_TYPES, BRIM_MODES, DEFAULT_SETTINGS, INFILL_PATTERNS, PrintSettingsSchema, SUPPORT_MODES, type PrintSettings } from "@shared/print-settings";
 
@@ -13,6 +14,8 @@ export type Choices = {
   filamentPreset: string;
   /** Which nozzle or toolhead, the printer's own index from 0. Null on one-nozzle printers, or not picked yet. */
   extruder: number | null;
+  /** The nozzle size in mm ("0.6") when it is not the printer's own, on a printer that has several sizes. Null: the printer's own. */
+  nozzle: string | null;
   bedType: string;
   settings: PrintSettings;
   notes: string;
@@ -63,6 +66,22 @@ export function trayProfile(printer: Printer, material: string, colourId: string
 export function bestFilament(printer: Printer, material: string, colourId?: string | null): string {
   if (mustPickFilament(printer)) return "";
   return trayProfile(printer, material, colourId) ?? profilesOf(printer, material)[0]?.name ?? "";
+}
+
+/** The nozzle sizes a plate can pick on a printer: just its own (an empty list) when it has one. */
+export const nozzleSizesOf = (printer: Printer): string[] => ((printer.nozzleSizes ?? []).length >= 2 ? printer.nozzleSizes.map((z) => z.nozzle) : []);
+
+/**
+ * Why the picked profiles may not suit the nozzle, in words, or null. A profile's slicer base was made for one
+ * size: with another nozzle the slicer may refuse it or fall back on that size's own default.
+ */
+export function nozzleWarning(printer: Printer, choices: Pick<Choices, "nozzle" | "processPreset" | "filamentPreset">): string | null {
+  if (choices.nozzle === null) return null;
+  const size = (printer.nozzleSizes ?? []).find((z) => sameSize(z.nozzle, choices.nozzle!));
+  if (!size) return null;
+  const bad = [size.badProcesses.includes(choices.processPreset) ? "quality" : null, size.badFilaments.includes(choices.filamentPreset) ? "filament" : null].filter(Boolean);
+  if (bad.length === 0) return null;
+  return `The ${bad.join(" and ")} profile${bad.length > 1 ? "s are" : " is"} for a ${printer.nozzle} mm nozzle. The slicer may not accept ${bad.length > 1 ? "them" : "it"} with ${choices.nozzle} mm.`;
 }
 
 /** A filament profile's name without the printer it is for: "Bambu PLA Basic @BBL H2C" → "Bambu PLA Basic". */
@@ -176,6 +195,7 @@ export function startChoices(options: PrintOptions, material: string, pieces: Pi
     processPreset: printer.defaultProcess,
     filamentPreset: bestFilament(printer, material, colourId),
     extruder: null,
+    nozzle: null,
     bedType: startBed(printer),
     settings: presetSettings(printer, printer.defaultProcess),
     notes: "",
@@ -188,6 +208,7 @@ export function startChoices(options: PrintOptions, material: string, pieces: Pi
     processPreset: remembered.processPreset,
     filamentPreset: filamentFor(remembered.printerCode),
     extruder: null,
+    nozzle: null,
     bedType: remembered.bedType,
     settings: remembered.settings,
     notes: "",
@@ -203,7 +224,7 @@ export function startChoices(options: PrintOptions, material: string, pieces: Pi
   const loaded = trayProfile(printer, material, colourId);
   if (loaded) next = { ...next, filamentPreset: loaded };
   if (!next.filamentPreset || mustPickFilament(printer)) next = { ...next, filamentPreset: plain.filamentPreset };
-  next = { ...next, extruder: remembered.extruders[printer.code] ?? null };
+  next = { ...next, extruder: remembered.extruders[printer.code] ?? null, nozzle: remembered.nozzles?.[printer.code] || null };
   return settle(next, printer, material, colourId);
 }
 
@@ -221,6 +242,8 @@ export type Remembered = {
   filaments: Record<string, Record<string, string>>;
   /** The last nozzle or toolhead per printer: printer code → index. */
   extruders: Record<string, number>;
+  /** The last nozzle size per printer, where it has several: printer code → "0.6"; "" is the printer's own. */
+  nozzles?: Record<string, string>;
   bedType: string;
   settings: PrintSettings;
 };
@@ -245,6 +268,10 @@ export function readRemembered(raw: unknown): Remembered | null {
   if (r.extruders && typeof r.extruders === "object") {
     for (const [code, n] of Object.entries(r.extruders as Record<string, unknown>)) if (Number.isInteger(n) && (n as number) >= 0) extruders[code] = n as number;
   }
+  const nozzles: Record<string, string> = {};
+  if (r.nozzles && typeof r.nozzles === "object") {
+    for (const [code, size] of Object.entries(r.nozzles as Record<string, unknown>)) if (isText(size) && /^(\d(\.\d{1,2})?)?$/.test(size)) nozzles[code] = size;
+  }
   return {
     v: 1,
     printerCode: r.printerCode,
@@ -253,6 +280,7 @@ export function readRemembered(raw: unknown): Remembered | null {
     material: isText(r.material) ? r.material : "",
     filaments,
     extruders,
+    nozzles,
     bedType: r.bedType,
     settings: settings.success ? settings.data : DEFAULT_SETTINGS,
   };
@@ -264,6 +292,7 @@ export function remember(previous: Remembered | null, choices: Choices, material
   if (choices.filamentPreset) filaments[choices.printerCode] = { ...filaments[choices.printerCode], [material]: choices.filamentPreset };
   const extruders = { ...(previous?.extruders ?? {}) };
   if (choices.extruder != null) extruders[choices.printerCode] = choices.extruder;
+  const nozzles = { ...(previous?.nozzles ?? {}), [choices.printerCode]: choices.nozzle ?? "" };
   return {
     ...previous,
     v: 1,
@@ -273,6 +302,7 @@ export function remember(previous: Remembered | null, choices: Choices, material
     material,
     filaments,
     extruders,
+    nozzles,
     bedType: choices.bedType,
     settings: choices.settings,
   };
@@ -306,6 +336,7 @@ export function choicesOf(plate: PlateDetail): Choices {
     processPreset: plate.processPreset,
     filamentPreset: plate.filamentPreset,
     extruder: plate.extruder ?? null,
+    nozzle: plate.nozzle ?? null,
     bedType: plate.bedType,
     settings: { ...DEFAULT_SETTINGS, ...plate.settings },
     notes: plate.notes,
@@ -340,6 +371,7 @@ export function onPrinter(choices: Choices, from: Printer, to: Printer, material
     filamentPreset: nearestFilament(choices.filamentPreset, from, to, material, colourId),
     // Another printer's nozzles are not these: its own default is picked once it is known.
     extruder: null,
+    nozzle: null,
     bedType: startBed(to),
     settings: isCustom(choices, from) ? choices.settings : presetSettings(to, processPreset),
   };
@@ -364,13 +396,15 @@ export function settle(choices: Choices, printer: Printer, material: string, col
     next.filamentPreset = mustPickFilament(printer) ? (alike ?? "") : (alike ?? trayProfile(printer, material, colourId) ?? profiles[0]!.name);
   }
   if (!isBedSheet(next.bedType)) next.bedType = startBed(printer);
+  // A nozzle size the printer does not have (or one that is its own) is the printer's own.
+  if (next.nozzle !== null && !(printer.nozzleSizes ?? []).some((z) => sameSize(z.nozzle, next.nozzle!) && !sameSize(z.nozzle, printer.nozzle))) next.nozzle = null;
   const s = choices.settings;
   const fix: Partial<PrintSettings> = {};
   if (!INFILL_PATTERNS.some((o) => o.value === s.infillPattern)) fix.infillPattern = DEFAULT_SETTINGS.infillPattern;
   if (!SUPPORT_MODES.some((o) => o.value === s.support)) fix.support = DEFAULT_SETTINGS.support;
   if (!BRIM_MODES.some((o) => o.value === s.brim)) fix.brim = DEFAULT_SETTINGS.brim;
   if (Object.keys(fix).length) next.settings = { ...s, ...fix };
-  const same = next.processPreset === choices.processPreset && next.filamentPreset === choices.filamentPreset && next.bedType === choices.bedType && next.settings === choices.settings;
+  const same = next.processPreset === choices.processPreset && next.filamentPreset === choices.filamentPreset && next.bedType === choices.bedType && next.nozzle === choices.nozzle && next.settings === choices.settings;
   return same ? choices : next;
 }
 

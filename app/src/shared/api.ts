@@ -249,6 +249,8 @@ export type PlateView = {
   filamentPreset: string;
   /** Which nozzle or toolhead prints it (H2: 0 right, 1 left; toolchanger: 0 is T1). Null: the printer's default. */
   extruder: number | null;
+  /** The nozzle size in mm it is sliced for, when not the printer's own. Null: the printer's own. */
+  nozzle: string | null;
   bedType: string;
   settings: PrintSettings;
   notes: string;
@@ -341,6 +343,8 @@ export type NewPlateInput = {
   filamentPreset: string;
   /** Which nozzle or toolhead: the printer's own index from 0. Missing or null: its default; ignored by one-nozzle printers. */
   extruder?: number | null;
+  /** The nozzle size in mm, one of the printer's `nozzles`. Missing or null: the printer's own. */
+  nozzle?: string | null;
   filament: string;
   colourName: string;
   bedType: string;
@@ -425,6 +429,10 @@ export type PrinterView = {
   engine: PrinterEngine;
   link: PrinterLinkKind;
   nozzle: string;
+  /** The sizes plates can be sliced for (always has `nozzle`). Only more than one on a printer that cannot report its nozzle. */
+  nozzles: string[];
+  /** It says what nozzle is on (a Bambu, a U1's toolheads), so the size follows what it reports and is not chosen. */
+  reportsNozzle: boolean;
   machinePreset: string;
   accent: Accent;
   look: PrinterLook;
@@ -501,6 +509,8 @@ export type PrinterInput = {
   cameraUrl?: string;
   /** Bambu printers only. */
   bedType?: string;
+  /** Printers that cannot report their nozzle: the sizes to offer, at least one. Others ignore it. */
+  nozzles?: string[];
 };
 
 /** One model in the admin's list of printers to add. */
@@ -554,6 +564,13 @@ export type PrintOptions = Array<{
   bed: PrinterBed;
   bedType: string;
   defaultProcess: string;
+  /** The printer's own nozzle size in mm ("0.4"). */
+  nozzle: string;
+  /**
+   * The other sizes a plate can pick, for a printer that cannot report its nozzle and has more than one size:
+   * each with the profiles of the printer that do not fit that size's machine preset. Empty otherwise.
+   */
+  nozzleSizes: Array<{ nozzle: string; badProcesses: string[]; badFilaments: string[] }>;
   processes: string[];
   /** What each of those processes really sets, in plain settings (resolved through the preset's inheritance). */
   processSettings: Record<string, PrintSettings>;

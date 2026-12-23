@@ -7,10 +7,11 @@ import { Select } from "@client/ui/select";
 import { useToast } from "@client/ui/toast";
 import type { PrintOptions, PrinterView } from "@shared/api";
 import { colourOf } from "@shared/filaments";
+import { mm } from "@shared/nozzles";
 import { BED_TYPES, BRIM_MODES, INFILL_PATTERNS, type PrintSettings } from "@shared/print-settings";
 
 import { pickable } from "./pickable";
-import { isCustom, mustPickFilament, onPrinter, profileLabel, profilesOf, qualityOf, settle, settleNozzle, trayProfile, withProfile, type Choices } from "./choices";
+import { isCustom, mustPickFilament, nozzleSizesOf, nozzleWarning, onPrinter, profileLabel, profilesOf, qualityOf, settle, settleNozzle, trayProfile, withProfile, type Choices } from "./choices";
 
 /** The Quality select's value while the settings differ from the profile's. Never stored. */
 const CUSTOM = "custom";
@@ -92,6 +93,8 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
       ]
         .filter(Boolean)
         .join(" ") || undefined;
+  const sizes = nozzleSizesOf(printer);
+  const nozzleProblem = nozzleWarning(printer, choices);
   const custom = isCustom(choices, printer);
   const base = qualityOf(choices.processPreset);
   const pickProfile = (processPreset: string) => {
@@ -112,6 +115,15 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
             return { value: p.code, label: p.name, disabled: !pick.ok && p.code !== printer.code, hint: `${pick.words} · Bed ${p.bed.width} × ${p.bed.depth} mm, ${p.bed.height} mm tall` };
           })}
         />
+        {sizes.length > 0 && (
+          <Select
+            label="Nozzle"
+            value={choices.nozzle ?? printer.nozzle}
+            onChange={(size) => set({ nozzle: Number(size) === Number(printer.nozzle) ? null : size })}
+            options={sizes.map((size) => ({ value: size, label: mm(size), hint: Number(size) === Number(printer.nozzle) ? "The printer's usual nozzle" : undefined }))}
+            error={nozzleProblem}
+          />
+        )}
         <Select
           label="Filament profile"
           value={choices.filamentPreset || null}

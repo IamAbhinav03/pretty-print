@@ -165,7 +165,7 @@ describe("what was used last", () => {
     printerCode: u1.code,
     processPreset: "0.12 Fine @Snapmaker U1 (0.4 nozzle)",
     filamentPreset: "Generic PLA @System",
-    extruder: null,
+    extruder: null, nozzle: null,
     bedType: "Cool Plate",
     settings: { ...DEFAULT_SETTINGS, topShells: 4, infillDensity: 35 },
     notes: "",
