@@ -170,14 +170,17 @@ describe("an install with Zitadel set up", () => {
     expect((await wrong.json()).error).toBe((await unknown.json()).error);
   });
 
-  it("refuses someone with no role in the project", async () => {
+  it("lets in someone with no role in the project, as a member", async () => {
     roles = [];
+    // With an authenticator app it stops at the code, before the database: far enough to see they were not refused.
+    methods = ["AUTHENTICATION_METHOD_TYPE_TOTP"];
     try {
       const res = await post("/session/password", { email: "ada@example.org", password: "right" });
-      expect(res.status).toBe(403);
-      expect((await res.json()).error).toMatch(/no access/);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ needs: "code" });
     } finally {
       roles = ["member"];
+      methods = [];
     }
   });
 
@@ -253,6 +256,11 @@ describe("Sign in with Google", () => {
       idpId: "idp-google",
       urls: { successUrl: "https://print.example/api/session/google/back", failureUrl: "https://print.example/sign-in?google=failed" },
     });
+  });
+
+  it("reads the domains that may get an account", () => {
+    expect(zitadelConfig({ ...FULL, ZITADEL_GOOGLE_DOMAINS: " @Ashoka.edu.in, example.org ,," })!.googleDomains).toEqual(["ashoka.edu.in", "example.org"]);
+    expect(zitadelConfig(FULL)!.googleDomains).toEqual([]);
   });
 
   it("refuses a way back it did not start (a link from someone else)", async () => {

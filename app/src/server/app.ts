@@ -41,7 +41,7 @@ export const zitadel = authConfig ? new Zitadel(authConfig) : null;
 export const signInMode: SignInMode["mode"] = zitadel ? "zitadel" : "pick";
 
 const signInRoutes = zitadel
-  ? new Hono().route("/session", zitadelSessionRoutes(zitadel, authConfig!.googleIdpId ? { idpId: authConfig!.googleIdpId, appUrl: authConfig!.appUrl } : null))
+  ? new Hono().route("/session", zitadelSessionRoutes(zitadel, authConfig!.googleIdpId ? { idpId: authConfig!.googleIdpId, appUrl: authConfig!.appUrl, domains: authConfig!.googleDomains } : null))
   : new Hono().route("/accounts", accountRoutes).route("/session", sessionRoutes);
 
 const limiter = rateLimit(currentUser);

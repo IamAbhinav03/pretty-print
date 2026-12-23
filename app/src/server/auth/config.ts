@@ -26,6 +26,8 @@ export type ZitadelConfig = {
   instanceHost: string | null;
   /** The id of the Google identity provider in Zitadel, for "Sign in with Google". Null: no Google button. */
   googleIdpId: string | null;
+  /** Email domains (like ashoka.edu.in) whose people get a Zitadel user made the first time they sign in with Google. Others must be in Zitadel already. */
+  googleDomains: string[];
 };
 
 export class AuthConfigError extends Error {}
@@ -80,9 +82,12 @@ export function zitadelConfig(env: NodeJS.ProcessEnv = process.env): ZitadelConf
     appUrl: cleanUrl("APP_URL", given.APP_URL),
     instanceHost: value(env, "ZITADEL_INSTANCE_HOST") || null,
     googleIdpId: value(env, "ZITADEL_GOOGLE_IDP_ID") || null,
+    googleDomains: value(env, "ZITADEL_GOOGLE_DOMAINS")
+      .split(",")
+      .map((d) => d.trim().toLowerCase().replace(/^@/, ""))
+      .filter(Boolean),
   };
 }
 
-/** The role keys in the Zitadel project. */
+/** The role key in the Zitadel project that makes someone an admin. Everyone else is a member. */
 export const ADMIN_ROLE = () => value(process.env, "ZITADEL_ADMIN_ROLE") || "admin";
-export const MEMBER_ROLE = () => value(process.env, "ZITADEL_MEMBER_ROLE") || "member";

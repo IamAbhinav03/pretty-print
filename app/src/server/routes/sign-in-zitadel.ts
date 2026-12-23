@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 
-import { ADMIN_ROLE, MEMBER_ROLE } from "@server/auth/config";
+import { ADMIN_ROLE } from "@server/auth/config";
 import { localUserFor } from "@server/auth/local-user";
 import { ZitadelDown, ZitadelError, type Zitadel, type ZitadelSession } from "@server/auth/zitadel";
 import { HttpError, body, hashToken, signIn, signOut, toMe } from "@server/http";
@@ -72,14 +72,12 @@ function trouble(error: unknown, where: string): never {
   throw new HttpError(502, "The sign-in service had a problem. Try again in a minute.");
 }
 
-/** Admin, member, or no way in: from their roles in our Zitadel project. */
-function roleFrom(keys: string[]): Role | null {
-  if (keys.includes(ADMIN_ROLE())) return "admin";
-  if (keys.includes(MEMBER_ROLE())) return "member";
-  return null;
+/** Admin with the admin role in our Zitadel project; everyone else who can sign in to Zitadel is a member. */
+function roleFrom(keys: string[]): Role {
+  return keys.includes(ADMIN_ROLE()) ? "admin" : "member";
 }
 
-export function zitadelSessionRoutes(zitadel: Zitadel, google: { idpId: string; appUrl: string } | null = null) {
+export function zitadelSessionRoutes(zitadel: Zitadel, google: { idpId: string; appUrl: string; domains: string[] } | null = null) {
   /** The checks passed: make sure Zitadel agrees, end its session, sign in here. */
   async function finish(c: Context, session: ZitadelSession, userId: string, role: Role, needTotp: boolean) {
     const factors = await zitadel.factors(session.sessionId);
@@ -110,10 +108,6 @@ export function zitadelSessionRoutes(zitadel: Zitadel, google: { idpId: string; 
           throw error;
         }
         const role = roleFrom(await zitadel.roles(person.id));
-        if (!role) {
-          await zitadel.endSession(session);
-          throw new HttpError(403, "Your account has no access to Pretty Print yet. Ask an admin to add you.");
-        }
         const methods = await zitadel.authMethods(person.id);
         if (methods.includes("AUTHENTICATION_METHOD_TYPE_TOTP")) {
           step = { session, userId: person.id, role };
@@ -242,12 +236,14 @@ export function zitadelSessionRoutes(zitadel: Zitadel, google: { idpId: string; 
             await zitadel.addIdpLink(known.id, google.idpId, person);
             userId = known.id;
           } else {
+            // Everyone who signs in is a member, so only the makerspace's own domains get an account made for them.
+            const domain = person.email.split("@").pop() ?? "";
+            if (!google.domains.includes(domain)) return home("no-access");
             userId = await zitadel.createFromIdp(google.idpId, person);
-            console.log(`[sign-in] google: made a Zitadel user for ${person.email}; it needs a role in the project`);
+            console.log(`[sign-in] google: made a Zitadel user for ${person.email}`);
           }
         }
         const role = roleFrom(await zitadel.roles(userId));
-        if (!role) return home("no-access");
         const session = await zitadel.checkIdpIntent(userId, intentId, intentToken);
         const factors = await zitadel.factors(session.sessionId);
         if (factors.userId !== userId || !factors.idp) {
