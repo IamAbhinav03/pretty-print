@@ -74,7 +74,7 @@ describe("nozzleChoices", () => {
     const c = nozzleChoices(h2, state);
     expect(bestNozzle(c, "PETG", "#00FF00", "0.4")).toBe(0 /* left is 0.6: skipped; nothing fits on the right, so the active one */);
     expect(bestNozzle(c, "PLA", "#FF0000", "0.6")).toBe(1);
-    expect(sizeProblem(c[1]!, "0.4")).toBe("0.6 mm nozzle; this printer slices for 0.4 mm.");
+    expect(sizeProblem(c[1]!, "0.4")).toBe("0.6 mm nozzle; this plate is for 0.4 mm.");
     expect(sizeProblem(c[0]!, "0.4")).toBeNull();
   });
 });
@@ -89,7 +89,7 @@ describe("sendProblem", () => {
   });
   it("refuses when the nozzle's size differs from what the plate was sliced for", () => {
     const wrong = live({ ...base, nozzles: [{ id: 0, temp: 1, target: 0, diameter: 0.6 }, { id: 1, temp: 1, target: 0, diameter: 0.4 }] });
-    expect(sendProblem(h2, { extruder: 0 }, 0, wrong)).toBe("The H2C has a 0.6 mm nozzle on; this plate was sliced for 0.4 mm.");
+    expect(sendProblem(h2, { extruder: 0 }, 0, wrong)).toBe("The right nozzle is 0.6 mm; this plate was sliced for 0.4 mm.");
     expect(sendProblem(h2, { extruder: 1 }, 4, wrong)).toBeNull();
   });
   it("never blocks on an unknown size", () => {

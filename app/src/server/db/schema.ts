@@ -236,6 +236,11 @@ export const plates = pgTable(
     plateCount: integer("plate_count"),
     supportUsed: boolean("support_used"),
     warnings: jsonb("warnings").$type<Array<Record<string, string>>>(),
+    /**
+     * The nozzles that reach every part of it, by the printer's index, worked out from where the slicer put
+     * each object and the printer's per-nozzle areas (an H2C's left-only strip). Null: any nozzle can.
+     */
+    reach: jsonb("reach").$type<number[]>(),
     error: text("error"),
     errorDetail: text("error_detail"),
 

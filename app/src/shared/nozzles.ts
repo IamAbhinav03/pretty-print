@@ -138,13 +138,53 @@ export function sizeDiffers(diameter: number | null | undefined, configured: str
   return diameter != null && Number.isFinite(want) && Math.abs(diameter - want) > 0.005;
 }
 
+/** The same size, whatever the spelling: 0.4, "0.40". */
+export const sameNozzleSize = (a: number | string, b: number | string) => Math.abs(Number(a) - Number(b)) < 0.005;
+
 /** "0.4" → "0.4 mm". */
 export const mm = (n: number | string) => `${Number(n)} mm`;
 
-/** Why a nozzle cannot be used for a plate sliced for `configured` mm, or null when it can. */
-export function sizeProblem(choice: Pick<NozzleChoice, "diameter">, configured: string): string | null {
-  if (!sizeDiffers(choice.diameter, configured)) return null;
-  return `${mm(choice.diameter!)} nozzle; this printer slices for ${mm(configured)}.`;
+/** Why a nozzle cannot be used for a plate for `size` mm, or null when it can. */
+export function sizeProblem(choice: Pick<NozzleChoice, "diameter">, size: string): string | null {
+  if (!sizeDiffers(choice.diameter, size)) return null;
+  return `${mm(choice.diameter!)} nozzle; this plate is for ${mm(size)}.`;
+}
+
+/** The size a plate is for: its own, else the printer's. */
+export const plateSize = (printer: Pick<PrinterView, "nozzle">, plate: { nozzle?: string | null }) => plate.nozzle ?? printer.nozzle;
+
+/**
+ * The sizes loaded on a printer that reports them per nozzle or toolhead,
+ * smallest first ("0.4", "0.6"): what a plate can be made for. Empty when it
+ * reports none.
+ */
+export function loadedSizes(choices: readonly Pick<NozzleChoice, "diameter">[]): string[] {
+  const sizes = new Set<number>();
+  for (const c of choices) if (c.diameter != null && c.diameter > 0) sizes.add(Math.round(c.diameter * 100) / 100);
+  return [...sizes].sort((a, b) => a - b).map(String);
+}
+
+/** What a plate asks of a nozzle: its size, and which nozzles reach every part of it (plateReach; null: any). */
+export type PlateNeeds = { size: string; reach?: readonly number[] | null };
+
+/** "the left nozzle", "T3". */
+const called = (choice: Pick<NozzleChoice, "label">) => (/^T\d+$/.test(choice.label) ? choice.label : `the ${choice.label.toLowerCase()}`);
+
+/** Why a nozzle cannot reach every part of the plate, or null when it can (or nothing is known). */
+export function reachProblem(choice: Pick<NozzleChoice, "index">, choices: readonly Pick<NozzleChoice, "index" | "label">[], reach: readonly number[] | null | undefined): string | null {
+  if (reach == null || reach.includes(choice.index)) return null;
+  const can = choices.filter((c) => reach.includes(c.index));
+  if (can.length === 0) return "No one nozzle reaches every part of this plate. Move the parts toward the middle.";
+  return `Part of the plate is where only ${can.map(called).join(" or ")} reaches.`;
+}
+
+/**
+ * Why a nozzle or toolhead cannot print this plate, in words, or null when it
+ * can: another size than the plate is for, or a part where it cannot reach.
+ * A size the printer has not reported never blocks.
+ */
+export function nozzleBlock(choice: Pick<NozzleChoice, "index" | "diameter">, choices: readonly Pick<NozzleChoice, "index" | "label">[], needs: PlateNeeds): string | null {
+  return sizeProblem(choice, needs.size) ?? reachProblem(choice, choices, needs.reach);
 }
 
 /**
@@ -153,9 +193,9 @@ export function sizeProblem(choice: Pick<NozzleChoice, "diameter">, configured: 
  * colour), skipping nozzles whose size does not fit; else the one in use,
  * else the first.
  */
-export function bestNozzle(choices: NozzleChoice[], material: string, colourHex: string, configured: string): number {
+export function bestNozzle(choices: NozzleChoice[], material: string, colourHex: string, configured: string, reach: readonly number[] | null = null): number {
   const want = family(material);
-  const usable = choices.filter((c) => !sizeDiffers(c.diameter, configured));
+  const usable = choices.filter((c) => !sizeDiffers(c.diameter, configured) && (reach == null || reach.includes(c.index)));
   const pool = usable.length ? usable : choices;
   let best: { index: number; d: number } | null = null;
   for (const c of pool) {
@@ -177,7 +217,15 @@ export function bestNozzle(choices: NozzleChoice[], material: string, colourHex:
  */
 export function sendProblem(
   printer: Pick<PrinterView, "look" | "link" | "name" | "nozzle">,
-  plate: { extruder: number | null; /** The plate's material, e.g. "PLA": when given, a source holding another family is refused. */ material?: string | null },
+  plate: {
+    extruder: number | null;
+    /** The plate's material, e.g. "PLA": when given, a source holding another family is refused. */
+    material?: string | null;
+    /** The size it is sliced for, when not the printer's own. */
+    nozzle?: string | null;
+    /** The nozzles that reach every part of it (null: any). */
+    reach?: readonly number[] | null;
+  },
   tray: number | null,
   live: PrinterState | null | undefined,
 ): string | null {
@@ -186,6 +234,12 @@ export function sendProblem(
   const mine = choices.find((c) => c.index === (plate.extruder ?? 0)) ?? choices[0];
   const name = `The ${printer.name}`;
   if (many && plate.extruder != null && !mine) return `${name} has no nozzle ${plate.extruder + 1}.`;
+  if (many && plate.extruder != null && plate.reach && !plate.reach.includes(plate.extruder)) {
+    const can = choices.filter((c) => plate.reach!.includes(c.index));
+    return can.length
+      ? `Part of this plate is where only ${can.map(called).join(" or ")} reaches, so it can't print with ${called(mine!)}.`
+      : "No one nozzle reaches every part of this plate. Move the parts toward the middle and slice it again.";
+  }
   // A two-nozzle plate with no nozzle chosen was left to the slicer: nothing to hold it to.
   const sliced = !many || plate.extruder != null ? mine : undefined;
   if (printer.link === "bambu" && many && plate.extruder != null && tray != null) {
@@ -199,8 +253,11 @@ export function sendProblem(
     const held = live?.trays.find((t) => t.index === tray)?.type ?? null;
     if (held && !sameFamily(held, plate.material)) return `That spool holds ${held}. This plate is ${plate.material}.`;
   }
-  if (sliced && sizeDiffers(sliced.diameter, printer.nozzle)) {
-    return `${name} has a ${mm(sliced.diameter!)} nozzle on; this plate was sliced for ${mm(printer.nozzle)}.`;
+  const size = plateSize(printer, plate);
+  if (sliced && sizeDiffers(sliced.diameter, size)) {
+    if (!many) return `${name} has a ${mm(sliced.diameter!)} nozzle on; this plate was sliced for ${mm(size)}.`;
+    const which = /^T\d+$/.test(sliced.label) ? `${sliced.label}'s nozzle` : `The ${sliced.label.toLowerCase()}`;
+    return `${which} is ${mm(sliced.diameter!)}; this plate was sliced for ${mm(size)}.`;
   }
   if (printer.link !== "bambu" && many && plate.extruder != null && live?.toolheads?.length) {
     if (mine && !mine.sources.some((s) => s.loaded)) return `${mine.label} has no filament loaded.`;

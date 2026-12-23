@@ -94,6 +94,7 @@ export function Dialog({
   children,
   footer,
   wide,
+  width,
 }: {
   open: boolean;
   onClose: () => void;
@@ -101,6 +102,8 @@ export function Dialog({
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  /** A width of its own, e.g. "40rem", between the plain and the wide box. */
+  width?: string;
 }) {
   const focus = useReturnFocus();
   return (
@@ -112,6 +115,7 @@ export function Dialog({
               <motion.div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-on-marker/45 p-5" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }}>
                 <Base.Content asChild forceMount aria-describedby={undefined} {...focus} onEscapeKeyDown={keepForMenu}>
                   <motion.div
+                    style={width ? { maxWidth: width } : undefined}
                     className={`px px-card w-full ${wide ? "max-w-[52rem]" : "max-w-[28rem]"} overflow-hidden outline-none [--px-c:var(--color-ink)] [--px-b:2px] [--px-d:6px] [--px-dc:var(--color-ink)] [--px-r:14px]`}
                     initial={{ y: 18, opacity: 0, scale: 0.96, rotate: -1.5 }}
                     animate={{ y: 0, opacity: 1, scale: 1, rotate: 0 }}

@@ -421,7 +421,7 @@ function bedOf(config) {
     }
     return out;
   };
-  return {
+  const bed = {
     width: area[2] - area[0],
     depth: area[3] - area[1],
     height: Number(config.printable_height) || 250,
@@ -429,6 +429,36 @@ function bedOf(config) {
     excludeAreas: rects(config.bed_exclude_area),
     keepClearAreas: rects(config.wrapping_exclude_area),
   };
+  const reach = extruderAreasOf(config, [area[0], area[1]]);
+  return reach ? { ...bed, extruderAreas: reach } : bed;
+}
+
+/**
+ * Where each nozzle can print, on a printer with several whose preset says so
+ * (Bambu's H2 series: extruder_printable_area, one "x,y" polygon per extruder,
+ * and extruder_printable_height). The preset counts extruders its own way
+ * (filament_map: 0 is the H2's left nozzle); physical_extruder_map turns that
+ * into the printer's own numbering (0 right, 1 left), the one the app uses.
+ * Points are moved so the plate starts at (0, 0). Null when there is nothing to say.
+ */
+export function extruderAreasOf(config, origin = [0, 0]) {
+  const areas = asList(config.extruder_printable_area);
+  if (areas.length < 2) return null;
+  const heights = asList(config.extruder_printable_height);
+  const physical = asList(config.physical_extruder_map);
+  const out = [];
+  for (const [i, text] of areas.entries()) {
+    const polygon = String(text)
+      .split(",")
+      .map((p) => p.split("x").map(Number))
+      .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y))
+      .map(([x, y]) => [x - origin[0], y - origin[1]]);
+    if (polygon.length < 3) return null;
+    const index = physical.length === areas.length && Number.isInteger(Number(physical[i])) ? Number(physical[i]) : i;
+    const height = Number(heights[i]);
+    out.push({ index, polygon, height: Number.isFinite(height) && height > 0 ? height : null });
+  }
+  return out.sort((a, b) => a.index - b.index);
 }
 
 let catalogue;

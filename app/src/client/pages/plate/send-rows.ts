@@ -1,5 +1,5 @@
 import type { PrinterView, SendInput } from "@shared/api";
-import { mm, nozzleChoices, sizeProblem, type FilamentSource, type NozzleChoice } from "@shared/nozzles";
+import { mm, nozzleBlock, nozzleChoices, plateSize, type FilamentSource, type NozzleChoice } from "@shared/nozzles";
 import type { AmsTray, PrinterState } from "@shared/printer-state";
 import { colourDistance, family, sameFamily, trayWarning } from "@shared/tray-match";
 
@@ -29,7 +29,20 @@ export type SendGroup = {
   choice: NozzleChoice;
   /** "Left nozzle · 0.4 mm"; null on a one-nozzle printer. */
   header: string | null;
+  /** Why this nozzle or toolhead cannot print the plate (another size, or out of reach); null when it can. */
+  blocked: string | null;
   rows: SendRow[];
+};
+
+/** What the send dialog knows about the plate. */
+export type SendPlate = {
+  filament: string;
+  /** The plate's own (null: none chosen; undefined: not saved yet). */
+  extruder: number | null | undefined;
+  /** The size it is for, when not the printer's own. */
+  nozzle?: string | null;
+  /** The nozzles that reach every part of it (null or missing: any). */
+  reach?: readonly number[] | null;
 };
 
 /**
@@ -62,16 +75,18 @@ const familyWords = (type: string) => family(type) ?? type;
  * A printer that knows nothing of its filament gives no groups.
  *   extruder  the plate's own (null: none chosen; undefined: not saved yet).
  */
-export function sendGroups(printer: Printer, live: PrinterState | null | undefined, plate: { filament: string; extruder: number | null | undefined }): SendGroup[] {
+export function sendGroups(printer: Printer, live: PrinterState | null | undefined, plate: SendPlate): SendGroup[] {
   const choices = nozzleChoices(printer, live);
   const many = choices.length >= 2;
   const known = plate.extruder !== undefined;
   const target = slicedNozzle(printer, plate.extruder, choices.length);
+  const needs = { size: plateSize(printer, plate), reach: many ? plate.reach : null };
   return choices
     .filter((c) => c.sources.length > 0)
     .map((choice) => ({
       choice,
       header: many ? groupHeader(choice) : null,
+      blocked: nozzleBlock(choice, choices, needs),
       rows: choice.sources.map((source): SendRow => {
         const head = live?.toolheads?.find((h) => h.index === choice.index);
         // A toolhead that has not said it is empty, with no type, may hold anything.
@@ -79,8 +94,8 @@ export function sendGroups(printer: Printer, live: PrinterState | null | undefin
         const row = { source, nozzle: choice.index, note: null, reslice: false, unknown };
         if (!source.loaded && !unknown) return { ...row, reason: printer.link === "bambu" ? "Empty." : "No filament loaded." };
         if (source.type && !sameFamily(source.type, plate.filament)) return { ...row, reason: `Holds ${familyWords(source.type)}. This plate is ${familyWords(plate.filament)}.` };
-        const size = sizeProblem(choice, printer.nozzle);
-        if (size) return { ...row, reason: size };
+        const blocked = nozzleBlock(choice, choices, needs);
+        if (blocked) return { ...row, reason: blocked };
         // An H2 plate left to the slicer is sliced again for the nozzle its spool feeds, to be sure.
         const reslice = many && known && (target == null || choice.index !== target);
         const note = reslice ? `It will be sliced again for ${nozzleName(choice)} first.` : unknown ? "The printer doesn't say what's loaded here." : null;
@@ -137,4 +152,13 @@ export function sendOptionsFor(row: SendRow | null, checks: Omit<SendInput, "ams
   const options: SendInput = { amsTray: row?.source.tray ?? null, ...checks };
   if (!many || !row) return plateExtruder === undefined ? options : { ...options, extruder: plateExtruder };
   return { ...options, extruder: !row.reslice && plateExtruder !== undefined ? plateExtruder : row.nozzle };
+}
+
+/** "Part of the plate is where only the left nozzle reaches, so it prints with the left nozzle." */
+export function zoneWords(reach: readonly number[], choices: readonly Pick<NozzleChoice, "index" | "label">[]): string | null {
+  const can = choices.filter((c) => reach.includes(c.index));
+  if (can.length === choices.length) return null;
+  if (can.length === 0) return "No one nozzle reaches every part of this plate. Move the parts toward the middle, then slice it again.";
+  const names = can.map((c) => (/^T\d+$/.test(c.label) ? c.label : `the ${c.label.toLowerCase()}`)).join(" or ");
+  return `Part of the plate is where only ${names} reaches, so it prints with ${can.length === 1 ? names : "one of those"}.`;
 }

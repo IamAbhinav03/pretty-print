@@ -1,13 +1,62 @@
 import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from "three";
 
 import type { PrinterBed } from "@shared/geometry/printers";
+import { onlyZones } from "@shared/geometry/reach";
 
 /** Paper showing round the printable area, mm. */
 export const BED_MARGIN = 14;
 const PX = 5;
 
+/**
+ * The strips only one nozzle reaches (an H2C's first 25 mm, left nozzle only),
+ * hatched in marker with their name along them. `hot`: the plate has a part in
+ * that one's strip, so it is drawn stronger.
+ */
+function drawZones(ctx: CanvasRenderingContext2D, bed: PrinterBed, hot: readonly number[]) {
+  const m = BED_MARGIN;
+  for (const zone of onlyZones(bed)) {
+    const strong = hot.includes(zone.index);
+    for (const [x0, y0, x1, y1] of zone.rects) {
+      const [x, y, w, h] = [m + x0, m + bed.depth - y1, x1 - x0, y1 - y0];
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y, w, h);
+      ctx.clip();
+      ctx.fillStyle = strong ? "rgba(255, 61, 127, 0.16)" : "rgba(255, 122, 26, 0.08)";
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = strong ? "rgba(179, 19, 79, 0.55)" : "rgba(160, 60, 0, 0.32)";
+      ctx.lineWidth = strong ? 0.9 : 0.7;
+      for (let d = -h; d < w + h; d += 3.2) {
+        ctx.beginPath();
+        ctx.moveTo(x + d, y + h);
+        ctx.lineTo(x + d + h, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+      // Its edge toward the rest of the bed, in ink, dashed like a fold.
+      ctx.save();
+      ctx.setLineDash([2.2, 1.6]);
+      ctx.strokeStyle = strong ? "#b3134f" : "#a03c00";
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(x, y, w, h);
+      ctx.restore();
+      // The name, along the strip when it is narrow.
+      if (w < 3.5 && h < 3.5) continue;
+      ctx.save();
+      ctx.fillStyle = strong ? "#b3134f" : "#a03c00";
+      ctx.font = `700 ${Math.min(5, Math.max(2.6, Math.min(w, h) * 0.55))}px "Figtree Variable"`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.translate(x + w / 2, y + h / 2);
+      if (h > w) ctx.rotate(-Math.PI / 2);
+      ctx.fillText(zone.label, 0, 0);
+      ctx.restore();
+    }
+  }
+}
+
 /** The print bed as a drawing: a sheet of paper with a ruled grid. */
-function draw(canvas: HTMLCanvasElement, bed: PrinterBed) {
+function draw(canvas: HTMLCanvasElement, bed: PrinterBed, hot: readonly number[] = []) {
   const W = bed.width + BED_MARGIN * 2;
   const D = bed.depth + BED_MARGIN * 2;
   canvas.width = W * PX;
@@ -46,6 +95,8 @@ function draw(canvas: HTMLCanvasElement, bed: PrinterBed) {
     for (let y = 0; y <= bed.depth; y += 10) if ((y % 50 === 0) === strong) line(m, m + bed.depth - y, bed.width, false, strong);
   }
 
+  drawZones(ctx, bed, hot);
+
   ctx.strokeStyle = "#17142e";
   ctx.lineWidth = 1.7;
   ctx.stroke(area);
@@ -58,10 +109,10 @@ function draw(canvas: HTMLCanvasElement, bed: PrinterBed) {
 }
 
 /** The bed as a mesh, printable area from (0, 0) to (width, depth), top at z = 0. */
-export async function makeBed(bed: PrinterBed): Promise<Mesh> {
+export async function makeBed(bed: PrinterBed, hot: readonly number[] = []): Promise<Mesh> {
   await document.fonts?.load('600 20px "Figtree Variable"').catch(() => {});
   const canvas = document.createElement("canvas");
-  draw(canvas, bed);
+  draw(canvas, bed, hot);
   const map = new CanvasTexture(canvas);
   map.colorSpace = SRGBColorSpace;
   map.anisotropy = 8;

@@ -53,7 +53,12 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<"s
 
   const view = { ...printer, look: printer.look ?? lookOf(printer.brand, printer.model), link: linkKindOf(printer) };
   const target = sendTarget(view, plate, options, link.state);
-  const trouble = sendProblem(view, { extruder: target.extruder, material: plate.material }, printer.link === "bambu" ? options.amsTray : null, link.state);
+  const trouble = sendProblem(
+    view,
+    { extruder: target.extruder, material: plate.material, nozzle: plate.nozzle, reach: plate.reach },
+    printer.link === "bambu" ? options.amsTray : null,
+    link.state,
+  );
   if (trouble) throw new HttpError(409, trouble);
   // Sliced for another nozzle than the one chosen: slice it again for that one, and send once it is ready.
   if (target.reslice) {
@@ -136,6 +141,7 @@ async function resliceForSend(plate: PlateRow, options: SendInput) {
       plateCount: null,
       supportUsed: null,
       warnings: null,
+      reach: null,
       taskName: null,
       progress: null,
       slicedAt: null,

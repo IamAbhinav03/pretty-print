@@ -38,6 +38,7 @@ import { colourOf } from "@shared/filaments";
 import { DEFAULT_PLATE_NAME, PLATE_NAME_MAX, tidyPlateName } from "@shared/plate-name";
 import type { SupportPaint } from "@shared/geometry/paint";
 import { matrixOf } from "@shared/geometry/placement";
+import { plateReach } from "@shared/geometry/reach";
 import type { Quat, Vec2 } from "@shared/geometry/types";
 
 import { loadRemembered, mustPickFilament, saveRemembered, startChoices, type Choices } from "./choices";
@@ -187,7 +188,9 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
         tabs.map((t) => {
           const placed = placeAll(layouts[t.key]!, models);
           const trouble = troubles(placed, bedOf(t.key));
-          return [t.key, { placed, trouble, advice: whyNot(trouble, printerOf(t.key).name) }];
+          // Which nozzles reach every object (an H2C's left-only strip); null when any can.
+          const reach = plateReach(placed.map((p) => p.transform.world), bedOf(t.key));
+          return [t.key, { placed, trouble, reach, advice: whyNot(trouble, printerOf(t.key).name) }];
         }),
       ),
     [layouts, loaded, choices],
@@ -985,6 +988,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
               printerViews={printers.data}
               // An edited plate keeps "no nozzle picked" until it moves printer; a new one gets the best.
               pickNozzle={!editing || choices[tab]!.printerCode !== editing.printer.code}
+              reach={checks[tab]!.reach}
               choices={choices[tab]!}
               onChoose={choose}
             />
@@ -1008,8 +1012,20 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       <SendOptionsDialog
         open={asking}
         onClose={() => setAsking(false)}
-        {...(directSend ? { title: `Send to the ${printer.name}`, confirm: "Start printing" } : sliceAndSendWords(printer.name))}
-        plate={{ what: <span className="font-semibold">{tidyPlateName(names[tab])}</span>, filament: here.material, colourName: here.colourName, colourHex: here.colourHex, extruder: choices[tab]!.extruder }}
+        {...(directSend ? { title: "Send to print", confirm: `Send to the ${printer.name}` } : sliceAndSendWords(printer.name))}
+        plate={{
+          what: tidyPlateName(names[tab]),
+          code: codes[tab],
+          filament: here.material,
+          colourName: here.colourName,
+          colourHex: here.colourHex,
+          extruder: choices[tab]!.extruder,
+          nozzle: choices[tab]!.nozzle,
+          reach: checks[tab]!.reach,
+          pictureUrl: directSend ? plate?.pictureUrl : null,
+          grams: directSend ? plate?.grams : null,
+          seconds: directSend ? plate?.seconds : null,
+        }}
         printer={printerView}
         busy={busy === "send" && (directSend ? "Sending" : "Starting")}
         error={sendFailed}

@@ -79,11 +79,34 @@ const P2S = {
   }),
 } as unknown as PrinterView;
 
-const SAMPLES = [
+const head = (index: number, type: string | null, colour: string | null, nozzle: number) => ({
+  index,
+  temp: 26,
+  target: 0,
+  active: index === 0,
+  filament: type ? { type, colour, name: "Generic" } : null,
+  loaded: Boolean(type),
+  nozzle,
+});
+
+const U1 = {
+  name: "U1",
+  link: "moonraker",
+  nozzle: "0.4",
+  look: { base: "snapmaker", extruders: 4, ams: false, spools: 4 },
+  live: state({ toolheads: [head(0, "PLA", "#1C1C1C", 0.4), head(1, "PLA", "#E8E8E8", 0.4), head(2, "PETG", "#2B5FD9", 0.4), head(3, "PLA", "#D93B2B", 0.6)] }),
+} as unknown as PrinterView;
+
+type Sample = { key: string; label: string; printer: PrinterView; extruder: number | null; nozzle?: string | null; reach?: number[] | null };
+
+const SAMPLES: Sample[] = [
   { key: "h2c", label: "H2C, right nozzle, left is 0.6 mm", printer: H2C, extruder: 0 },
+  { key: "h2c-zone", label: "H2C, part in the left-only strip", printer: H2C_SAME, extruder: 1, reach: [1] },
+  { key: "h2c-06", label: "H2C, plate for 0.6 mm", printer: H2C, extruder: 1, nozzle: "0.6" },
+  { key: "u1", label: "U1, T4 is 0.6 mm", printer: U1, extruder: 0 },
   { key: "h2c-same", label: "H2C, right nozzle, both 0.4 mm", printer: H2C_SAME, extruder: 0 },
   { key: "p2s", label: "P2S", printer: P2S, extruder: null },
-] as const;
+];
 
 export function SendSamples() {
   const [open, setOpen] = useState<string | null>(null);
@@ -98,10 +121,21 @@ export function SendSamples() {
       <SendOptionsDialog
         open={Boolean(sample)}
         onClose={() => setOpen(null)}
-        title={`Send to the ${sample?.printer.name ?? ""}`}
-        plate={{ what: <span className="font-mono text-[0.9rem]">P-KIT01</span>, filament: "PLA", colourName: "Black", colourHex: "#1C1C1C", extruder: sample?.extruder ?? null }}
+        title="Send to print"
+        plate={{
+          what: "Bracket batch",
+          code: "P-KIT01",
+          filament: "PLA",
+          colourName: "Black",
+          colourHex: "#1C1C1C",
+          extruder: sample?.extruder ?? null,
+          nozzle: sample?.nozzle ?? null,
+          reach: sample?.reach ?? null,
+          grams: 42.3,
+          seconds: 5340,
+        }}
         printer={sample?.printer}
-        confirm="Start printing"
+        confirm={`Send to the ${sample?.printer.name ?? ""}`}
         busy={false}
         error={null}
         problem={null}

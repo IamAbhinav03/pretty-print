@@ -69,3 +69,12 @@ export function misfits(own: ReadonlyArray<{ name: string; base: string }>, acce
   const ok = new Set(accepted);
   return own.filter((p) => !ok.has(p.base)).map((p) => p.name);
 }
+
+/** Every nozzle's size, by index, when each one reported a size and they are not all the same; else undefined. */
+export function reportedSizes(readings: ReadonlyArray<{ id: number; diameter?: number | null }> | undefined): string[] | undefined {
+  if (!readings || readings.length < 2) return undefined;
+  const sorted = [...readings].sort((a, b) => a.id - b.id);
+  if (sorted.some((r, i) => r.id !== i || r.diameter == null || !(r.diameter > 0))) return undefined;
+  const sizes = sorted.map((r) => String(r.diameter));
+  return new Set(sizes).size > 1 ? sizes : undefined;
+}

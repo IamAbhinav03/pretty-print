@@ -20,9 +20,12 @@ export function BedCanvas({
   onEmptyClick,
   justLooking,
   onReady,
+  hotZones,
   children,
 }: {
   bed: PrinterBed;
+  /** Nozzles whose own strip (only they reach it) has a part of the plate in it: drawn stronger. */
+  hotZones?: readonly number[];
   /** Extra millimetres to keep in view beside the bed, for things that do not fit on it. */
   roomOnRight?: number;
   onEmptyClick?: () => void;
@@ -34,7 +37,7 @@ export function BedCanvas({
 }) {
   return (
     <Canvas flat gl={{ stencil: true }} dpr={[1, 2]} frameloop="demand" camera={{ fov: FOV, up: [0, 0, 1] }} onPointerMissed={onEmptyClick}>
-      <Bed bed={bed} onReady={onReady} />
+      <Bed bed={bed} hot={hotZones ?? NONE} onReady={onReady} />
       <View bed={bed} roomOnRight={roomOnRight} justLooking={justLooking} />
       {justLooking && <LetScroll />}
       {children}
@@ -42,13 +45,16 @@ export function BedCanvas({
   );
 }
 
-function Bed({ bed, onReady }: { bed: PrinterBed; onReady?: () => void }) {
+const NONE: readonly number[] = [];
+
+function Bed({ bed, hot, onReady }: { bed: PrinterBed; hot: readonly number[]; onReady?: () => void }) {
   const [mesh, setMesh] = useState<Mesh | null>(null);
   const invalidate = useThree((s) => s.invalidate);
+  const hotKey = hot.join();
   useEffect(() => {
     let live = true;
     let made: Mesh | null = null;
-    void makeBed(bed).then((m) => {
+    void makeBed(bed, hotKey ? hotKey.split(",").map(Number) : []).then((m) => {
       made = m;
       if (live) {
         setMesh(m);
@@ -60,7 +66,7 @@ function Bed({ bed, onReady }: { bed: PrinterBed; onReady?: () => void }) {
       live = false;
       if (made) disposeTree(made);
     };
-  }, [bed, invalidate]);
+  }, [bed, hotKey, invalidate]);
   return mesh && <primitive object={mesh} dispose={null} />;
 }
 

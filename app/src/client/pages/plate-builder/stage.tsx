@@ -11,6 +11,7 @@ import { regionAt, type FlatRegion } from "@shared/geometry/coplanar";
 import { PAINT_BLOCK, PAINT_ENFORCE, brushValue, maskToPaint, paintSphere, paintToMask, paintedPositions, type PaintBrush, type SupportPaint } from "@shared/geometry/paint";
 import { layFlatRotation, placeModel } from "@shared/geometry/placement";
 import type { PrinterBed } from "@shared/geometry/printers";
+import { plateReach } from "@shared/geometry/reach";
 import type { Quat, Vec2 } from "@shared/geometry/types";
 
 import { BedCanvas } from "./bed-canvas";
@@ -45,6 +46,12 @@ type Props = {
   menuFor?: (ids: string[] | null) => MenuEntry[];
 };
 
+/** The strips to draw stronger: those of the nozzles that alone can print the plate; all of them when no one nozzle can. */
+export function hotZonesOf(reach: readonly number[] | null, bed: Pick<PrinterBed, "extruderAreas">): number[] {
+  if (reach == null) return [];
+  return reach.length ? [...reach] : (bed.extruderAreas ?? []).map((a) => a.index);
+}
+
 /** The bed with everything on it. Hold an object and drag it; click one for more. */
 export function Stage({ bed, placed, trouble, advice, colour, nameOf, selected, onPick, tool, onTool, onMove, onTurn, onPaint, menuFor }: Props) {
   // The tools work on one object at a time: the only one picked.
@@ -56,17 +63,24 @@ export function Stage({ bed, placed, trouble, advice, colour, nameOf, selected, 
 
   // While an object is in hand, what it bumps into right now.
   const [bumps, setBumps] = useState<Map<string, Trouble> | null>(null);
+  // Which nozzles reach it all while an object is in hand, so a strip only one nozzle reaches lights up as it goes in.
+  const [heldReach, setHeldReach] = useState<string | null>(null);
   const drag = (item: Placed) => (wanted: Vec2) => {
     const at = keepOnBed(wanted, item.transform.world.size, bed);
     const moved = placed.map((p) => (p === item ? { ...p, transform: placeModel(p.model, { rotation: p.pose.rotation, position: at }) } : p));
     const now = troubles(moved, bed);
     setHeld(true);
     setBumps((before) => (before && same(before, now) ? before : now));
+    if (bed.extruderAreas) {
+      const key = JSON.stringify(plateReach(moved.map((p) => p.transform.world), bed));
+      setHeldReach((before) => (before === key ? before : key));
+    }
     return at;
   };
   const drop = (item: Placed) => (at: Vec2 | null) => {
     setHeld(false);
     setBumps(null);
+    setHeldReach(null);
     if (at) onMove(item.copy.id, at);
   };
   const wrong = bumps ?? trouble;
@@ -152,6 +166,8 @@ export function Stage({ bed, placed, trouble, advice, colour, nameOf, selected, 
   };
 
   const roomOnRight = Math.max(0, ...placed.map((p) => Math.ceil(p.transform.world.max[0] - bed.width)));
+  const reach = heldReach !== null ? (JSON.parse(heldReach) as number[] | null) : bed.extruderAreas ? plateReach(placed.map((p) => p.transform.world), bed) : null;
+  const hotZones = hotZonesOf(reach, bed);
   const parts = [...new Set(placed.map((p) => p.copy.partId))];
 
   return (
@@ -164,7 +180,7 @@ export function Stage({ bed, placed, trouble, advice, colour, nameOf, selected, 
       {...rightClick}
       className="relative size-full outline-none focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-link"
     >
-      <BedCanvas bed={bed} roomOnRight={roomOnRight} onEmptyClick={() => !tool && onPick(null)}>
+      <BedCanvas bed={bed} hotZones={hotZones} roomOnRight={roomOnRight} onEmptyClick={() => !tool && onPick(null)}>
         {parts.map((partId) => (
           <PartCopies
             key={partId}

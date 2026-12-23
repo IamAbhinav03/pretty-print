@@ -273,6 +273,7 @@ export const plateRoutes = new Hono()
           plateCount: null,
           supportUsed: null,
           warnings: null,
+          reach: null,
           error: null,
           errorDetail: null,
           printError: null,

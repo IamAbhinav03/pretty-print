@@ -49,7 +49,7 @@ describe("the send dialog's rows", () => {
     const wrong = live({ ...h2State, nozzles: [{ id: 0, temp: 1, target: 0, diameter: 0.4 }, { id: 1, temp: 1, target: 0, diameter: 0.6 }] });
     const left = sendGroups(h2, wrong, pla(0))[1]!;
     expect(left.header).toBe("Left nozzle · 0.6 mm");
-    expect(left.rows[0]).toMatchObject({ reason: "0.6 mm nozzle; this printer slices for 0.4 mm.", reslice: false });
+    expect(left.rows[0]).toMatchObject({ reason: "0.6 mm nozzle; this plate is for 0.4 mm.", reslice: false });
   });
   it("has no header on a one-nozzle printer, and never slices again there", () => {
     const g = sendGroups(p2s, live({ trays: [tray(0, 0, "PLA", "#fff")] }), pla(null));

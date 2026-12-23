@@ -8,10 +8,11 @@ import { HttpError } from "@server/http";
 import { objectCode, partCode, withCode } from "@server/ids";
 import { partUrls, personOf, versionOf } from "@server/jobs";
 import { sliceChoiceFor } from "@server/profiles";
+import { extruderAreasFor, reachOfSlice } from "@server/reach";
 import { SlicerError, catalogue, slicePlate, type SliceRequest, sliceProgress, slicerHealth } from "@server/slicer";
 import type { NewPlateInput, Person, PlateDetail, PlateView, SendInput, SlicingView } from "@shared/api";
 import { colourOf } from "@shared/filaments";
-import { machineFor, sameSize, sizesOf } from "@shared/nozzle-sizes";
+import { machineFor, reportedSizes, reportsNozzleOf, sameSize, sizesOf } from "@shared/nozzle-sizes";
 import { stemOf, tidyPlateName, uniqueNames } from "@shared/plate-name";
 import type { PrinterBed } from "@shared/geometry/printers";
 import { lookOf, isAccent } from "@shared/printer-look";
@@ -108,6 +109,7 @@ export function toPlateView(plate: PlateRow): PlateView {
     filamentPreset: plate.filamentPreset,
     extruder: plate.extruder,
     nozzle: plate.nozzle,
+    reach: plate.reach ?? null,
     bedType: plate.bedType,
     settings: plate.settings,
     notes: plate.notes,
@@ -285,9 +287,15 @@ export async function resolvePlateInput(input: NewPlateInput) {
     if (seen.has(part.partId)) throw new HttpError(400, "A part is on the plate twice. Put all its copies in one place.");
     seen.add(part.partId);
   }
-  // A nozzle size the printer is not set up for would slice with a preset nobody chose.
+  // A nozzle size the printer is not set up for would slice with a preset nobody chose. One that reports its
+  // nozzles (an H2C with 0.4 and 0.6 mm on) may take any size the slicer has a preset for; the send checks what is on.
   if (input.nozzle != null && !sizesOf(printer).some((s) => sameSize(s, input.nozzle!))) {
-    throw new HttpError(400, `The ${printer.name} has no ${Number(input.nozzle)} mm nozzle set up.`, { nozzle: "Pick one of the printer's nozzles." });
+    const offered = reportsNozzleOf(printer)
+      ? ((await catalogue().catch(() => [])).find((e) => e.engine === printer.engine && e.model === printer.model)?.nozzles.map((n) => n.nozzle) ?? [])
+      : [];
+    if (!offered.some((s) => sameSize(s, input.nozzle!))) {
+      throw new HttpError(400, `The ${printer.name} has no ${Number(input.nozzle)} mm nozzle set up.`, { nozzle: "Pick one of the printer's nozzles." });
+    }
   }
   return { printer, colour };
 }
@@ -404,6 +412,8 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
       if (!other) throw new SlicerError(`There is no profile for a ${Number(plate.nozzle)} mm nozzle on the ${plate.printer.name}.`);
       machine = other.machine;
     }
+    // Mixed sizes on the printer (an H2C with 0.4 mm right and 0.6 mm left): the slicer is told each one.
+    const nozzles = reportedSizes(plate.printer.link === "bambu" ? getLink(plate.printer.id)?.state.nozzles : undefined);
     const request: SliceRequest = {
       objects: plate.items.map(({ part, job, paint }) => ({
         file: part.modelPath,
@@ -418,6 +428,7 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
       filaments: choice.filaments,
       filamentOverrides: choice.filamentOverrides,
       extruder: plate.extruder,
+      ...(nozzles ? { nozzles } : {}),
       bedType: bedTypeOf(plate.bedType),
       overrides: choice.overrides,
       arrange: false,
@@ -428,6 +439,10 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
     try {
       result = await slicePlate(request);
     } catch (error) {
+      // Bambu Studio refuses a part outside the chosen nozzle's reach (the H2C's strips only one nozzle reaches).
+      if (error instanceof SlicerError && /cannot be mapped to correct extruders/i.test(error.message)) {
+        throw new SlicerError("Part of the plate is where the chosen nozzle can't reach. Move it toward the middle, or print it with the other nozzle.", error.detail, error.status);
+      }
       // Never swap someone's profile behind their back: say why, so they can pick one that fits.
       if (machine !== plate.printer.machinePreset && error instanceof SlicerError && error.status !== undefined) {
         throw new SlicerError(`${error.message} The quality or filament profile may be for a ${Number(plate.printer.nozzle)} mm nozzle, not ${Number(plate.nozzle)} mm: add one for ${Number(plate.nozzle)} mm on the printer's page.`, error.detail, error.status);
@@ -445,6 +460,11 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
         plateCount: result.plates,
         supportUsed: result.supportUsed,
         warnings: result.warnings,
+        reach: reachOfSlice(
+          result.objects.map((o) => o.bbox),
+          await extruderAreasFor(plate.printer, machine),
+          bedOf(plate.printer).origin ?? [0, 0],
+        ),
         slicedAt: new Date(),
       })
       .where(current)

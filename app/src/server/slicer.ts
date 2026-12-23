@@ -169,6 +169,11 @@ export type SliceRequest = {
   filamentOverrides?: Array<Record<string, string | string[]>>;
   /** The nozzle or toolhead it prints with (the printer's own index from 0); null for the default. */
   extruder?: number | null;
+  /**
+   * Each nozzle's size as the printer reports it, by its own index ("0.4" right, "0.6" left on an H2C), when
+   * they differ: Bambu Studio is given them all (nozzle_diameter), as it is once synced with the printer.
+   */
+  nozzles?: string[];
   bedType: string;
   overrides: Record<string, string | string[]>;
   arrange: boolean;
@@ -186,7 +191,13 @@ export type SliceResult = {
   filaments: Array<{ id: number; type: string; colour: string; usedGrams: number; usedMetres: number }>;
   supportUsed: boolean;
   warnings: Array<Record<string, string>>;
-  objects: Array<{ name: string; plate: number; size: { x: number; y: number; z: number } | null }>;
+  objects: Array<{
+    name: string;
+    plate: number;
+    size: { x: number; y: number; z: number } | null;
+    /** Where it landed: the box's corner and size, in slicer mm. */
+    bbox?: { x: number; y: number; z: number; width: number; depth: number; height: number } | null;
+  }>;
   sliceMs: number;
 };
 

@@ -1,7 +1,7 @@
 import type { PlateDetail, PrintOptions, PrinterView } from "@shared/api";
 import { autoArrange } from "@shared/geometry/arrange";
 import { sameSize } from "@shared/nozzle-sizes";
-import { bestNozzle, hasNozzleChoice, nozzleChoices } from "@shared/nozzles";
+import { bestNozzle, hasNozzleChoice, loadedSizes, nozzleChoices, sizeDiffers } from "@shared/nozzles";
 import { BED_TYPES, BRIM_MODES, DEFAULT_SETTINGS, INFILL_PATTERNS, PrintSettingsSchema, SUPPORT_MODES, type PrintSettings } from "@shared/print-settings";
 import { profileColourFor } from "@shared/profile-colours";
 
@@ -69,8 +69,18 @@ export function bestFilament(printer: Printer, material: string, colourId?: stri
   return trayProfile(printer, material, colourId) ?? profilesOf(printer, material)[0]?.name ?? "";
 }
 
-/** The nozzle sizes a plate can pick on a printer: just its own (an empty list) when it has one. */
-export const nozzleSizesOf = (printer: Printer): string[] => ((printer.nozzleSizes ?? []).length >= 2 ? printer.nozzleSizes.map((z) => z.nozzle) : []);
+/**
+ * The nozzle sizes a plate can pick on a printer: just its own (an empty list) when it has one. One that
+ * reports its nozzles offers the sizes really loaded (an H2C with 0.4 mm right and 0.6 mm left: both), when
+ * the slicer has a preset for them; with nothing reported, or one size on every nozzle, none.
+ */
+export function nozzleSizesOf(printer: Printer, view?: PrinterView): string[] {
+  const offered = (printer.nozzleSizes ?? []).map((z) => z.nozzle);
+  if (!printer.reportsNozzle) return offered.length >= 2 ? offered : [];
+  if (!view || view.code !== printer.code || !view.live) return [];
+  const loaded = loadedSizes(nozzleChoices(view, view.live)).map((size) => [printer.nozzle, ...offered].find((o) => sameSize(o, size))).filter((s): s is string => s !== undefined);
+  return loaded.length >= 2 ? loaded : [];
+}
 
 /**
  * Why the picked profiles may not suit the nozzle, in words, or null. A profile's slicer base was made for one
@@ -411,15 +421,36 @@ export function settle(choices: Choices, printer: Printer, material: string, col
 
 /**
  * The nozzle or toolhead, settled against what the printer reports: none on a
- * one-nozzle printer; one that exists on the others. `pick` fills an empty
- * choice with the best for the tab's filament (what is loaded where), else the
- * one in use; off, an empty choice stays empty (an old plate left it to the slicer).
+ * one-nozzle printer; one that exists on the others, of the plate's size and
+ * able to reach every part of it (`reach`, from plateReach: null when any
+ * can). `pick` fills an empty choice with the best for the tab's filament
+ * (what is loaded where), else the one in use; off, an empty choice stays
+ * empty (an old plate left it to the slicer) unless only some nozzles reach.
+ * When no nozzle of the plate's size can reach, the size follows the nozzle
+ * that can (the left one on an H2C, for a part in its own strip).
  */
-export function settleNozzle(choices: Choices, view: PrinterView | undefined, material: string, colourHex: string, pick: boolean): Choices {
+export function settleNozzle(choices: Choices, view: PrinterView | undefined, material: string, colourHex: string, pick: boolean, reach: readonly number[] | null = null, printer?: Printer): Choices {
   if (!view || view.code !== choices.printerCode) return choices;
   if (!hasNozzleChoice(view, view.live)) return choices.extruder === null ? choices : { ...choices, extruder: null };
   const heads = nozzleChoices(view, view.live);
-  if (choices.extruder !== null && heads.some((h) => h.index === choices.extruder)) return choices;
-  if (choices.extruder === null && !pick) return choices;
-  return { ...choices, extruder: bestNozzle(heads, material, colourHex, view.nozzle) };
+  let next = choices;
+  // A size no nozzle has on any more goes back to the printer's own (sizes known only when it reports them).
+  const sizes = printer ? nozzleSizesOf(printer, view) : [];
+  if (printer?.reportsNozzle && next.nozzle !== null && loadedSizes(heads).length > 0 && !sizes.some((z) => sameSize(z, next.nozzle!))) next = { ...next, nozzle: null };
+  const reaches = (h: (typeof heads)[number]) => reach == null || reach.includes(h.index);
+  let size = next.nozzle ?? view.nozzle;
+  const fits = (h: (typeof heads)[number]) => !sizeDiffers(h.diameter, size) && reaches(h);
+  if (!heads.some(fits)) {
+    // Out of reach for every nozzle of this size: take the size of one that reaches, when it can be sliced for.
+    const other = heads.find((h) => reaches(h) && h.diameter != null && sizes.some((z) => sameSize(z, h.diameter!)));
+    if (other) {
+      const found = sizes.find((z) => sameSize(z, other.diameter!))!;
+      size = found;
+      next = { ...next, nozzle: printer && sameSize(found, printer.nozzle) ? null : found };
+    }
+  }
+  if (next.extruder !== null && heads.some((h) => h.index === next.extruder && fits(h))) return next;
+  if (next.extruder === null && !pick && reach == null) return next;
+  if (!heads.some(fits)) return next.extruder !== null && heads.some((h) => h.index === next.extruder) ? next : { ...next, extruder: bestNozzle(heads, material, colourHex, size) };
+  return { ...next, extruder: bestNozzle(heads, material, colourHex, size, reach) };
 }

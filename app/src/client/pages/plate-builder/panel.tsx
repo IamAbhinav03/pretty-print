@@ -8,9 +8,10 @@ import { useToast } from "@client/ui/toast";
 import type { PrintOptions, PrinterView } from "@shared/api";
 import { colourOf } from "@shared/filaments";
 import { profileColourFor } from "@shared/profile-colours";
-import { mm } from "@shared/nozzles";
+import { hasNozzleChoice, mm, nozzleBlock, nozzleChoices, nozzleNoun, sameNozzleSize } from "@shared/nozzles";
 import { BED_TYPES, BRIM_MODES, INFILL_PATTERNS, type PrintSettings } from "@shared/print-settings";
 
+import { NozzleHeads, headsOf } from "../plate/nozzle-heads";
 import { pickable } from "./pickable";
 import { isCustom, mustPickFilament, nozzleSizesOf, nozzleWarning, onPrinter, profileLabel, profilesOf, qualityOf, settle, settleNozzle, trayProfile, withProfile, type Choices } from "./choices";
 
@@ -38,6 +39,8 @@ type Props = {
   printerViews?: PrinterView[];
   /** Fill an empty nozzle choice with the best one. */
   pickNozzle: boolean;
+  /** The nozzles that reach every object on the plate (an H2C's left-only strip); null when any can. */
+  reach?: number[] | null;
   choices: Choices;
   onChoose: (next: Choices) => void;
 };
@@ -66,14 +69,23 @@ function Section({ tone, title, children }: { tone: keyof typeof SECTION_TONE; t
 }
 
 /** How one plate prints, in sections: everything is in view, nothing folded away. */
-export function Panel({ options, material, colourHex, colourName, printerView, printerViews, pickNozzle, choices: asGiven, onChoose }: Props) {
+export function Panel({ options, material, colourHex, colourName, printerView, printerViews, pickNozzle, reach = null, choices: asGiven, onChoose }: Props) {
   const toast = useToast();
   const printer = options.find((p) => p.code === asGiven.printerCode) ?? options[0]!;
   // A value no select offers (another printer's profile, an old plate's) shows as the nearest one it does, never blank.
   const colourId = colourOf(material, colourName)?.id ?? null;
-  const choices = settleNozzle(settle(asGiven, printer, material, colourId), printerView, material, colourHex, pickNozzle);
+  const choices = settleNozzle(settle(asGiven, printer, material, colourId), printerView, material, colourHex, pickNozzle, reach, printer);
+  const view = printerView?.code === printer.code ? printerView : undefined;
+  const heads = view && hasNozzleChoice(view, view.live) ? nozzleChoices(view, view.live) : [];
   useEffect(() => {
-    if (choices !== asGiven) onChoose(choices);
+    if (choices === asGiven) return;
+    // A part went where only another nozzle reaches: say why the nozzle changed.
+    const was = asGiven.extruder;
+    if (was !== null && choices.extruder !== null && choices.extruder !== was && reach && !reach.includes(was)) {
+      const name = (i: number) => heads.find((h) => h.index === i)?.label.toLowerCase() ?? `nozzle ${i + 1}`;
+      toast.note(`Part of the plate is where only the ${name(choices.extruder)} reaches, so it prints with the ${name(choices.extruder)} now.`);
+    }
+    onChoose(choices);
   }, [choices, asGiven, onChoose]);
 
   const set = (patch: Partial<Choices>) => onChoose({ ...choices, ...patch });
@@ -94,7 +106,13 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
       ]
         .filter(Boolean)
         .join(" ") || undefined;
-  const sizes = nozzleSizesOf(printer);
+  const sizes = nozzleSizesOf(printer, view);
+  const size = choices.nozzle ?? printer.nozzle;
+  const heldBy = (z: string) =>
+    heads
+      .filter((h) => h.diameter != null && sameNozzleSize(h.diameter, z))
+      .map((h) => h.label.replace(/ nozzle$/, ""))
+      .join(", ");
   const nozzleProblem = nozzleWarning(printer, choices);
   const custom = isCustom(choices, printer);
   const base = qualityOf(choices.processPreset);
@@ -118,11 +136,25 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
         />
         {sizes.length > 0 && (
           <Select
-            label="Nozzle"
+            label="Nozzle size"
             value={choices.nozzle ?? printer.nozzle}
             onChange={(size) => set({ nozzle: Number(size) === Number(printer.nozzle) ? null : size })}
-            options={sizes.map((size) => ({ value: size, label: mm(size), hint: Number(size) === Number(printer.nozzle) ? "The printer's usual nozzle" : undefined }))}
+            options={sizes.map((z) => ({
+              value: z,
+              label: mm(z),
+              hint: printer.reportsNozzle ? (heldBy(z) ? `On ${heldBy(z)}` : undefined) : Number(z) === Number(printer.nozzle) ? "The printer's usual nozzle" : undefined,
+            }))}
             error={nozzleProblem}
+          />
+        )}
+        {view && heads.length >= 2 && (
+          <NozzleHeads
+            compact
+            name="builder-head"
+            legend={nozzleNoun(view)}
+            heads={headsOf(view, heads, (c) => nozzleBlock(c, heads, { size, reach }))}
+            value={choices.extruder}
+            onChange={(extruder) => set({ extruder })}
           />
         )}
         <Select

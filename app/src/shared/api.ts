@@ -251,6 +251,8 @@ export type PlateView = {
   extruder: number | null;
   /** The nozzle size in mm it is sliced for, when not the printer's own. Null: the printer's own. */
   nozzle: string | null;
+  /** The nozzles that reach every part of it, from its last slice (an H2C's left-only strip). Null: any. */
+  reach: number[] | null;
   bedType: string;
   settings: PrintSettings;
   notes: string;
@@ -573,6 +575,11 @@ export type PrintOptions = Array<{
    * each with the profiles of the printer that do not fit that size's machine preset. Empty otherwise.
    */
   nozzleSizes: Array<{ nozzle: string; badProcesses: string[]; badFilaments: string[] }>;
+  /**
+   * It says what nozzle is on (a Bambu, a U1's toolheads): then `nozzleSizes` lists every size the slicer has a
+   * preset for, and a plate picks among the sizes really loaded (from the live report).
+   */
+  reportsNozzle?: boolean;
   processes: string[];
   /** What each of those processes really sets, in plain settings (resolved through the preset's inheritance). */
   processSettings: Record<string, PrintSettings>;

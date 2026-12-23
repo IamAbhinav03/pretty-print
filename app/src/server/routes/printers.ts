@@ -34,6 +34,7 @@ import { HttpError, adminOnly, body, notFound } from "@server/http";
 import { normaliseCode } from "@server/ids";
 import { bedOf, listPrinters } from "@server/plates";
 import { printerJobs } from "@server/printer-jobs";
+import { bedWithReach } from "@server/reach";
 import {
   SlicerError,
   catalogue,
@@ -564,9 +565,10 @@ async function sizesFor(
   processes: Array<{ name: string; base: string }>,
   filaments: Array<{ name: string; base: string }>,
 ): Promise<PrintOptions[number]["nozzleSizes"]> {
-  const sizes = sizesOf(p);
-  if (sizes.length < 2) return [];
   const entry = (await catalogue().catch(() => [])).find((e) => e.engine === engine && e.model === p.model);
+  // One that reports its nozzles may be made for any size the slicer has; the builder offers those really loaded.
+  const sizes = reportsNozzleOf(p) ? [...new Set([p.nozzle, ...(entry?.nozzles.map((n) => n.nozzle) ?? [])])].sort((a, b) => Number(a) - Number(b)) : sizesOf(p);
+  if (sizes.length < 2) return [];
   return Promise.all(
     sizes.map(async (size) => {
       const found = entry?.nozzles.find((n) => sameSize(n.nozzle, size));
@@ -600,19 +602,20 @@ async function loadOptions(): Promise<PrintOptions> {
       const shownFilaments = ownFilaments.filter((x) => !x.hidden);
       const processes = shownProcesses.map((x) => ({ name: x.name, settings: settingsFromPreset(mergedValues(stockProcess(x.base)?.values ?? {}, x.overrides)) }));
       // The other sizes it is set up for (a printer that cannot report its nozzle): what does not fit each.
-      const nozzleSizes = reportsNozzleOf(p) ? [] : await sizesFor(p, engine, ownProcesses, ownFilaments);
+      const nozzleSizes = await sizesFor(p, engine, ownProcesses, ownFilaments);
       return {
         id: p.id,
         code: p.code,
         name: p.name,
         nozzle: p.nozzle,
         nozzleSizes,
+        reportsNozzle: reportsNozzleOf(p),
         engine,
         accent: accentOf(p),
         look: p.look ?? lookOf(p.brand, p.model),
         maintenance: p.maintenance,
         canSend: isConfigured(p) && !p.maintenance,
-        bed: bedOf(p),
+        bed: await bedWithReach(p, bedOf(p)),
         bedType: bedTypeOf(p.bedType),
         defaultProcess: shownProcesses.length ? (shownProcesses.find((x) => x.isDefault) ?? shownProcesses[0]!).name : "",
         processes: processes.map((x) => x.name),

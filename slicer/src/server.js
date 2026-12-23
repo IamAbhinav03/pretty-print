@@ -261,7 +261,7 @@ async function slicePlate(body, job) {
   const arrange = body.arrange !== false;
   const engine = engineOf(body);
   // A chosen nozzle or toolhead: which filament slot the objects take, and what else it needs.
-  const plan = extruderPlan({ extruder: body.extruder, filaments: asked, machineConfig: resolvePreset(body.machine, engine), engine });
+  const plan = extruderPlan({ extruder: body.extruder, filaments: asked, machineConfig: resolvePreset(body.machine, engine), engine, nozzles: body.nozzles });
   const filaments = plan.filaments;
   // Parallel to the filaments asked for; a padded slot (Orca, chosen nozzle) repeats the first one's.
   const filamentOverrides = Array.isArray(body.filamentOverrides)
@@ -301,7 +301,7 @@ async function slicePlate(body, job) {
       "--debug", "4",
       "--arrange", spread ? "1" : "0",
       "--ensure-on-bed",
-      "--load-settings", `${materializePreset(body.machine, {}, engine)};${materializePreset(body.process, overrides, engine)}`,
+      "--load-settings", `${materializePreset(body.machine, plan.machine, engine)};${materializePreset(body.process, overrides, engine)}`,
       "--load-filaments", filaments.map((f, i) => materializePreset(f, filamentOverrides[i] ?? filamentOverrides[0] ?? {}, engine)).join(";"),
       ...bedArgs(engine, body.bedType ?? ESTIMATE_DEFAULTS.bedType),
       "--slice", "0",
