@@ -13,8 +13,10 @@ import { CLONE, REMOVE, TOOLS, type Tool } from "./tools";
  * tool presses it in; Escape or the same button lets go.
  */
 
+/* Every button says what it is: the name sits under the icon while the bar is narrow, and beside it once there is room. */
 const BUTTON =
-  "wiggle-on-hover inline-flex h-10 min-w-10 select-none items-center justify-center gap-1.5 rounded-[9px_4px_8px_5px/5px_8px_4px_9px] px-2.5 text-[0.88rem] font-semibold leading-none text-text transition-colors sm:px-3";
+  "wiggle-on-hover inline-flex min-h-10 min-w-12 select-none flex-col items-center justify-center gap-0.5 rounded-[9px_4px_8px_5px/5px_8px_4px_9px] px-2 py-1 text-[0.7rem] font-semibold leading-none text-text transition-colors @2xl:flex-row @2xl:gap-1.5 @2xl:px-3 @2xl:text-[0.88rem]";
+const NAME = "whitespace-nowrap";
 const ON = "bg-flame-wash shadow-[inset_0_-3px_0_var(--color-flame)]";
 // Clearly faded until an object is picked; the line under the bar says why.
 const OFF = "cursor-not-allowed text-faint opacity-45";
@@ -29,7 +31,6 @@ function BarButton({
   pressed,
   danger,
   onClick,
-  iconOnly,
 }: {
   icon: IconName;
   label: string;
@@ -39,8 +40,6 @@ function BarButton({
   pressed?: boolean;
   danger?: boolean;
   onClick: () => void;
-  /** Show only the icon, at every width. */
-  iconOnly?: boolean;
 }) {
   const title = why ? `${label}: ${why}` : `${label} (${keys}). ${hint}`;
   return (
@@ -54,7 +53,7 @@ function BarButton({
       className={`${BUTTON} ${why ? OFF : danger ? "text-back-deep hover:bg-back-wash" : "hover:bg-text/[0.06] active:bg-text/[0.1]"} ${pressed ? ON : ""}`}
     >
       <PixelIcon name={icon} size={20} className="wiggle" />
-      {!iconOnly && <span className="hidden @2xl:inline">{label}</span>}
+      <span className={NAME}>{label}</span>
     </button>
   );
 }
@@ -119,8 +118,8 @@ export function Toolbar({
         <p aria-live="polite" className="line-clamp-2 min-w-0 flex-1 px-1 text-[0.8rem] leading-snug text-quiet">
           {status}
         </p>
-        <BarButton icon="undo" label="Undo" keys="Ctrl or ⌘ Z" hint="Step back" why={canUndo ? null : "Nothing to undo"} onClick={onUndo} iconOnly />
-        <BarButton icon="redo" label="Redo" keys="Shift Ctrl or ⌘ Z" hint="Step forward" why={canRedo ? null : "Nothing to redo"} onClick={onRedo} iconOnly />
+        <BarButton icon="undo" label="Undo" keys="Ctrl or ⌘ Z" hint="Step back" why={canUndo ? null : "Nothing to undo"} onClick={onUndo} />
+        <BarButton icon="redo" label="Redo" keys="Shift Ctrl or ⌘ Z" hint="Step forward" why={canRedo ? null : "Nothing to redo"} onClick={onRedo} />
         <Divider />
         <ArrangeButton {...arrange} />
       </div>
@@ -152,7 +151,7 @@ function ArrangeButton({ off, slicer, turn, onTurn, run }: ArrangeBar) {
           className={`${BUTTON} ${off ? OFF : "hover:bg-text/[0.06] active:bg-text/[0.1]"} ${open ? ON : ""}`}
         >
           <PixelIcon name="grip" size={20} className="wiggle" />
-          <span className="hidden @lg:inline">Auto-arrange</span>
+          <span className={NAME}>Auto-arrange</span>
         </button>
       </Popover.Trigger>
       <Popover.Portal>

@@ -17,7 +17,7 @@ import { mm } from "@shared/nozzles";
 
 import { ArtFloor, PrinterArt } from "../printers/art";
 import { LiveCamera } from "../printers/camera";
-import { EStop, PrinterControls } from "../printers/controls";
+import { EStop } from "../printers/controls";
 import { Help } from "../printers/help";
 import { nozzleMismatch } from "../printers/nozzle-words";
 import { JobSection } from "../printers/job";
@@ -78,7 +78,6 @@ function Printer({ printer }: { printer: PrinterView }) {
   const [settingUp, setSettingUp] = useState(false);
   const menu = usePrinterMenu(printer, { page: true, onSetUp: () => setSettingUp(true) });
   const shown = jobShownOf(printer);
-  const plateCode = shown.kind === "now" ? shown.job.code : null;
 
   return (
     <Page
@@ -118,7 +117,7 @@ function Printer({ printer }: { printer: PrinterView }) {
 
           <Filament printer={printer} />
 
-          {printer.configured && <Controls printer={printer} plateCode={plateCode} />}
+          {printer.configured && <Controls printer={printer} />}
 
           <MaintenanceSection printer={printer} />
 
@@ -206,14 +205,11 @@ function NozzleMismatch({ printer }: { printer: PrinterView }) {
   );
 }
 
-function Controls({ printer, plateCode }: { printer: PrinterView; plateCode: string | null }) {
+function Controls({ printer }: { printer: PrinterView }) {
   const id = useId();
   const prusa = printer.link === "prusalink";
   return (
     <>
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-rule pt-4 empty:hidden">
-        <PrinterControls printer={printer} plateCode={plateCode} />
-      </div>
       {prusa ? (
         <p className="m-0 flex items-center gap-2 text-[0.88rem] text-quiet">
           <PixelIcon name="info" size={14} className="flex-none text-link" />

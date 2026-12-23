@@ -14,6 +14,7 @@ import { PercentBar } from "@client/ui/progress";
 import type { PrinterJobView, PrinterView } from "@shared/api";
 import { formatDuration, formatGrams } from "@shared/format";
 
+import { PrinterControls } from "./controls";
 import { Temperatures } from "./temps";
 import { ENDED, jobShownOf, minutesLeft, onlineOf, tookOf } from "./words";
 
@@ -114,6 +115,10 @@ export function JobSection({ printer }: { printer: PrinterView }) {
           <div className="font-semibold">{online?.subtask || "A print started on the printer"}</div>
           <Progress percent={percent} layer={online?.layer ?? null} layers={online?.totalLayers ?? null} left={online?.remainingMinutes} />
           {percent == null && <p className="mb-0 mt-2 text-[0.86rem] text-quiet">Started on the printer by hand, so it is not one of our plates.</p>}
+          {/* Pause, resume and cancel, right under the bar they act on. */}
+          <div className="mt-3 empty:hidden">
+            <PrinterControls printer={printer} />
+          </div>
           {online && <Temperatures live={online} model={printer.model} className="mt-3 border-t border-dashed border-rule pt-3" />}
         </div>
       </section>
@@ -143,6 +148,10 @@ export function JobSection({ printer }: { printer: PrinterView }) {
         <div className="mt-3">
           <Progress {...src} />
           {!shown.live && src.percent != null && <p className="mb-0 mt-2 text-[0.8rem] text-faint">Last progress saved with the plate. It updates live once the printer is connected.</p>}
+          {/* Pause, resume and cancel, right under the bar they act on. */}
+          <div className="mt-3 empty:hidden">
+            <PrinterControls printer={printer} plateCode={job.code} />
+          </div>
           {shown.live && online && <Temperatures live={online} model={printer.model} className="mt-3 border-t border-dashed border-rule pt-3" />}
         </div>
       </section>
