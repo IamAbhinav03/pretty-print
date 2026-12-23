@@ -1,9 +1,10 @@
 import { useEffect, useRef, type MouseEvent } from "react";
 
-import { Badge, Tag } from "@client/ui/badge";
+import { Badge } from "@client/ui/badge";
 import { useContextMenu, type MenuEntry } from "@client/ui/context-menu";
 import { PartThumb, type Thumbable } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
+import { Swatch } from "@client/ui/select";
 
 export type ObjectRow = {
   id: string;
@@ -13,8 +14,12 @@ export type ObjectRow = {
   partCode: string;
   /** Copy number within the part. */
   n: number;
-  /** A copy beyond what the job asked for (a reprint). */
-  extra?: boolean;
+  /** How many copies the print asked for. */
+  wanted: number;
+  /** The filament the print asked for: shown here, while the bed draws what it will print with. */
+  material: string;
+  colourName: string;
+  colourHex: string;
   thumb: Thumbable;
 };
 
@@ -95,14 +100,14 @@ function Row({
             {row.name}
           </span>
           <span className="flex min-w-0 items-center gap-1.5 text-[0.78rem] text-quiet">
-            <span className="truncate font-mono">
-              {row.partCode} · copy {row.n}
-            </span>
-            {row.extra && (
-              <span title="A copy beyond what the print asked for. It does not count towards the print.">
-                <Tag tone="link">Extra</Tag>
+            <span className="flex min-w-0 items-center gap-1" title={`The print asked for ${row.colourName} ${row.material}`}>
+              <Swatch hex={row.colourHex} size={11} />
+              <span className="truncate">
+                {row.colourName} {row.material}
               </span>
-            )}
+            </span>
+            <span aria-hidden>·</span>
+            <span className="tnum flex-none whitespace-nowrap">{row.wanted === 1 ? "1 copy wanted" : `${row.wanted} copies wanted`}</span>
           </span>
         </span>
         {bad ? (

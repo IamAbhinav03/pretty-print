@@ -41,7 +41,7 @@ import { matrixOf } from "@shared/geometry/placement";
 import { plateReach } from "@shared/geometry/reach";
 import type { Quat, Vec2 } from "@shared/geometry/types";
 
-import { loadRemembered, mustPickFilament, saveRemembered, startChoices, type Choices } from "./choices";
+import { loadRemembered, modelColour, mustPickFilament, saveRemembered, startChoices, type Choices } from "./choices";
 import { cloneNumber, isExtra, orderCopies } from "./copies";
 import { useHistory } from "./use-history";
 import { bedMenu, keyWords, objectMenu } from "./menus";
@@ -168,6 +168,12 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   // Leaving straight after a change (Save goes to the plate's page) still remembers it.
   useEffect(() => () => unwritten.current?.(), []);
   const printerOf = (key: string) => options.find((p) => p.code === choices[key]?.printerCode) ?? options[0]!;
+  /** The models are drawn in the filament it will print with (see modelColour), not the colour the print asked for. */
+  const colourOn = (key: string) => {
+    const t = tabs.find((x) => x.key === key) ?? here;
+    const c = choices[key];
+    return c ? modelColour(printerOf(key), c, colourOf(t.material, t.colourName)?.id ?? null, t.colourHex) : t.colourHex;
+  };
   const bedOf = (key: string) => printerOf(key).bed;
 
   /* ----- the models ----- */
@@ -508,7 +514,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   /** The plates list shows this drawing. The plate is made either way. */
   const keepPicture = (code: string, key: string) => {
     const t = tabs.find((x) => x.key === key)!;
-    const items = checks[key]!.placed.map((p) => ({ model: p.model, colour: t.colourHex, matrix: matrixOf(p.transform) }));
+    const items = checks[key]!.placed.map((p) => ({ model: p.model, colour: colourOn(key), matrix: matrixOf(p.transform) }));
     return Promise.all([
       drawPlate(printerOf(key).bed, items)
         .then((png) => savePlatePicture(code, png))
@@ -678,7 +684,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   };
   const rows: ObjectRow[] = layout.copies.flatMap((c) => {
     const part = partOf(c.partId);
-    return part ? [{ id: c.id, name: part.modelName, partCode: part.code, n: c.n, extra: isExtra(c.n, part.quantity), thumb: thumbOf(part) }] : [];
+    return part ? [{ id: c.id, name: part.modelName, partCode: part.code, n: c.n, wanted: part.quantity, material: part.material, colourName: part.colourName, colourHex: part.colourHex, thumb: thumbOf(part) }] : [];
   });
   const draw = useCallback(
     (thumb: Thumbable) => {
@@ -928,7 +934,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
                 placed={placed}
                 trouble={trouble}
                 advice={advice}
-                colour={here.colourHex}
+                colour={colourOn(tab)}
                 nameOf={nameOf}
                 selected={picked}
                 onPick={pick}

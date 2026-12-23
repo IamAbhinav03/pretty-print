@@ -643,7 +643,7 @@ async function withTrays(cached: PrintOptions): Promise<PrintOptions> {
       const trays = await trayViewsFor(printer);
       return {
         ...entry,
-        trays: trays.map((t) => ({ tray: t.tray, label: t.label, type: t.type, profileName: t.match?.profileName ?? null, colourId: t.match?.colourId ?? null })),
+        trays: trays.map((t) => ({ tray: t.tray, label: t.label, type: t.type, profileName: t.match?.profileName ?? null, colourId: t.match?.colourId ?? null, colourHex: t.colourHex, extruder: t.extruder })),
       };
     }),
   );

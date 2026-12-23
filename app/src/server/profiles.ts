@@ -112,6 +112,7 @@ export async function trayViewsFor(printer: Printer, filaments?: ProfileRow[]): 
       type: t.type,
       colourHex: t.colour,
       colourStops: t.colours && t.colours.length > 1 ? t.colours : null,
+      extruder: typeof t.extruder === "number" ? t.extruder : null,
       infoIdx: t.infoIdx,
       match: matchTray({ type: t.type, colour: t.colour, infoIdx: t.infoIdx }, forMatch, pick ? { profileId: pick.profileId, colourId: pick.colourId } : null),
     };

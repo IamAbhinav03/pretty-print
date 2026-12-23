@@ -586,7 +586,7 @@ export type PrintOptions = Array<{
   /** False when the printer cannot say what is loaded: the builder must have a filament profile and colour picked. */
   reportsFilament: boolean;
   /** What each loaded tray matched (Bambu only), so the builder picks it and Send can warn when it changed. */
-  trays: Array<{ tray: number; label: string; type: string | null; profileName: string | null; colourId: string | null }>;
+  trays: Array<{ tray: number; label: string; type: string | null; profileName: string | null; colourId: string | null; colourHex?: string | null; extruder?: number | null }>;
 }>;
 
 /* ---------- live updates and errors ---------- */
