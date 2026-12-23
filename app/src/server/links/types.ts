@@ -23,6 +23,10 @@ export interface Link {
   /** Upload a G-code file and start printing it. remoteName is the file name the printer will report back as the job (without folder). */
   printFile(localPath: string, remoteName: string): Promise<void>;
   control(action: "pause" | "resume" | "stop"): Promise<void>;
+  /** Stop everything now: the printer's own emergency stop where it has one, else the nearest it offers. */
+  emergencyStop(): Promise<void>;
+  /** Bring the firmware back after an emergency stop (Klipper). Undefined when the printer needs no such thing. */
+  firmwareRestart?(): Promise<void>;
   /** Optional abilities: undefined when the printer cannot. */
   home?(): Promise<void>;
   jog?(axis: "x" | "y" | "z", mm: number): Promise<void>;

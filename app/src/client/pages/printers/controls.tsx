@@ -13,6 +13,8 @@ const LOOK: Record<PrinterAction, { icon: IconName; label: string; busy: string 
   pause: { icon: "pause", label: "Pause", busy: "Pausing" },
   resume: { icon: "play", label: "Resume", busy: "Resuming" },
   stop: { icon: "stop", label: "Cancel print", busy: "Cancelling" },
+  estop: { icon: "zap", label: "E-stop", busy: "Stopping" },
+  restart: { icon: "refresh", label: "Restart firmware", busy: "Restarting" },
 };
 
 /**
@@ -31,7 +33,7 @@ export function PrinterControls({
   const control = usePrinterControl();
   const toast = useToast();
   const [cancelling, setCancelling] = useState(false);
-  const shown = (printer.configured ? controlsShown(printer.live) : []).filter((action) => action !== "home");
+  const shown = (printer.configured ? controlsShown(printer.live) : []).filter((action) => action !== "home" && action !== "estop" && action !== "restart");
   if (shown.length === 0) return null;
 
   const busy = control.isPending ? control.variables?.action : null;
@@ -45,6 +47,8 @@ export function PrinterControls({
           pause: `Pausing the print on ${printer.name}.`,
           resume: `${printer.name} is carrying on.`,
           stop: `Cancelled the print on ${printer.name}.${plate ? ` ${plate} is marked as failed.` : ""}`,
+          estop: `Emergency stop sent to ${printer.name}.`,
+          restart: `Restarting the firmware on ${printer.name}.`,
         }[action],
       );
     } catch (error) {
@@ -96,5 +100,55 @@ export function PrinterControls({
         </p>
       </Dialog>
     </div>
+  );
+}
+
+/**
+ * The emergency stop, as Fluidd has it: one red button, no question asked,
+ * whatever the printer is doing. On Klipper it shuts the firmware down, so
+ * it then offers to restart it. Bambu and Prusa printers have no true
+ * emergency stop over the network: there it stops the print, heaters and
+ * motors off (Bambu) or stops the job (Prusa).
+ */
+export function EStop({ printer, size = "s", className = "" }: { printer: PrinterView; size?: "s" | "m"; className?: string }) {
+  const control = usePrinterControl();
+  const toast = useToast();
+  if (!printer.configured || printer.live?.connection !== "online") return null;
+  const down = printer.live.firmwareDown === true;
+  const action: PrinterAction = down ? "restart" : "estop";
+  const look = LOOK[action];
+  const problem = controlProblem(action, printer);
+  const run = async () => {
+    try {
+      await control.mutateAsync({ code: printer.code, action });
+      toast.say(down ? `Restarting the firmware on ${printer.name}.` : `Emergency stop sent to ${printer.name}.`);
+    } catch (error) {
+      toast.oops(error);
+    }
+  };
+  const what =
+    printer.link === "moonraker"
+      ? "Klipper's emergency stop: heaters and motors off at once. The firmware then needs a restart."
+      : printer.link === "prusalink"
+        ? "Stops the running job (PrusaLink has no true emergency stop)."
+        : "Stops the print, then turns the heaters and motors off.";
+  return (
+    <Button
+      size={size}
+      kind={down ? "plain" : "danger"}
+      icon={look.icon}
+      className={className}
+      disabled={problem !== null || control.isPending}
+      busy={control.isPending && look.busy}
+      title={problem ?? (down ? "Klipper is shut down. Restart its firmware." : `Emergency stop ${printer.name}. ${what}`)}
+      aria-label={down ? `Restart the firmware on ${printer.name}` : `Emergency stop ${printer.name}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        void run();
+      }}
+    >
+      {look.label}
+    </Button>
   );
 }

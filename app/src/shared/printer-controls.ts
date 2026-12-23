@@ -7,7 +7,7 @@ import type { PrinterState } from "./printer-state";
  * Studio or its own screen included, not only our plates.
  */
 
-export const PRINTER_ACTIONS = ["home", "pause", "resume", "stop"] as const;
+export const PRINTER_ACTIONS = ["home", "pause", "resume", "stop", "estop", "restart"] as const;
 export type PrinterAction = (typeof PRINTER_ACTIONS)[number];
 export type PrinterControlInput = { action: PrinterAction };
 
@@ -21,6 +21,9 @@ const WHEN: Record<PrinterAction, readonly string[]> = {
   pause: PRINTING_STATES,
   resume: ["PAUSE"],
   stop: [...PRINTING_STATES, "PAUSE"],
+  // An emergency stop works whatever the printer is doing.
+  estop: [],
+  restart: [],
 };
 
 export const DEVELOPER_MODE_OFF =
@@ -32,6 +35,8 @@ export function controlProblem(action: PrinterAction, printer: { configured: boo
   if (!printer.configured) return "Set the printer up first.";
   if (!live || live.connection !== "online") return "The printer is not connected right now.";
   if (live.commandsAllowed === false) return DEVELOPER_MODE_OFF;
+  if (action === "estop") return null;
+  if (action === "restart") return live.firmwareDown ? null : "The firmware is running.";
   const state = live.gcodeState ?? "IDLE";
   if (WHEN[action].includes(state)) return null;
   switch (action) {

@@ -76,6 +76,8 @@ describe("moonrakerState", () => {
     });
     expect(s.gcodeState).toBe("FAILED");
     expect(s.error).toBe("Lost communication with MCU");
+    expect(s.firmwareDown).toBe(true);
+    expect(moonrakerState(idle).firmwareDown).toBe(false);
     expect(
       moonrakerState({ ...idle, webhooks: { state: "startup" } }).gcodeState,
     ).toBe("PREPARE");

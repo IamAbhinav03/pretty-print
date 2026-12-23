@@ -17,7 +17,7 @@ import { mm } from "@shared/nozzles";
 
 import { ArtFloor, PrinterArt } from "../printers/art";
 import { LiveCamera } from "../printers/camera";
-import { PrinterControls } from "../printers/controls";
+import { EStop, PrinterControls } from "../printers/controls";
 import { Help } from "../printers/help";
 import { nozzleMismatch } from "../printers/nozzle-words";
 import { JobSection } from "../printers/job";
@@ -100,7 +100,10 @@ function Printer({ printer }: { printer: PrinterView }) {
             </div>
             <div className="flex flex-col items-end gap-2">
               <PrinterTag printer={printer} />
-              <SyncButton printers={[printer]} label="Sync now" />
+              <div className="flex items-center gap-2">
+                <EStop printer={printer} />
+                <SyncButton printers={[printer]} label="Sync now" />
+              </div>
             </div>
           </header>
 

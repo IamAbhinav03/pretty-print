@@ -278,6 +278,7 @@ export function moonrakerState(
   const out: PrinterState = {
     ...base,
     gcodeState,
+    firmwareDown: wh.state === "shutdown" || wh.state === "error",
     error,
     percent: progress === null ? null : Math.round(100 * progress),
     remainingMinutes:
@@ -512,6 +513,12 @@ export class MoonrakerLink implements Link {
       }
       if (msg.method === "notify_status_update" && isObject(msg.params?.[0]))
         this.apply(msg.params[0]);
+      // After an emergency stop Klipper shuts down; a firmware restart drops every subscription, so ask again once it is ready.
+      else if (msg.method === "notify_klippy_shutdown")
+        this.apply({ webhooks: { state: "shutdown", state_message: "Emergency stop: the firmware is shut down. Restart it to carry on." } });
+      else if (msg.method === "notify_klippy_disconnected")
+        this.apply({ webhooks: { state: "startup" } });
+      else if (msg.method === "notify_klippy_ready") void this.subscribe();
     });
     ws.addEventListener("close", () => {
       if (this.socket !== ws) return;
@@ -611,6 +618,15 @@ export class MoonrakerLink implements Link {
     await this.http(`/printer/print/${action === "stop" ? "cancel" : action}`, {
       method: "POST",
     });
+  }
+
+  /** Klipper's M112: heaters and motors off at once; the firmware then waits for a restart. */
+  async emergencyStop() {
+    await this.http("/printer/emergency_stop", { method: "POST" });
+  }
+
+  async firmwareRestart() {
+    await this.http("/printer/firmware_restart", { method: "POST" });
   }
 
   private gcode(lines: string[]) {

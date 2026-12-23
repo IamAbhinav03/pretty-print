@@ -78,3 +78,23 @@ describe("controlsShown", () => {
     expect(controlProblem("pause", { configured: true, live: state })).toBe(DEVELOPER_MODE_OFF);
   });
 });
+
+describe("emergency stop", () => {
+  it("is allowed in every state while online, and refused when offline or not set up", () => {
+    for (const state of ["IDLE", "RUNNING", "PAUSE", "PREPARE", "FAILED", "SLICING", null]) {
+      expect(controlProblem("estop", { configured: true, live: live(state) })).toBeNull();
+    }
+    expect(controlProblem("estop", { configured: true, live: live("RUNNING", { connection: "offline" }) })).not.toBeNull();
+    expect(controlProblem("estop", { configured: false, live: live("RUNNING") })).not.toBeNull();
+    expect(controlProblem("estop", { configured: true, live: live("RUNNING", { commandsAllowed: false }) })).toBe(DEVELOPER_MODE_OFF);
+  });
+
+  it("offers a firmware restart only once the firmware is down", () => {
+    expect(controlProblem("restart", { configured: true, live: live("FAILED", { firmwareDown: true }) })).toBeNull();
+    expect(controlProblem("restart", { configured: true, live: live("IDLE") })).not.toBeNull();
+  });
+
+  it("never shows up among the print controls", () => {
+    for (const state of ["IDLE", "RUNNING", "PAUSE"]) expect(controlsShown(live(state))).not.toContain("estop");
+  });
+});

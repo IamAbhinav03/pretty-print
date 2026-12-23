@@ -86,6 +86,8 @@ export type PrinterState = {
   homed?: { x: boolean; y: boolean; z: boolean } | null;
   /** Each toolhead of a Klipper printer with several (the Snapmaker U1), with the filament loaded in it when known. */
   toolheads?: ToolheadReading[];
+  /** Klipper has shut down (after an emergency stop, or an error) and needs a firmware restart. */
+  firmwareDown?: boolean;
   trays: AmsTray[];
   /** Tray feeding now, as an ams_mapping index, or null. */
   trayNow: number | null;

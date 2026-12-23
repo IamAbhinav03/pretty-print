@@ -158,3 +158,19 @@ export async function sendCommand(link: PrinterLink, action: "pause" | "resume" 
   const ack = await link.command(action, { param: "" });
   if (ack && !ackSucceeded(ack)) throw ackError(ack, action);
 }
+
+/**
+ * Bambu printers have no emergency stop over the LAN, so the nearest: stop
+ * whatever is printing, then every heater and the motors off.
+ */
+export async function emergencyStop(link: PrinterLink) {
+  if (link.state.commandsAllowed === false) throw new Error(DEV_MODE_HELP);
+  const state = link.state.gcodeState ?? "IDLE";
+  if (["RUNNING", "PREPARE", "PAUSE", "SLICING"].includes(state)) {
+    const ack = await link.command("stop", { param: "" });
+    if (ack && !ackSucceeded(ack)) throw ackError(ack, "stop");
+  }
+  const heads = (link.state.nozzles ?? []).length >= 2 ? "M104 S0 T0\nM104 S0 T1\n" : "M104 S0\n";
+  const ack = await link.command("gcode_line", { param: `${heads}M140 S0\nM18\n` });
+  if (ack && !ackSucceeded(ack)) throw ackError(ack, "turn the heaters off");
+}

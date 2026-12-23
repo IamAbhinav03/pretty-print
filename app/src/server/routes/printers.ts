@@ -17,7 +17,7 @@ import {
   syncPrinterLinks,
   type OtherLink,
 } from "@server/bambu/monitor";
-import { sendCommand } from "@server/bambu/send";
+import { emergencyStop as bambuEmergencyStop, sendCommand } from "@server/bambu/send";
 import { recheckPrinter } from "@server/bambu/tracker";
 import { ToolheadBody, goHome, moveToolhead } from "@server/bambu/toolhead";
 import { db } from "@server/db";
@@ -892,8 +892,16 @@ export const printerRoutes = new Hono()
         problem ?? "The printer is not connected right now.",
       );
     const subtask = link.state.subtask;
+    const wasPrinting = ["RUNNING", "PREPARE", "PAUSE"].includes(link.state.gcodeState ?? "");
     try {
-      if (link.kind === "bambu") {
+      if (action === "estop") {
+        if (link.kind === "bambu") await bambuEmergencyStop(link);
+        else await link.emergencyStop();
+      } else if (action === "restart") {
+        if (link.kind === "bambu" || !link.firmwareRestart)
+          throw new HttpError(409, `${printer.name} has no firmware to restart from here.`);
+        await link.firmwareRestart();
+      } else if (link.kind === "bambu") {
         if (action === "home") await goHome(link);
         else await sendCommand(link, action);
       } else if (action === "home") {
@@ -911,7 +919,7 @@ export const printerRoutes = new Hono()
     // Some printers say little after a command: ask for the whole picture once it has settled.
     setTimeout(() => link.sync(), 3000);
     const plate =
-      action === "stop" ? await markStoppedPlate(printer.id, subtask) : null;
+      action === "stop" || (action === "estop" && wasPrinting) ? await markStoppedPlate(printer.id, subtask) : null;
     return c.json({ ok: true, plate });
   })
 

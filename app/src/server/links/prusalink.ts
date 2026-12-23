@@ -179,6 +179,12 @@ export class PrusaLinkLink implements Link {
     if (!res.ok) this.fail(res);
   }
 
+  /** PrusaLink has no emergency stop: the nearest is stopping the job, which also lets the heaters cool. */
+  async emergencyStop() {
+    if (this.jobId === null) throw new Error("Nothing is running, and PrusaLink has no emergency stop. Use the reset button on the printer.");
+    await this.control("stop");
+  }
+
   async camera() {
     return this.config.cameraUrl ? { kind: "rtsp" as const, url: this.config.cameraUrl } : null;
   }

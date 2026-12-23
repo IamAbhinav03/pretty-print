@@ -7,6 +7,7 @@ import type { PrinterView } from "@shared/api";
 
 import { ArtFloor, PrinterArt } from "./art";
 import { usePrinterMenu } from "./printer-menu";
+import { EStop } from "./controls";
 import { SetUp } from "./set-up";
 import { SyncButton } from "./sync-button";
 import { PrinterTag, drawingOf } from "./status";
@@ -39,7 +40,10 @@ export function PrinterCard({ printer }: { printer: PrinterView }) {
         <div className="flex flex-none flex-col items-end gap-2">
           <PrinterTag printer={printer} />
           {/* Above the card's own link, so it syncs rather than opens. */}
-          <SyncButton printers={[printer]} className="relative z-10" />
+          <div className="relative z-10 flex items-center gap-1.5">
+            <EStop printer={printer} />
+            <SyncButton printers={[printer]} />
+          </div>
         </div>
       </div>
       <SetUp printer={printer} open={settingUp} onClose={() => setSettingUp(false)} />
