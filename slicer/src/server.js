@@ -354,6 +354,36 @@ async function slicePlate(body, job) {
   }
 }
 
+/** The space arranging leaves between objects, in mm (the CLIs' own is about 2): room for brims and the nozzle. */
+const ARRANGE_GAP = Number(process.env.ARRANGE_GAP ?? 6);
+
+/**
+ * The matrix for arranging an object with `gap` mm round it: its footprint stretched about its own middle,
+ * X and Y each by enough to add the gap, Z left alone. The arranger packs these; the real one takes the same move.
+ */
+function padded(mesh, m, gap) {
+  if (gap <= 0) return m;
+  const min = [Infinity, Infinity];
+  const max = [-Infinity, -Infinity];
+  const v = mesh.vertices;
+  for (let k = 0; k < v.length; k += 3) {
+    const x = m[0] * v[k] + m[4] * v[k + 1] + m[8] * v[k + 2] + m[12];
+    const y = m[1] * v[k] + m[5] * v[k + 1] + m[9] * v[k + 2] + m[13];
+    if (x < min[0]) min[0] = x;
+    if (y < min[1]) min[1] = y;
+    if (x > max[0]) max[0] = x;
+    if (y > max[1]) max[1] = y;
+  }
+  const scale = [0, 1].map((a) => { const size = max[a] - min[a]; return size > 0.01 ? (size + gap) / size : 1; });
+  const mid = [0, 1].map((a) => (min[a] + max[a]) / 2);
+  const out = m.slice();
+  // World X and Y rows of every column, scaled about the middle (the last column carries the position).
+  for (let col = 0; col < 4; col++) {
+    for (const a of [0, 1]) out[col * 4 + a] = m[col * 4 + a] * scale[a] + (col === 3 ? mid[a] * (1 - scale[a]) : 0);
+  }
+  return out;
+}
+
 /**
  * A process and filament the CLI accepts with this machine, for arranging only: the ones asked for when they
  * fit it, else the machine's own defaults, else its first PLA (any filament at all). A P2S filament on a U1, or
@@ -388,6 +418,8 @@ async function arrangePlate(body) {
   const engine = engineOf(body);
 
   const fit = arrangeProfiles(body.machine, body.process, body.filament, engine);
+  // The CLIs leave about 2 mm between objects, with no setting for it: each goes in a little bigger instead.
+  const gap = Number.isFinite(body.gap) ? Math.max(0, Math.min(50, body.gap)) : ARRANGE_GAP;
   const work = path.join(WORK_DIR, `arrange-${crypto.randomUUID()}`);
   fs.mkdirSync(work, { recursive: true });
   try {
@@ -400,7 +432,7 @@ async function arrangePlate(body) {
       if (!fs.existsSync(input)) throw Object.assign(new Error(`Model ${i + 1} not found`), { status: 404 });
       // The file as it is, not refined for painting: arranging only needs its shape.
       if (!meshes.has(input)) meshes.set(input, readMesh(input));
-      return { mesh: meshes.get(input), name: `o${i}`, transform: o.matrix, filament: 1 };
+      return { mesh: meshes.get(input), name: `o${i}`, transform: padded(meshes.get(input), o.matrix, gap), filament: 1 };
     });
     const input = path.join(work, "arrange-input.3mf");
     fs.writeFileSync(input, writePlate3mf(plateObjects));
@@ -434,7 +466,8 @@ async function arrangePlate(body) {
       // Where its vertices were sent, to compare with where they came back.
       const mesh = plateObjects[i].mesh;
       const before = new Float64Array(mesh.vertices.length);
-      const m = o.matrix;
+      // The bigger one, as it was sent: its move is the real object's too (the same middle, the same turn).
+      const m = plateObjects[i].transform;
       for (let k = 0; k < before.length; k += 3) {
         const [x, y, z] = [mesh.vertices[k], mesh.vertices[k + 1], mesh.vertices[k + 2]];
         before[k] = m[0] * x + m[4] * y + m[8] * z + m[12];
