@@ -95,8 +95,11 @@ export default function History() {
     <Page title="History" lead="Every print on every printer, from the portal or started on the printer." scene="prints" wide>
       {!(history.error && !history.data) && <HistoryStatsSection query={statsQuery} />}
 
-      {/* Search and filters sit right above the table they filter (they still shape the stats above too). */}
-      <div ref={top} className="scroll-mt-6" />
+      {/* A clear break between the charts and the list, then search and filters right above the table (they still shape the stats too). */}
+      <div ref={top} className="mt-2 flex scroll-mt-6 items-center gap-3 border-t-2 border-ink/80 pt-5">
+        <h2 className="m-0 text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-faint">Every print</h2>
+        <span className="tnum text-[0.84rem] text-quiet">{history.data ? `${history.data.total}` : ""}</span>
+      </div>
       <Toolbar params={params} text={text} onText={setText} set={(patch) => set(patch)} filtered={filtered} onClear={clearFilters} firstStartedAt={history.data?.firstStartedAt} />
 
       {history.error && !history.data ? (
