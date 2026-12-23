@@ -3,6 +3,7 @@ import { serve } from "@hono/node-server";
 import { app, zitadel } from "@server/app";
 import { onPrinterState, syncPrinterLinks } from "@server/bambu/monitor";
 import { startTracker } from "@server/bambu/tracker";
+import { startRecorder } from "@server/history/recorder";
 import { ZitadelDown } from "@server/auth/zitadel";
 import { migrateAndSeed } from "@server/db/migrate";
 import { announce } from "@server/events";
@@ -55,6 +56,7 @@ if (process.env.SEED_DEMO === "1") {
 }
 
 startTracker();
+await startRecorder();
 onPrinterState(() => announce("printers"));
 startTempHistory();
 await syncPrinterLinks().catch((error) => console.error("[printers] could not start links:", error));

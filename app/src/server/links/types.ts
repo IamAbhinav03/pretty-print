@@ -30,6 +30,8 @@ export interface Link {
   tempHistory?(): Promise<TempSample[]>;
   /** Bring the firmware back after an emergency stop (Klipper). Undefined when the printer needs no such thing. */
   firmwareRestart?(): Promise<void>;
+  /** A short read-only GET of the printer's own HTTP API (for the print history's details); null when it does not answer. */
+  getJson?(path: string): Promise<unknown | null>;
   /** Optional abilities: undefined when the printer cannot. */
   home?(): Promise<void>;
   jog?(axis: "x" | "y" | "z", mm: number): Promise<void>;

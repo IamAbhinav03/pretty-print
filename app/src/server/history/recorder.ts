@@ -1,0 +1,212 @@
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+
+import { db } from "@server/db";
+import { plates, printRuns, printers, type PrintRun } from "@server/db/schema";
+import { announce } from "@server/events";
+import { getLink, onPrinterState } from "@server/links/monitor";
+import { endedOf } from "@server/printer-jobs";
+import type { RunFilament } from "@shared/history";
+import type { PrinterState } from "@shared/printer-state";
+
+import { bambuSliceInfo, gramsFromHistory, parseMoonrakerMetadata, parsePrusaJob, type RunDetails } from "./details";
+import { decide, filamentsFromState, pickPlate, type OpenRun, type RunAction, type RunProgress } from "./runs";
+
+/**
+ * Writes the print history: follows every printer's reports (the same stream
+ * the plate tracker reads), keeps one open run per printer, and fills in
+ * what the printer itself can say about a print the portal did not send.
+ */
+
+/** A run's progress is written at most this often; status changes always are. */
+const WRITE_EVERY_MS = 10_000;
+/** Moonraker writes its history entry a moment after the print ends. */
+const HISTORY_DELAY_MS = 3_000;
+
+/** The open run on each printer, as of the latest report (not always written yet). */
+const open = new Map<string, OpenRun>();
+const lastWrite = new Map<string, number>();
+
+const toOpen = (row: PrintRun): OpenRun => ({
+  id: row.id,
+  subtask: String(row.reported.subtask ?? row.file ?? row.name),
+  status: row.status === "paused" ? "paused" : "printing",
+  percent: row.percent,
+  layer: row.layer,
+  totalLayers: row.totalLayers,
+  remainingMinutes: row.remainingMinutes,
+});
+
+export async function startRecorder() {
+  try {
+    await backfillOnce();
+    // A restart in the middle of a print: pick the runs up again rather than open new ones.
+    const rows = await db.select().from(printRuns).where(isNull(printRuns.endedAt)).orderBy(desc(printRuns.startedAt));
+    const stale: string[] = [];
+    for (const row of rows) {
+      if (open.has(row.printerId)) stale.push(row.id);
+      else open.set(row.printerId, toOpen(row));
+    }
+    if (stale.length) await db.update(printRuns).set({ status: "cancelled", endedAt: new Date(), error: null }).where(inArray(printRuns.id, stale));
+  } catch (error) {
+    console.error("[history] could not start:", error);
+  }
+
+  const queue = new Map<string, Promise<void>>();
+  onPrinterState((printerId, state) => {
+    // Cheap exits before queueing: most reports change nothing.
+    if (state.connection !== "online" || !state.gcodeState) return;
+    if (decide(open.get(printerId) ?? null, state).length === 0) return;
+    const next = (queue.get(printerId) ?? Promise.resolve()).then(() => handle(printerId, state)).catch((error) => console.error(`[history] printer ${printerId}:`, error));
+    queue.set(printerId, next);
+  });
+}
+
+async function handle(printerId: string, state: PrinterState) {
+  for (const action of decide(open.get(printerId) ?? null, state)) {
+    if (action.kind === "open") await openRun(printerId, state, action);
+    else if (action.kind === "update") await updateRun(printerId, action);
+    else await closeRun(printerId, action);
+  }
+}
+
+const progressSet = (p: RunProgress) => ({ status: p.status, percent: p.percent, layer: p.layer, totalLayers: p.totalLayers, remainingMinutes: p.remainingMinutes });
+
+async function openRun(printerId: string, state: PrinterState, action: Extract<RunAction, { kind: "open" }>) {
+  const subtask = action.subtask;
+  const candidates = await db.select().from(plates).where(and(eq(plates.printerId, printerId), eq(plates.taskName, subtask)));
+  const plate = pickPlate(candidates, subtask);
+  const kind = getLink(printerId)?.kind;
+  const filaments: RunFilament[] = plate ? [{ type: plate.material, colourHex: plate.colourHex.toLowerCase(), grams: plate.grams }] : filamentsFromState(kind, state);
+  const [row] = await db
+    .insert(printRuns)
+    .values({
+      printerId,
+      plateId: plate?.id ?? null,
+      source: plate ? "portal" : "printer",
+      name: plate?.name ?? subtask,
+      file: subtask,
+      ...progressSet(action.progress),
+      filaments,
+      gramsEstimated: plate?.grams ?? null,
+      reported: { subtask },
+    })
+    .returning();
+  open.set(printerId, { id: row!.id, subtask, ...action.progress });
+  lastWrite.set(printerId, Date.now());
+  announce("history");
+  console.log(`[history] ${row!.source} run started on ${printerId}: ${row!.name}`);
+  void enrichOpen(row!).catch(() => {});
+}
+
+async function updateRun(printerId: string, action: Extract<RunAction, { kind: "update" }>) {
+  const was = open.get(printerId)!;
+  open.set(printerId, { ...was, ...action.progress });
+  if (!action.statusChanged && Date.now() - (lastWrite.get(printerId) ?? 0) < WRITE_EVERY_MS) return;
+  lastWrite.set(printerId, Date.now());
+  await db.update(printRuns).set(progressSet(action.progress)).where(eq(printRuns.id, was.id));
+  announce("history");
+}
+
+async function closeRun(printerId: string, action: Extract<RunAction, { kind: "close" }>) {
+  const was = open.get(printerId)!;
+  open.delete(printerId);
+  lastWrite.delete(printerId);
+  const [row] = await db
+    .update(printRuns)
+    .set({ ...progressSet(action.progress), status: action.status, error: action.error, endedAt: new Date() })
+    .where(eq(printRuns.id, was.id))
+    .returning();
+  announce("history");
+  if (row) {
+    console.log(`[history] run ${row.name} on ${printerId}: ${action.status}`);
+    void enrichClose(row, printerId).catch(() => {});
+  }
+}
+
+/** Merge details into a run: what the file tells fills in outside runs; portal runs keep what the plate said. */
+async function applyDetails(run: PrintRun, details: RunDetails, extraReported: Record<string, unknown> = {}) {
+  const outside = run.source === "printer";
+  const set: Partial<typeof printRuns.$inferInsert> = {};
+  if (details.file) set.file = details.file;
+  if (outside && details.filaments?.length) set.filaments = details.filaments;
+  if (outside && details.gramsEstimated != null) set.gramsEstimated = details.gramsEstimated;
+  const reported = { ...extraReported, details: details.raw };
+  await db
+    .update(printRuns)
+    .set({ ...set, reported: sql`${printRuns.reported} || ${JSON.stringify(reported)}::jsonb` })
+    .where(eq(printRuns.id, run.id));
+  announce("history");
+}
+
+/** Best-effort, never throws out: the printer's own word about the file and its filament. */
+async function enrichOpen(run: PrintRun) {
+  const link = getLink(run.printerId);
+  if (!link) return;
+  if (link.kind === "moonraker" && link.getJson) {
+    const stats = (await link.getJson("/printer/objects/query?print_stats")) as any;
+    const filename = stats?.result?.status?.print_stats?.filename;
+    if (typeof filename !== "string" || !filename) return;
+    const details = parseMoonrakerMetadata(await link.getJson(`/server/files/metadata?filename=${encodeURIComponent(filename)}`));
+    await applyDetails(run, { ...(details ?? { raw: {} }), file: filename }, { moonrakerFile: filename });
+  } else if (link.kind === "prusalink" && link.getJson) {
+    const details = parsePrusaJob(await link.getJson("/api/v1/job"));
+    if (details) await applyDetails(run, details);
+  } else if (link.kind === "bambu" && run.source === "printer") {
+    const [printer] = await db.select({ host: printers.host, accessCode: printers.accessCode }).from(printers).where(eq(printers.id, run.printerId));
+    if (!printer?.host || !printer.accessCode) return;
+    const details = await bambuSliceInfo(printer.host, printer.accessCode, String(run.reported.subtask ?? run.name));
+    if (details) await applyDetails(run, details);
+  }
+}
+
+/** Klipper's history knows how much filament a print really pulled. */
+async function enrichClose(run: PrintRun, printerId: string) {
+  const link = getLink(printerId);
+  if (link?.kind !== "moonraker" || !link.getJson) return;
+  const [fresh] = await db.select().from(printRuns).where(eq(printRuns.id, run.id));
+  const file = typeof fresh?.reported.moonrakerFile === "string" ? fresh.reported.moonrakerFile : null;
+  if (!fresh || !file) return;
+  await new Promise((r) => setTimeout(r, HISTORY_DELAY_MS));
+  const raw = (fresh.reported.details ?? {}) as Record<string, unknown>;
+  const weightTotal = typeof raw.filament_weight_total === "number" ? raw.filament_weight_total : null;
+  const lengthTotal = typeof raw.filament_total === "number" ? raw.filament_total : null;
+  const { grams, usedMm } = gramsFromHistory(await link.getJson("/server/history/list?limit=5"), file, { weightTotal, lengthTotal });
+  if (usedMm === null) return;
+  await db
+    .update(printRuns)
+    .set({ gramsUsed: grams, reported: sql`${printRuns.reported} || ${JSON.stringify({ filamentUsedMm: usedMm })}::jsonb` })
+    .where(eq(printRuns.id, run.id));
+  announce("history");
+}
+
+/** The portal's own past prints, once, the first time there is a history table to put them in. */
+async function backfillOnce() {
+  const [any] = await db.select({ id: printRuns.id }).from(printRuns).limit(1);
+  if (any) return;
+  const old = await db
+    .select()
+    .from(plates)
+    .where(and(inArray(plates.status, ["printed", "failed", "cancelled"]), isNotNull(plates.sentAt)));
+  if (!old.length) return;
+  await db.insert(printRuns).values(
+    old.map((p) => {
+      const ended = endedOf(p.status, p.printError) ?? "failed";
+      return {
+        printerId: p.printerId,
+        plateId: p.id,
+        source: "portal" as const,
+        name: p.name,
+        file: p.taskName,
+        status: ended,
+        percent: ended === "printed" ? 100 : null,
+        filaments: [{ type: p.material, colourHex: p.colourHex.toLowerCase(), grams: p.grams }],
+        gramsEstimated: p.grams,
+        error: ended === "failed" ? p.printError : null,
+        reported: { subtask: p.taskName, backfilled: true },
+        startedAt: p.sentAt!,
+        endedAt: p.finishedAt ?? p.updatedAt,
+      };
+    }),
+  );
+  console.log(`[history] added ${old.length} earlier portal prints`);
+}

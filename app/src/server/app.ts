@@ -13,6 +13,7 @@ import { Zitadel } from "@server/auth/zitadel";
 import { db } from "@server/db";
 import { onAnnounce } from "@server/events";
 import { HttpError, currentUser, signedIn } from "@server/http";
+import { historyRoutes } from "@server/routes/history";
 import { jobRoutes } from "@server/routes/jobs";
 import { partRoutes } from "@server/routes/parts";
 import { plateRoutes } from "@server/routes/plates";
@@ -67,6 +68,7 @@ const api = new Hono()
   .route("/uploads", uploadRoutes)
   .route("/plates", plateRoutes)
   .route("/printers", printerRoutes)
+  .route("/history", historyRoutes)
 
   /**
    * Live updates: one "changed" event naming the topic each time something

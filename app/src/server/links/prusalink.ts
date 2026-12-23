@@ -148,6 +148,16 @@ export class PrusaLinkLink implements Link {
     }
   }
 
+  /** A quick read for the print history; null on any trouble. */
+  async getJson(path: string): Promise<unknown | null> {
+    try {
+      const res = await this.request("GET", path);
+      return res.ok && res.status !== 204 ? await res.json() : null;
+    } catch {
+      return null;
+    }
+  }
+
   private fail(res: Response): never {
     if (res.status === 401 || res.status === 403) throw new Error(BAD_PASSWORD);
     throw new Error(`The printer refused (${res.status}). Is it free to print?`);

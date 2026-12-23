@@ -3,6 +3,7 @@ import { boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, real, text
 // Relative, not "@shared/": drizzle-kit loads this file without the app's aliases.
 import type { SendInput } from "../../shared/api";
 import type { PrinterBed } from "../../shared/geometry/printers";
+import type { RunFilament, RunStatus } from "../../shared/history";
 import type { PrinterLook } from "../../shared/printer-look";
 import type { PrintSettings } from "../../shared/print-settings";
 import { JOB_STATES, PLATE_STATUSES } from "../../shared/status";
@@ -283,7 +284,41 @@ export const plateObjects = pgTable(
   (t) => [uniqueIndex("plate_objects_plate_n").on(t.plateId, t.n), index("plate_objects_part").on(t.partId)],
 );
 
+/**
+ * One print on a printer, sent from the portal or started on the printer
+ * itself (the admin-only history). reported.subtask is the printer's name for
+ * the job, which is how its reports find the open run again.
+ */
+export const printRuns = pgTable(
+  "print_runs",
+  {
+    id: id(),
+    printerId: uuid("printer_id")
+      .notNull()
+      .references(() => printers.id),
+    plateId: uuid("plate_id").references(() => plates.id, { onDelete: "set null" }),
+    source: text("source").$type<"portal" | "printer">().notNull(),
+    name: text("name").notNull(),
+    file: text("file"),
+    status: text("status").$type<RunStatus>().notNull(),
+    percent: integer("percent"),
+    layer: integer("layer"),
+    totalLayers: integer("total_layers"),
+    remainingMinutes: integer("remaining_minutes"),
+    filaments: jsonb("filaments").$type<RunFilament[]>().notNull().default([]),
+    gramsEstimated: real("grams_estimated"),
+    gramsUsed: real("grams_used"),
+    error: text("error"),
+    reported: jsonb("reported").$type<Record<string, unknown>>().notNull().default({}),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    updatedAt: updated(),
+  },
+  (t) => [index("print_runs_started").on(t.startedAt.desc()), index("print_runs_printer_ended").on(t.printerId, t.endedAt)],
+);
+
 export type User = typeof users.$inferSelect;
+export type PrintRun = typeof printRuns.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 export type Printer = typeof printers.$inferSelect;
 export type Job = typeof jobs.$inferSelect;

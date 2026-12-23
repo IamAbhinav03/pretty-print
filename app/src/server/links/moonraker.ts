@@ -575,6 +575,16 @@ export class MoonrakerLink implements Link {
     });
   }
 
+  /** A quick read for the print history; null on any trouble. */
+  async getJson(path: string): Promise<unknown | null> {
+    try {
+      const res = await fetch(`${this.base}${path}`, { headers: this.headers(), signal: AbortSignal.timeout(4000) });
+      return res.ok ? await res.json() : null;
+    } catch {
+      return null;
+    }
+  }
+
   private async http(path: string, init: RequestInit = {}) {
     let res: Response;
     try {

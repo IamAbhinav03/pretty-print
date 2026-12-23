@@ -71,6 +71,13 @@
       "when": 1798029265576,
       "tag": "0009_sharp_monster_badoon",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798029896244,
+      "tag": "0010_hard_nebula",
+      "breakpoints": true
     }
   ]
 }
