@@ -302,7 +302,8 @@ function SendAnyTime({ plate }: { plate: PlateDetail }) {
 
   return (
     <>
-      <Button icon="send" disabled={Boolean(blocked)} title={blocked ?? undefined} onClick={() => setOpen(true)}>
+      {/* A failed plate's next step is printing it again: the yellow main button, as on a ready plate. */}
+      <Button kind={plate.status === "failed" ? "main" : "plain"} icon="send" disabled={Boolean(blocked)} title={blocked ?? undefined} onClick={() => setOpen(true)}>
         Send to print
       </Button>
       {sliced ? (
