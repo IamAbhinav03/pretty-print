@@ -41,7 +41,7 @@ export const zitadel = authConfig ? new Zitadel(authConfig) : null;
 export const signInMode: SignInMode["mode"] = zitadel ? "zitadel" : "pick";
 
 const signInRoutes = zitadel
-  ? new Hono().route("/session", zitadelSessionRoutes(zitadel))
+  ? new Hono().route("/session", zitadelSessionRoutes(zitadel, authConfig!.googleIdpId ? { idpId: authConfig!.googleIdpId, appUrl: authConfig!.appUrl } : null))
   : new Hono().route("/accounts", accountRoutes).route("/session", sessionRoutes);
 
 const limiter = rateLimit(currentUser);
@@ -56,7 +56,7 @@ const api = new Hono()
     return c.json({ app: "ok", database: ok ? "ok" : "down", slicer: slicer.status === "fulfilled" ? slicer.value : { ok: false } }, ok ? 200 : 503);
   })
 
-  .get("/session/mode", (c) => c.json({ mode: signInMode } satisfies SignInMode))
+  .get("/session/mode", (c) => c.json({ mode: signInMode, google: Boolean(authConfig?.googleIdpId) } satisfies SignInMode))
   .route("/", signInRoutes)
 
   // Everything below needs someone signed in; only the sign-in routes above and /health are open.

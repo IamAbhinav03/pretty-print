@@ -79,6 +79,34 @@ describe("the Zitadel client", () => {
     expect(await z2.findByEmail("ada@example.org")).toBeNull();
   });
 
+  it("reads Google's answer, with the userinfo at the top or under User", async () => {
+    const userinfo = { email: "Ada@Example.org", email_verified: true, given_name: "Ada", family_name: "Lovelace" };
+    for (const raw of [userinfo, { User: userinfo }]) {
+      const { calls, fetcher } = fakeZitadel({ "POST /v2/idp_intents/i1": () => [200, { idpInformation: { userId: "g-1", userName: "ada@example.org", rawInformation: raw } }] });
+      expect(await new Zitadel(config, fetcher).idpIntent("i1", "tok")).toEqual({
+        userId: null,
+        idpUserId: "g-1",
+        idpUserName: "ada@example.org",
+        email: "ada@example.org",
+        emailVerified: true,
+        givenName: "Ada",
+        familyName: "Lovelace",
+      });
+      expect(calls[0]!.body).toEqual({ idpIntentToken: "tok" });
+    }
+  });
+
+  it("signs in with the provider's word, and reads it back", async () => {
+    const { calls, fetcher } = fakeZitadel({
+      "POST /v2/sessions": () => [201, { sessionId: "s1", sessionToken: "t1" }],
+      "GET /v2/sessions/s1": () => [200, { session: { factors: { user: { id: "u1" }, intent: { verifiedAt: "2026-12-23T00:00:00Z" } } } }],
+    });
+    const z = new Zitadel(config, fetcher);
+    await z.checkIdpIntent("u1", "i1", "tok");
+    expect(calls[0]!.body).toEqual({ checks: { user: { userId: "u1" }, idpIntent: { idpIntentId: "i1", idpIntentToken: "tok" } } });
+    expect(await z.factors("s1")).toMatchObject({ userId: "u1", idp: true, password: false });
+  });
+
   it("points reset links at this site, never at a request's Host", async () => {
     const { calls, fetcher } = fakeZitadel({ "POST /v2/users/u1/password_reset": () => [200, {}] });
     await new Zitadel(config, fetcher).sendPasswordReset("u1");
@@ -125,7 +153,9 @@ describe("an install with Zitadel set up", () => {
 
   it("says so, and has no account list or pick-an-account route", async () => {
     expect(mode).toBe("zitadel");
-    expect(await (await app.request("/api/session/mode")).json()).toEqual({ mode: "zitadel" });
+    expect(await (await app.request("/api/session/mode")).json()).toEqual({ mode: "zitadel", google: false });
+    // No Google identity provider set: its routes are not there.
+    expect((await app.request("/api/session/google", { headers: { host: "localhost" } })).status).toBe(404);
     expect((await app.request("/api/accounts")).status).toBe(401);
     const pick = await post("/session", { user: "U-ABCD" });
     expect(pick.status).not.toBe(201);
@@ -180,5 +210,54 @@ describe("an install with Zitadel set up", () => {
   it("answers ok to forgot-password whether or not the email has an account", async () => {
     expect((await post("/session/forgot", { email: "ada@example.org" })).status).toBe(200);
     expect((await post("/session/forgot", { email: "who@example.org" })).status).toBe(200);
+  });
+});
+
+describe("Sign in with Google", () => {
+  let app: typeof import("@server/app")["app"];
+  const saved = { ...process.env };
+  let started: any = null;
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL ??= "postgresql://nobody:nobody@127.0.0.1:1/none";
+    Object.assign(process.env, FULL, { ZITADEL_GOOGLE_IDP_ID: "idp-google" });
+    const { fetcher } = fakeZitadel({
+      "POST /v2/idp_intents": (b) => {
+        started = b;
+        return [200, { authUrl: "https://accounts.google.com/o/oauth2/auth?x=1" }];
+      },
+    });
+    vi.stubGlobal("fetch", fetcher);
+    vi.resetModules();
+    app = (await import("@server/app")).app;
+  });
+
+  afterAll(() => {
+    vi.unstubAllGlobals();
+    process.env = saved;
+    vi.resetModules();
+  });
+
+  const get = (path: string, cookie?: string) => app.request(`/api${path}`, { headers: { host: "localhost", ...(cookie ? { cookie } : {}) } });
+
+  it("is offered on the sign-in page", async () => {
+    expect(await (await get("/session/mode")).json()).toEqual({ mode: "zitadel", google: true });
+  });
+
+  it("goes to Google with this site's own way back, and marks the browser", async () => {
+    const res = await get("/session/google?next=/printers");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("https://accounts.google.com/o/oauth2/auth?x=1");
+    expect(res.headers.get("set-cookie")).toMatch(/pp_google=.+HttpOnly/i);
+    expect(started).toEqual({
+      idpId: "idp-google",
+      urls: { successUrl: "https://print.example/api/session/google/back", failureUrl: "https://print.example/sign-in?google=failed" },
+    });
+  });
+
+  it("refuses a way back it did not start (a link from someone else)", async () => {
+    const res = await get("/session/google/back?id=i1&token=t1&user=u1");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("https://print.example/sign-in?google=again");
   });
 });

@@ -29,7 +29,8 @@ export type SignInInput = { user: string /* id or code */ };
  * Which sign-in this install has. "pick": choose a test account. "zitadel":
  * email and password checked by Zitadel; there is no account list at all.
  */
-export type SignInMode = { mode: "pick" | "zitadel" };
+/** `google`: the sign-in page offers "Sign in with Google" (Zitadel only). */
+export type SignInMode = { mode: "pick" | "zitadel"; google?: boolean };
 export type PasswordSignInInput = { email: string; password: string };
 export type CodeSignInInput = { code: string };
 /** Signed in, or the password was right and a code from their authenticator app is still needed. */

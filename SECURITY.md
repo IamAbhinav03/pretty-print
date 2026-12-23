@@ -53,10 +53,11 @@ Setting up:
 2. A service user with the `IAM_LOGIN_CLIENT` role (sessions, users, grants), and its personal access token in `ZITADEL_TOKEN`. The bundled Zitadel makes one.
 3. A project (its id in `ZITADEL_PROJECT_ID`) with the roles `admin` and `member`, and those roles granted to people.
 4. `ZITADEL_URL` is where the app reaches Zitadel. If that is not Zitadel's public address (e.g. `http://zitadel:8080` inside Docker), set `ZITADEL_INSTANCE_HOST` to the public one (e.g. `192.168.7.17:8080`), or Zitadel will not know which instance is meant.
+5. For "Sign in with Google": in Zitadel, an identity provider of the Google type (Settings, Identity Providers), and its id in `ZITADEL_GOOGLE_IDP_ID`. Our page starts the sign-in with Zitadel's IdP intents, Google sends the person back through Zitadel to `APP_URL/api/session/google/back`, and the server checks the intent with a new Zitadel session before signing in. Someone new is linked to the Zitadel user with the same email when Google says that email is verified, or a Zitadel user is made for them. Either way they need the `admin` or `member` role before they get in. A way back this browser did not start (a link from someone else) is refused, so nobody can be signed in as someone else by a link.
 
 ## Not done yet
 
-- **Sign in with Google** (a Zitadel identity provider) is not on the sign-in page yet.
+- **Sign in with Google** goes through Zitadel's Google identity provider (see below). Other providers are not on the sign-in page yet.
 - **Disk encryption.** Uploaded files (the `models` and `appdata` volumes) and the Postgres volume are plain on disk. Encrypting them is the host's job (LUKS, an encrypted ZFS dataset, etc.).
 - **Database password.** `POSTGRES_PASSWORD` still defaults to `change-me`, and the app warns at start while it is. Set a real one in `.env` (on an existing install, change it in Postgres too: the volume keeps the old one).
 
@@ -70,6 +71,7 @@ Setting up:
 | `COOKIE_SECURE` | `0` | Always mark the session cookie `Secure` |
 | `SESSION_HOURS` | `24` | Sign-in lifetime |
 | `ZITADEL_URL`, `ZITADEL_TOKEN` / `ZITADEL_TOKEN_FILE`, `ZITADEL_PROJECT_ID`, `APP_URL` | none | All set: Zitadel sign-in. None: test sign-in. |
+| `ZITADEL_GOOGLE_IDP_ID` | none | The Google identity provider's id in Zitadel: adds "Sign in with Google" |
 | `ZITADEL_INSTANCE_HOST` | none | Zitadel's public host, when `ZITADEL_URL` is an inside address |
 | `ZITADEL_ADMIN_ROLE` / `ZITADEL_MEMBER_ROLE` | `admin` / `member` | Role keys in the Zitadel project |
 | `RATE_*` | see above | Rate limits |

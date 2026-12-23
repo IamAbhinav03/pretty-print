@@ -8,6 +8,7 @@ import type { ZitadelConfig } from "./config";
  *   Session API v2   check a password, then a TOTP code
  *   User API v2      find someone by email, their second factors, password reset
  *   Management v1    their roles in our project, and the start-up check
+ *   IdP intents v2   "Sign in with Google": Google's page, then back here
  */
 
 export class ZitadelError extends Error {
@@ -26,6 +27,17 @@ export class ZitadelDown extends Error {}
 
 export type ZitadelUser = { id: string; email: string; name: string; active: boolean };
 export type ZitadelSession = { sessionId: string; sessionToken: string };
+
+/** What Google said about someone, read back through Zitadel. `userId` is set when they are already linked to a Zitadel user. */
+export type IdpPerson = {
+  userId: string | null;
+  idpUserId: string;
+  idpUserName: string;
+  email: string;
+  emailVerified: boolean;
+  givenName: string;
+  familyName: string;
+};
 
 type Fetch = typeof fetch;
 
@@ -107,13 +119,70 @@ export class Zitadel {
   }
 
   /** Which checks the session has passed, and for whom. Read back from Zitadel, not trusted from our side. */
-  async factors(sessionId: string): Promise<{ userId: string; password: boolean; totp: boolean }> {
-    const { session } = await this.call<{ session: { factors?: { user?: { id?: string }; password?: { verifiedAt?: string }; totp?: { verifiedAt?: string } } } }>(
+  async factors(sessionId: string): Promise<{ userId: string; password: boolean; totp: boolean; idp: boolean }> {
+    const { session } = await this.call<{
+      session: { factors?: { user?: { id?: string }; password?: { verifiedAt?: string }; totp?: { verifiedAt?: string }; intent?: { verifiedAt?: string } } };
+    }>(
       "GET",
       `/v2/sessions/${encodeURIComponent(sessionId)}`,
     );
     const f = session.factors ?? {};
-    return { userId: f.user?.id ?? "", password: Boolean(f.password?.verifiedAt), totp: Boolean(f.totp?.verifiedAt) };
+    return { userId: f.user?.id ?? "", password: Boolean(f.password?.verifiedAt), totp: Boolean(f.totp?.verifiedAt), idp: Boolean(f.intent?.verifiedAt) };
+  }
+
+  /** Start a sign-in at an identity provider (Google). Answers the address to send the browser to. */
+  async startIdpIntent(idpId: string, successUrl: string, failureUrl: string): Promise<string> {
+    const r = await this.call<{ authUrl?: string }>("POST", "/v2/idp_intents", { idpId, urls: { successUrl, failureUrl } });
+    if (!r.authUrl) throw new ZitadelDown("Zitadel did not give an address to sign in at. Is the identity provider an OAuth or OIDC one?");
+    return r.authUrl;
+  }
+
+  /** What the provider said, once the person is back. Fails when the intent is unknown, used, or its token is wrong. */
+  async idpIntent(intentId: string, intentToken: string): Promise<IdpPerson> {
+    const r = await this.call<{ userId?: string; idpInformation?: { userId?: string; userName?: string; rawInformation?: Record<string, unknown> } }>(
+      "POST",
+      `/v2/idp_intents/${encodeURIComponent(intentId)}`,
+      { idpIntentToken: intentToken },
+    );
+    const info = r.idpInformation ?? {};
+    // Google's userinfo, as Zitadel passes it on: at the top, or under "User" in some versions.
+    const raw = (info.rawInformation ?? {}) as Record<string, unknown>;
+    const u = (typeof raw.User === "object" && raw.User ? raw.User : raw) as Record<string, unknown>;
+    const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+    const email = (text(u.email) || text(info.userName)).toLowerCase();
+    return {
+      userId: r.userId || null,
+      idpUserId: text(info.userId),
+      idpUserName: text(info.userName) || email,
+      email,
+      emailVerified: u.email_verified === true || u.email_verified === "true",
+      givenName: text(u.given_name) || text(u.name).split(" ")[0] || email.split("@")[0] || "New",
+      familyName: text(u.family_name) || text(u.name).split(" ").slice(1).join(" ") || "Member",
+    };
+  }
+
+  /** Link a Zitadel user to their Google account, so the next sign-in finds them by it. */
+  async addIdpLink(userId: string, idpId: string, person: IdpPerson): Promise<void> {
+    await this.call("POST", `/v2/users/${encodeURIComponent(userId)}/links`, { idpLink: { idpId, userId: person.idpUserId, userName: person.idpUserName } });
+  }
+
+  /** A new Zitadel user for someone who came with Google, linked to it, with the email Google vouched for. */
+  async createFromIdp(idpId: string, person: IdpPerson): Promise<string> {
+    const r = await this.call<{ userId: string }>("POST", "/v2/users/human", {
+      username: person.email,
+      profile: { givenName: person.givenName, familyName: person.familyName },
+      email: { email: person.email, isVerified: true },
+      idpLinks: [{ idpId, userId: person.idpUserId, userName: person.idpUserName }],
+    });
+    return r.userId;
+  }
+
+  /** A new session with the provider's word as the check. Fails when the intent is not for this user. */
+  async checkIdpIntent(userId: string, intentId: string, intentToken: string): Promise<ZitadelSession> {
+    const s = await this.call<{ sessionId: string; sessionToken: string }>("POST", "/v2/sessions", {
+      checks: { user: { userId }, idpIntent: { idpIntentId: intentId, idpIntentToken: intentToken } },
+    });
+    return { sessionId: s.sessionId, sessionToken: s.sessionToken };
   }
 
   /** Our cookie is the sign-in; Zitadel's session was only for the checks. */

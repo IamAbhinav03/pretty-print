@@ -24,6 +24,8 @@ export type ZitadelConfig = {
   appUrl: string;
   /** Sent as the Host Zitadel should answer for, when `url` is not its public address. */
   instanceHost: string | null;
+  /** The id of the Google identity provider in Zitadel, for "Sign in with Google". Null: no Google button. */
+  googleIdpId: string | null;
 };
 
 export class AuthConfigError extends Error {}
@@ -77,6 +79,7 @@ export function zitadelConfig(env: NodeJS.ProcessEnv = process.env): ZitadelConf
     projectId: given.ZITADEL_PROJECT_ID,
     appUrl: cleanUrl("APP_URL", given.APP_URL),
     instanceHost: value(env, "ZITADEL_INSTANCE_HOST") || null,
+    googleIdpId: value(env, "ZITADEL_GOOGLE_IDP_ID") || null,
   };
 }
 
