@@ -107,9 +107,9 @@ export class PrusaLinkLink implements Link {
   }
 
   /** One request with the right credentials: none first, then digest, else the X-Api-Key of older firmware. */
-  private async request(method: string, path: string, init: { headers?: Record<string, string>; body?: BodyInit } = {}): Promise<Response> {
+  private async request(method: string, path: string, init: { headers?: Record<string, string>; body?: BodyInit; timeoutMs?: number } = {}): Promise<Response> {
     const go = (auth: Record<string, string>) =>
-      fetch(`${this.base}${path}`, { method, body: init.body, headers: { ...init.headers, ...auth }, signal: AbortSignal.timeout(method === "PUT" && init.body ? 120000 : 5000) });
+      fetch(`${this.base}${path}`, { method, body: init.body, headers: { ...init.headers, ...auth }, signal: AbortSignal.timeout(init.timeoutMs ?? (method === "PUT" && init.body ? 120000 : 5000)) });
     const digest = () => ({ Authorization: digestHeader({ username: this.user, password: this.password, method, uri: path, challenge: this.challenge!, nc: ++this.nc }) });
 
     let res = await go(this.challenge ? digest() : {});
@@ -145,6 +145,36 @@ export class PrusaLinkLink implements Link {
       this.set({ connection: "offline", error: null });
     } finally {
       this.polling = false;
+    }
+  }
+
+  /**
+   * The first bytes of a file on the printer (or the last, with fromEnd), for the print history:
+   * reads no more than asked and lets go. Null on any trouble, or when the printer ignores a range from the end.
+   */
+  async getBytes(path: string, bytes: number, fromEnd = false): Promise<Uint8Array | null> {
+    try {
+      const res = await this.request("GET", path, { headers: { Range: fromEnd ? `bytes=-${bytes}` : `bytes=0-${bytes - 1}` }, timeoutMs: 30000 });
+      if (!res.ok || !res.body || (fromEnd && res.status !== 206)) {
+        await res.body?.cancel().catch(() => {});
+        return null;
+      }
+      const reader = res.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let got = 0;
+      while (got < bytes) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        got += value.length;
+      }
+      await reader.cancel().catch(() => {});
+      const all = new Uint8Array(got);
+      let at = 0;
+      for (const c of chunks) all.set(c, (at += c.length) - c.length);
+      return all.subarray(0, Math.min(got, bytes));
+    } catch {
+      return null;
     }
   }
 

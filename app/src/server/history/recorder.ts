@@ -8,8 +8,8 @@ import { endedOf } from "@server/printer-jobs";
 import type { RunFilament } from "@shared/history";
 import type { PrinterState } from "@shared/printer-state";
 
-import { bambuSliceInfo, gramsFromHistory, parseMoonrakerMetadata, parsePrusaJob, type RunDetails } from "./details";
-import { decide, filamentsFromState, pickPlate, type OpenRun, type RunAction, type RunProgress } from "./runs";
+import { bambuSliceInfo, gramsFromHistory, parseBgcodeHead, parseGcodeTail, parseMoonrakerMetadata, parsePrusaJob, prusaDownloadPath, type RunDetails } from "./details";
+import { RUNNING_STATES, decide, filamentsFromState, pickPlate, type OpenRun, type RunAction, type RunProgress } from "./runs";
 
 /**
  * Writes the print history: follows every printer's reports (the same stream
@@ -25,6 +25,20 @@ const HISTORY_DELAY_MS = 3_000;
 /** The open run on each printer, as of the latest report (not always written yet). */
 const open = new Map<string, OpenRun>();
 const lastWrite = new Map<string, number>();
+/**
+ * Outside Bambu runs: a printer without a card keeps no .3mf to read, so the
+ * filaments are the AMS trays seen feeding while it printed, gathered as it goes.
+ */
+const fed = new Map<string, { runId: string; keys: Set<string>; filaments: RunFilament[] }>();
+
+/** The tray feeding now, as a filament, when the printer says one. */
+function feeding(state: PrinterState): { key: string; filament: RunFilament } | null {
+  if (state.trayNow === null) return null;
+  const tray = state.trays.find((t) => t.index === state.trayNow && (t.type || t.colour));
+  if (!tray) return null;
+  const filament = filamentsFromState("bambu", { ...state, trays: [tray] })[0];
+  return filament ? { key: `${filament.type}|${filament.colourHex}`, filament } : null;
+}
 
 const toOpen = (row: PrintRun): OpenRun => ({
   id: row.id,
@@ -46,6 +60,11 @@ export async function startRecorder() {
       if (open.has(row.printerId)) stale.push(row.id);
       else open.set(row.printerId, toOpen(row));
     }
+    const bambu = new Set((await db.select({ id: printers.id }).from(printers).where(eq(printers.link, "bambu"))).map((p) => p.id));
+    for (const row of rows) {
+      if (row.source !== "printer" || !bambu.has(row.printerId) || open.get(row.printerId)?.id !== row.id || row.reported.details) continue;
+      fed.set(row.printerId, { runId: row.id, keys: new Set(row.filaments.map((f) => `${f.type}|${f.colourHex}`)), filaments: [...row.filaments] });
+    }
     if (stale.length) await db.update(printRuns).set({ status: "cancelled", endedAt: new Date(), error: null }).where(inArray(printRuns.id, stale));
   } catch (error) {
     console.error("[history] could not start:", error);
@@ -55,18 +74,32 @@ export async function startRecorder() {
   onPrinterState((printerId, state) => {
     // Cheap exits before queueing: most reports change nothing.
     if (state.connection !== "online" || !state.gcodeState) return;
-    if (decide(open.get(printerId) ?? null, state).length === 0) return;
+    const tray = fed.has(printerId) ? feeding(state) : null;
+    const newTray = tray !== null && !fed.get(printerId)!.keys.has(tray.key);
+    if (!newTray && decide(open.get(printerId) ?? null, state).length === 0) return;
     const next = (queue.get(printerId) ?? Promise.resolve()).then(() => handle(printerId, state)).catch((error) => console.error(`[history] printer ${printerId}:`, error));
     queue.set(printerId, next);
   });
 }
 
 async function handle(printerId: string, state: PrinterState) {
+  await noteTray(printerId, state);
   for (const action of decide(open.get(printerId) ?? null, state)) {
     if (action.kind === "open") await openRun(printerId, state, action);
     else if (action.kind === "update") await updateRun(printerId, action);
-    else await closeRun(printerId, action);
+    else await closeRun(printerId, action, state);
   }
+}
+
+/** Adds the tray feeding now to an outside Bambu run, if it is new to it. */
+async function noteTray(printerId: string, state: PrinterState) {
+  const seen = fed.get(printerId);
+  const tray = seen ? feeding(state) : null;
+  if (!seen || !tray || seen.keys.has(tray.key) || !RUNNING_STATES.has(state.gcodeState ?? "")) return;
+  seen.keys.add(tray.key);
+  seen.filaments.push(tray.filament);
+  await db.update(printRuns).set({ filaments: seen.filaments }).where(eq(printRuns.id, seen.runId));
+  announce("history");
 }
 
 const progressSet = (p: RunProgress) => ({ status: p.status, percent: p.percent, layer: p.layer, totalLayers: p.totalLayers, remainingMinutes: p.remainingMinutes });
@@ -76,7 +109,14 @@ async function openRun(printerId: string, state: PrinterState, action: Extract<R
   const candidates = await db.select().from(plates).where(and(eq(plates.printerId, printerId), eq(plates.taskName, subtask)));
   const plate = pickPlate(candidates, subtask);
   const kind = getLink(printerId)?.kind;
-  const filaments: RunFilament[] = plate ? [{ type: plate.material, colourHex: plate.colourHex.toLowerCase(), grams: plate.grams }] : filamentsFromState(kind, state);
+  const tray = !plate && kind === "bambu" ? feeding(state) : null;
+  const filaments: RunFilament[] = plate
+    ? [{ type: plate.material, colourHex: plate.colourHex.toLowerCase(), grams: plate.grams }]
+    : kind === "bambu"
+      ? tray
+        ? [tray.filament]
+        : []
+      : filamentsFromState(kind, state);
   const [row] = await db
     .insert(printRuns)
     .values({
@@ -93,6 +133,8 @@ async function openRun(printerId: string, state: PrinterState, action: Extract<R
     })
     .returning();
   open.set(printerId, { id: row!.id, subtask, ...action.progress });
+  if (!plate && kind === "bambu") fed.set(printerId, { runId: row!.id, keys: new Set(tray ? [tray.key] : []), filaments });
+  else fed.delete(printerId);
   lastWrite.set(printerId, Date.now());
   announce("history");
   console.log(`[history] ${row!.source} run started on ${printerId}: ${row!.name}`);
@@ -108,13 +150,17 @@ async function updateRun(printerId: string, action: Extract<RunAction, { kind: "
   announce("history");
 }
 
-async function closeRun(printerId: string, action: Extract<RunAction, { kind: "close" }>) {
+async function closeRun(printerId: string, action: Extract<RunAction, { kind: "close" }>, state: PrinterState) {
   const was = open.get(printerId)!;
   open.delete(printerId);
   lastWrite.delete(printerId);
+  const seen = fed.get(printerId);
+  fed.delete(printerId);
+  // No tray was ever seen feeding (an external spool, or a print too short to tell): say what was loaded, as before.
+  const fallback = seen?.runId === was.id && seen.filaments.length === 0 ? { filaments: filamentsFromState("bambu", state) } : {};
   const [row] = await db
     .update(printRuns)
-    .set({ ...progressSet(action.progress), status: action.status, error: action.error, endedAt: new Date() })
+    .set({ ...progressSet(action.progress), ...fallback, status: action.status, error: action.error, endedAt: new Date() })
     .where(eq(printRuns.id, was.id))
     .returning();
   announce("history");
@@ -129,7 +175,11 @@ async function applyDetails(run: PrintRun, details: RunDetails, extraReported: R
   const outside = run.source === "printer";
   const set: Partial<typeof printRuns.$inferInsert> = {};
   if (details.file) set.file = details.file;
-  if (outside && details.filaments?.length) set.filaments = details.filaments;
+  if (outside && details.filaments?.length) {
+    set.filaments = details.filaments;
+    // The file's word beats the trays seen feeding.
+    if (fed.get(run.printerId)?.runId === run.id) fed.delete(run.printerId);
+  }
   if (outside && details.gramsEstimated != null) set.gramsEstimated = details.gramsEstimated;
   const reported = { ...extraReported, details: details.raw };
   await db
@@ -150,7 +200,16 @@ async function enrichOpen(run: PrintRun) {
     const details = parseMoonrakerMetadata(await link.getJson(`/server/files/metadata?filename=${encodeURIComponent(filename)}`));
     await applyDetails(run, { ...(details ?? { raw: {} }), file: filename }, { moonrakerFile: filename });
   } else if (link.kind === "prusalink" && link.getJson) {
-    const details = parsePrusaJob(await link.getJson("/api/v1/job"));
+    const job = await link.getJson("/api/v1/job");
+    let details = parsePrusaJob(job);
+    // PrusaLink's job rarely carries the file's metadata; the file itself does.
+    const download = details?.filaments?.length ? null : prusaDownloadPath(job);
+    if (download && link.getBytes) {
+      const binary = /\.bgc(ode)?$/i.test(download) || /\.bgcode$/i.test(details?.file ?? "");
+      const bytes = binary ? await link.getBytes(download, 4096) : await link.getBytes(download, 48 * 1024, true);
+      const fromFile = bytes ? (binary ? parseBgcodeHead(bytes) : parseGcodeTail(Buffer.from(bytes).toString("utf8"))) : null;
+      if (fromFile) details = { ...fromFile, file: details?.file, raw: { ...details?.raw, download, file: fromFile.raw } };
+    }
     if (details) await applyDetails(run, details);
   } else if (link.kind === "bambu" && run.source === "printer") {
     const [printer] = await db.select({ host: printers.host, accessCode: printers.accessCode }).from(printers).where(eq(printers.id, run.printerId));
