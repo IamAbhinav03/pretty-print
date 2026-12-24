@@ -57,11 +57,11 @@ export function RunDrawer({ id, seed, onClose }: { id: string | null; seed?: Run
                 </Fact>
               </div>
             )}
-            {run.alerts.length > 0 && (
+            {(run.alerts ?? []).length > 0 && (
               <div className="col-span-2">
                 <Fact label="The printer reported">
                   <ul className="m-0 list-none p-0">
-                    {run.alerts.map((a) => (
+                    {(run.alerts ?? []).map((a) => (
                       <li key={a.at + a.words} className="mt-0.5 leading-snug">
                         <span className="text-fail-deep">{a.words}</span>
                         <span className="ml-1.5 text-[0.8rem] text-quiet">

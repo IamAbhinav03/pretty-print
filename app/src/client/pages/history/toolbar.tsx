@@ -3,7 +3,9 @@ import { FILAMENTS } from "@shared/filaments";
 import { RUN_STATUSES, type RunSource, type RunStatus } from "@shared/history";
 import { usePrinters } from "@client/lib/api";
 import { Button } from "@client/ui/button";
-import { SearchField, TextField } from "@client/ui/fields";
+import { DateRange } from "@client/ui/date-picker";
+import { longDay } from "@client/ui/date-logic";
+import { SearchField } from "@client/ui/fields";
 import { Select, Swatch } from "@client/ui/select";
 
 import type { HistoryParams } from "./params";
@@ -93,8 +95,14 @@ export function Toolbar({
         </div>
       </div>
       <div className="flex flex-wrap items-end gap-2.5">
-        <TextField label="From" type="date" className="w-[10.5rem]" value={params.from ?? (firstStartedAt ? localDay(new Date(firstStartedAt)) : "")} max={params.to ?? today} onChange={(e) => set({ from: e.target.value || null })} />
-        <TextField label="To" type="date" className="w-[10.5rem]" value={params.to ?? today} min={params.from ?? undefined} max={today} onChange={(e) => set({ to: e.target.value || null })} />
+        <DateRange
+          from={params.from}
+          to={params.to}
+          max={today}
+          fromPlaceholder={firstStartedAt ? longDay(localDay(new Date(firstStartedAt))) : "The start"}
+          toPlaceholder="Today"
+          onChange={(r) => set({ from: r.from, to: r.to })}
+        />
         {filtered && (
           <Button kind="ghost" icon="x" onClick={onClear}>
             Clear filters

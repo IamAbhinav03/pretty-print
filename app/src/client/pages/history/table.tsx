@@ -89,7 +89,7 @@ export function When({ iso }: { iso: string | null }) {
 
 /** A red warning when the printer reported a problem during the run (an AI pause, filament run out…); its words on hover. */
 export function RunAlertsMark({ run }: { run: RunView }) {
-  const words = run.alerts.map((a) => a.words).filter((w) => w !== run.error);
+  const words = (run.alerts ?? []).map((a) => a.words).filter((w) => w !== run.error);
   if (!words.length) return null;
   return (
     <Tip text={words.join("\n")}>
