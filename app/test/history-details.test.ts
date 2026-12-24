@@ -1,7 +1,7 @@
 /** What outside prints say about their filament: Moonraker metadata, Prusa .bgcode heads and G-code tails. */
 import { describe, expect, it } from "vitest";
 
-import { parseBgcodeHead, parseGcodeTail, parseMoonrakerMetadata } from "@server/history/details";
+import { parseBgcodeHead, parseGcodeTail, parseMoonrakerMetadata, withLoadedFilament } from "@server/history/details";
 
 describe("Moonraker metadata", () => {
   it("leaves out the loaded slots a multi-tool print never uses (Snapmaker U1)", () => {
@@ -28,6 +28,37 @@ describe("Moonraker metadata", () => {
   it("keeps every slot when the file gives no per-slot numbers", () => {
     const d = parseMoonrakerMetadata({ result: { filament_type: "PLA;PETG", filament_colors: "#ff0000;#00ff00", filament_weight_total: 4 } });
     expect(d?.filaments?.map((f) => f.type)).toEqual(["PLA", "PETG"]);
+  });
+});
+
+describe("what a U1 really has loaded", () => {
+  // The U1's print_task_config as it answered: PLA in toolheads 1, 3 and 4, nothing in 2.
+  const config = {
+    result: {
+      status: {
+        print_task_config: {
+          filament_vendor: ["Snapmaker", "NONE", "Generic", "Generic"],
+          filament_type: ["PLA", "NONE", "PLA", "PLA"],
+          filament_color_rgba: ["8BD5EEFF", "FFFFFFFF", "F8F81CFF", "8E24AAFF"],
+          filament_exist: [true, false, true, true],
+          extruder_map_table: [0, 1, 2, 3, 0, 0],
+        },
+      },
+    },
+  };
+
+  it("takes the type and colour from the toolhead, not the slicer's profile name", () => {
+    const sliced = parseMoonrakerMetadata({
+      result: { filament_type: "PLA;ABS;PETG;PETG", filament_colour: "#8BD5EE;#0078BF;#FFFFFF;#00C1AE", filament_weight: [0, 0, 2.5, 0], filament_weight_total: 2.5 },
+    })!;
+    expect(sliced.filaments).toEqual([{ type: "PETG", colourHex: "#ffffff", grams: 2.5 }]);
+    expect(withLoadedFilament(sliced, config).filaments).toEqual([{ type: "PLA", colourHex: "#f8f81c", grams: 2.5 }]);
+  });
+
+  it("keeps the file's word for an empty toolhead, or when the printer does not say", () => {
+    const sliced = parseMoonrakerMetadata({ result: { filament_type: "PLA;ABS", filament_colour: "#8BD5EE;#0078BF", filament_weight: [0, 1], filament_weight_total: 1 } })!;
+    expect(withLoadedFilament(sliced, config).filaments).toEqual([{ type: "ABS", colourHex: "#0078bf", grams: 1 }]);
+    expect(withLoadedFilament(sliced, null).filaments).toEqual(sliced.filaments);
   });
 });
 

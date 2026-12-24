@@ -8,7 +8,7 @@ import { endedOf } from "@server/printer-jobs";
 import type { RunAlert, RunFilament } from "@shared/history";
 import { alertsOf, type PrinterState } from "@shared/printer-state";
 
-import { bambuSliceInfo, gramsFromHistory, parseBgcodeHead, parseGcodeTail, parseMoonrakerMetadata, parsePrusaJob, prusaDownloadPath, type RunDetails } from "./details";
+import { bambuSliceInfo, withLoadedFilament, gramsFromHistory, parseBgcodeHead, parseGcodeTail, parseMoonrakerMetadata, parsePrusaJob, prusaDownloadPath, type RunDetails } from "./details";
 import { RUNNING_STATES, decide, filamentsFromState, pickPlate, type OpenRun, type RunAction, type RunProgress } from "./runs";
 
 /**
@@ -267,7 +267,9 @@ async function enrichOpen(run: PrintRun) {
     const stats = (await link.getJson("/printer/objects/query?print_stats")) as any;
     const filename = stats?.result?.status?.print_stats?.filename;
     if (typeof filename !== "string" || !filename) return;
-    const details = parseMoonrakerMetadata(await link.getJson(`/server/files/metadata?filename=${encodeURIComponent(filename)}`));
+    let details = parseMoonrakerMetadata(await link.getJson(`/server/files/metadata?filename=${encodeURIComponent(filename)}`));
+    // A U1 says what is really loaded in each toolhead; the file only names the slicer's profiles.
+    if (details) details = withLoadedFilament(details, await link.getJson("/printer/objects/query?print_task_config"));
     await applyDetails(run, { ...(details ?? { raw: {} }), file: filename }, { moonrakerFile: filename, slotsChecked: true });
   } else if (link.kind === "prusalink" && link.getJson) {
     const job = await link.getJson("/api/v1/job");

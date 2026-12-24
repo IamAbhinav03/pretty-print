@@ -86,6 +86,30 @@ export function parseMoonrakerMetadata(answer: unknown): RunDetails | null {
   };
 }
 
+/**
+ * What is really loaded for the slots a print uses, from a Snapmaker U1's print_task_config:
+ * the slicer's filament names are only its profile ("PETG" on a slot holding PLA), so the type
+ * and colour come from the toolhead each slot maps to; the grams stay the file's. Slots are 1-based,
+ * as slots_used keeps them. Filaments for a toolhead it does not know about are left as the file said.
+ */
+export function withLoadedFilament(details: RunDetails, answer: unknown): RunDetails {
+  const cfg = isObject(answer) && isObject(answer.result) && isObject(answer.result.status) ? (answer.result.status as Json).print_task_config : null;
+  const slots = details.raw.slots_used;
+  if (!isObject(cfg) || !Array.isArray(slots) || !details.filaments || slots.length !== details.filaments.length) return details;
+  const at = (key: string, i: number) => (Array.isArray(cfg[key]) ? cfg[key][i] : undefined);
+  const loaded: Json[] = [];
+  const filaments = details.filaments.map((f, n) => {
+    const slot = Number(slots[n]) - 1;
+    const head = num(at("extruder_map_table", slot)) ?? slot;
+    if (at("filament_exist", head) !== true) return f;
+    const type = str(at("filament_type", head));
+    const colourHex = hexOf(at("filament_color_rgba", head));
+    loaded.push({ slot: slot + 1, toolhead: head + 1, type, colour: colourHex, vendor: str(at("filament_vendor", head)) });
+    return { ...f, type: type && type !== "NONE" ? type : f.type, colourHex: colourHex ?? f.colourHex };
+  });
+  return { ...details, filaments, raw: { ...details.raw, loaded } };
+}
+
 /** Grams from Moonraker's history: the filament length it counted, at the file's grams per mm. */
 export function gramsFromHistory(answer: unknown, file: string, metadata: { weightTotal: number | null; lengthTotal: number | null }): { grams: number | null; usedMm: number | null } {
   const jobs = isObject(answer) && isObject(answer.result) && Array.isArray(answer.result.jobs) ? (answer.result.jobs as Json[]) : [];
