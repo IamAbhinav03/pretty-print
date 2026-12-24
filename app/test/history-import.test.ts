@@ -26,6 +26,12 @@ describe("Moonraker jobs", () => {
     expect(run.startedAt.toISOString()).toBe(new Date(1782802661517).toISOString());
   });
 
+  it("does not take an end of 0 (1970) for real", () => {
+    const run = fromMoonrakerJob({ ...november, end_time: 0, total_duration: 1200 })!;
+    expect(run.endedAt!.getTime() - run.startedAt.getTime()).toBe(1_200_000);
+    expect(fromMoonrakerJob({ ...november, end_time: 0, total_duration: 0 })!.endedAt).toBeNull();
+  });
+
   it("says why a failed one failed, and leaves a running one to the recorder", () => {
     expect(fromMoonrakerJob({ ...november, status: "klippy_shutdown" })!.error).toMatch(/Klipper shut down/);
     expect(fromMoonrakerJob({ ...november, status: "cancelled" })!.status).toBe("cancelled");

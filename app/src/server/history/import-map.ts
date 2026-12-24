@@ -59,7 +59,10 @@ export function fromMoonrakerJob(job: unknown): ImportedRun | null {
   const start = num(job.start_time);
   const status = moonrakerStatus(String(job.status ?? ""));
   if (!file || !id || start === null || !status) return null;
-  const end = num(job.end_time);
+  // Moonraker writes 0 (1970) or nothing for a job it lost track of: then it ran for its total_duration, if it says.
+  const total = num(job.total_duration);
+  const rawEnd = num(job.end_time);
+  const end = rawEnd !== null && rawEnd > start ? rawEnd : total !== null && total > 0 ? start + total : null;
   const meta = isObject(job.metadata) ? job.metadata : {};
   const details = parseMoonrakerMetadata({ result: meta });
   const weight = num(meta.filament_weight_total);
@@ -84,6 +87,7 @@ export function fromMoonrakerJob(job: unknown): ImportedRun | null {
       moonrakerFile: file,
       moonrakerStatus: job.status ?? null,
       printSeconds: num(job.print_duration),
+      totalSeconds: total,
       filamentUsedMm: usedMm,
       details: details?.raw ?? {},
       slotsChecked: true,

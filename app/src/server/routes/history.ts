@@ -191,7 +191,11 @@ export const historyRoutes = new Hono()
   });
 
 const localStart = sql`(${printRuns.startedAt} at time zone ${ZONE})`;
-const hoursOf = sql<number>`coalesce(sum(extract(epoch from (${printRuns.endedAt} - ${printRuns.startedAt}))) filter (where ${printRuns.endedAt} is not null), 0)::float8 / 3600`;
+/**
+ * Hours spent printing: the printer's own count when it gave one (imported Klipper jobs, which
+ * leave out time paused or waiting), else start to end; never below nothing, whatever a clock said.
+ */
+const hoursOf = sql<number>`coalesce(sum(greatest(coalesce((${printRuns.reported}->>'printSeconds')::float8, extract(epoch from (${printRuns.endedAt} - ${printRuns.startedAt}))), 0)) filter (where ${printRuns.endedAt} is not null), 0)::float8 / 3600`;
 
 /** The tiles and charts for the filters. Every query joins runs as the list does, so whereOf fits. */
 export async function statsOf(f: Filters): Promise<HistoryStats> {

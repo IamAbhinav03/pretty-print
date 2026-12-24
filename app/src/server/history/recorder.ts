@@ -117,6 +117,13 @@ export async function startRecorder() {
     console.error("[history] could not start:", error);
   }
 
+  // Imported jobs whose end Moonraker wrote as 0 (1970): end them after their print time instead.
+  await db
+    .update(printRuns)
+    .set({ endedAt: sql`${printRuns.startedAt} + make_interval(secs => greatest(coalesce((${printRuns.reported}->>'printSeconds')::float8, 0), 0))` })
+    .where(sql`${printRuns.endedAt} < ${printRuns.startedAt}`)
+    .catch((error) => console.error("[history] could not fix end times:", error));
+
   // Once the printers have had time to connect.
   setTimeout(() => {
     void repairMoonrakerRuns().catch((error) => console.error("[history] repair:", error));
