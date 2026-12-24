@@ -118,7 +118,10 @@ export async function startRecorder() {
   }
 
   // Once the printers have had time to connect.
-  setTimeout(() => void repairMoonrakerRuns().catch((error) => console.error("[history] repair:", error)), 60_000).unref?.();
+  setTimeout(() => {
+    void repairMoonrakerRuns().catch((error) => console.error("[history] repair:", error));
+    void repairPrusaRuns().catch((error) => console.error("[history] repair:", error));
+  }, 60_000).unref?.();
 
   const queue = new Map<string, Promise<void>>();
   onPrinterState((printerId, state) => {
@@ -276,10 +279,8 @@ async function enrichOpen(run: PrintRun) {
     let details = parsePrusaJob(job);
     // PrusaLink's job rarely carries the file's metadata; the file itself does.
     const download = details?.filaments?.length ? null : prusaDownloadPath(job);
-    if (download && link.getBytes) {
-      const binary = /\.bgc(ode)?$/i.test(download) || /\.bgcode$/i.test(details?.file ?? "");
-      const bytes = binary ? await link.getBytes(download, 4096) : await link.getBytes(download, 48 * 1024, true);
-      const fromFile = bytes ? (binary ? parseBgcodeHead(bytes) : parseGcodeTail(Buffer.from(bytes).toString("utf8"))) : null;
+    if (download) {
+      const fromFile = await prusaFileDetails(link, download, details?.file ?? "");
       if (fromFile) details = { ...fromFile, file: details?.file, raw: { ...details?.raw, download, file: fromFile.raw } };
     }
     if (details) await applyDetails(run, details);
@@ -339,6 +340,50 @@ async function repairMoonrakerRuns() {
   if (fixed) {
     announce("history");
     console.log(`[history] read the filaments of ${fixed} earlier printer prints again`);
+  }
+}
+
+/** A PrusaLink file's head, parsed: .bgcode's metadata block, or a plain G-code's tail. */
+async function prusaFileDetails(link: { getBytes?(path: string, bytes: number, fromEnd?: boolean): Promise<Uint8Array | null> }, download: string, name: string): Promise<RunDetails | null> {
+  if (!link.getBytes) return null;
+  const binary = /\.bgc(ode)?$/i.test(download) || /\.bgcode$/i.test(name);
+  const bytes = binary ? await link.getBytes(download, 4096) : await link.getBytes(download, 48 * 1024, true);
+  return bytes ? (binary ? parseBgcodeHead(bytes) : parseGcodeTail(Buffer.from(bytes).toString("utf8"))) : null;
+}
+
+/**
+ * Outside Prusa prints recorded before the file itself was read have no filament. Find each one's
+ * file in the folder it was printed from (by the name it was sent with) and read it, once.
+ */
+async function repairPrusaRuns() {
+  const rows = await db
+    .select()
+    .from(printRuns)
+    .where(and(eq(printRuns.source, "printer"), isNotNull(printRuns.endedAt), sql`${printRuns.filaments} = '[]'::jsonb`, sql`not (${printRuns.reported} ? 'fileChecked')`));
+  let fixed = 0;
+  for (const run of rows) {
+    const link = getLink(run.printerId);
+    if (link?.kind !== "prusalink" || !link.getJson || link.state.connection !== "online") continue;
+    const raw = (run.reported.details ?? {}) as Record<string, unknown>;
+    const folder = typeof raw.file === "string" ? raw.file : null;
+    const listing = folder ? ((await link.getJson(`/api/v1/files${folder.split("/").map(encodeURIComponent).join("/")}`)) as { children?: Array<Record<string, any>> } | null) : null;
+    const entry = listing?.children?.find((c) => c.display_name === run.file || c.display_name === run.name);
+    const download = typeof entry?.refs?.download === "string" ? (entry.refs.download as string) : null;
+    const details = download ? await prusaFileDetails(link, download, String(entry!.display_name)) : null;
+    if (details?.filaments?.length) {
+      await db
+        .update(printRuns)
+        .set({ filaments: details.filaments, gramsEstimated: details.gramsEstimated ?? run.gramsEstimated, reported: sql`${printRuns.reported} || ${JSON.stringify({ download, file: details.raw, fileChecked: true })}::jsonb` })
+        .where(eq(printRuns.id, run.id));
+      fixed++;
+    } else if (listing) {
+      // It answered, and the file is gone or says nothing: do not ask again.
+      await db.update(printRuns).set({ reported: sql`${printRuns.reported} || '{"fileChecked":true}'::jsonb` }).where(eq(printRuns.id, run.id));
+    }
+  }
+  if (fixed) {
+    announce("history");
+    console.log(`[history] read the filament of ${fixed} earlier Prusa prints from their files`);
   }
 }
 
