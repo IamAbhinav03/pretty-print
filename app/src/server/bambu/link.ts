@@ -286,6 +286,7 @@ export class PrinterLink {
       trays: traysOf(p),
       trayNow: isObject(p.ams) ? num((p.ams as Json).tray_now) : null,
       alerts: bambuAlerts(p),
+      mapping: Array.isArray(p.mapping) ? p.mapping.map(num).filter((n): n is number => n !== null) : null,
       commandsAllowed: commandsAllowedOf(p) ?? this.state.commandsAllowed,
     });
   }

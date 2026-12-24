@@ -102,6 +102,8 @@ export type PrinterState = {
   trays: AmsTray[];
   /** Tray feeding now, as an ams_mapping index, or null. */
   trayNow: number | null;
+  /** Bambu: the trays the print in hand uses (its ams_mapping, one per filament in the file; 65535 for none). */
+  mapping?: number[] | null;
   /** What the printer says is wrong right now (Bambu HMS and print errors). Klipper and PrusaLink use `error`. */
   alerts?: PrinterAlert[];
   /**

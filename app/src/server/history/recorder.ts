@@ -26,10 +26,12 @@ const HISTORY_DELAY_MS = 3_000;
 const open = new Map<string, OpenRun>();
 const lastWrite = new Map<string, number>();
 /**
- * Outside Bambu runs: a printer without a card keeps no .3mf to read, so the
- * filaments are the AMS trays seen feeding while it printed, gathered as it goes.
+ * Outside Bambu runs: a printer without a card keeps no .3mf to read. The
+ * printer's own mapping (the trays the print uses) says the filaments; when it
+ * does not say, the trays seen feeding once it really prints are gathered instead.
  */
-const fed = new Map<string, { runId: string; keys: Set<string>; filaments: RunFilament[] }>();
+type Fed = { runId: string; keys: Set<string>; filaments: RunFilament[]; mapped: string | null };
+const fed = new Map<string, Fed>();
 
 /** The problems already noted on each printer's open run, by their words. */
 const noted = new Map<string, { runId: string; words: Set<string> }>();
@@ -50,6 +52,35 @@ function feeding(state: PrinterState): { key: string; filament: RunFilament } | 
   if (!tray) return null;
   const filament = filamentsFromState("bambu", { ...state, trays: [tray] })[0];
   return filament ? { key: `${filament.type}|${filament.colourHex}`, filament } : null;
+}
+
+/** The trays the print in hand uses, from the printer's mapping; null when it does not say. */
+function mappedFilaments(state: PrinterState): { key: string; filaments: RunFilament[] } | null {
+  const used = (state.mapping ?? []).filter((i) => i !== 65535);
+  if (!used.length) return null;
+  const filaments: RunFilament[] = [];
+  const keys = new Set<string>();
+  for (const index of used) {
+    const tray = state.trays.find((t) => t.index === index && (t.type || t.colour));
+    const filament = tray && filamentsFromState("bambu", { ...state, trays: [tray] })[0];
+    if (!filament) continue;
+    const key = `${filament.type}|${filament.colourHex}`;
+    if (keys.has(key)) continue;
+    keys.add(key);
+    filaments.push(filament);
+  }
+  return filaments.length ? { key: [...keys].join(","), filaments } : null;
+}
+
+/** The filaments an outside Bambu run should now have, or null when nothing changes. */
+function trayChange(seen: Fed, state: PrinterState): { filaments: RunFilament[]; mapped: string | null; keys: Set<string> } | null {
+  const mapped = mappedFilaments(state);
+  if (mapped) return mapped.key === seen.mapped ? null : { filaments: mapped.filaments, mapped: mapped.key, keys: new Set(mapped.key.split(",")) };
+  // No mapping: gather trays, but not while it prepares, when tray_now is still the last print's.
+  if (seen.mapped || state.gcodeState !== "RUNNING") return null;
+  const tray = feeding(state);
+  if (!tray || seen.keys.has(tray.key)) return null;
+  return { filaments: [...seen.filaments, tray.filament], mapped: null, keys: new Set([...seen.keys, tray.key]) };
 }
 
 const toOpen = (row: PrintRun): OpenRun => ({
@@ -79,7 +110,7 @@ export async function startRecorder() {
     const bambu = new Set((await db.select({ id: printers.id }).from(printers).where(eq(printers.link, "bambu"))).map((p) => p.id));
     for (const row of rows) {
       if (row.source !== "printer" || !bambu.has(row.printerId) || open.get(row.printerId)?.id !== row.id || row.reported.details) continue;
-      fed.set(row.printerId, { runId: row.id, keys: new Set(row.filaments.map((f) => `${f.type}|${f.colourHex}`)), filaments: [...row.filaments] });
+      fed.set(row.printerId, { runId: row.id, keys: new Set(row.filaments.map((f) => `${f.type}|${f.colourHex}`)), filaments: [...row.filaments], mapped: null });
     }
     if (stale.length) await db.update(printRuns).set({ status: "cancelled", endedAt: new Date(), error: null }).where(inArray(printRuns.id, stale));
   } catch (error) {
@@ -90,8 +121,8 @@ export async function startRecorder() {
   onPrinterState((printerId, state) => {
     // Cheap exits before queueing: most reports change nothing.
     if (state.connection !== "online" || !state.gcodeState) return;
-    const tray = fed.has(printerId) ? feeding(state) : null;
-    const newTray = tray !== null && !fed.get(printerId)!.keys.has(tray.key);
+    const seen = fed.get(printerId);
+    const newTray = seen !== undefined && trayChange(seen, state) !== null;
     if (!newTray && newAlerts(printerId, state).length === 0 && decide(open.get(printerId) ?? null, state).length === 0) return;
     const next = (queue.get(printerId) ?? Promise.resolve()).then(() => handle(printerId, state)).catch((error) => console.error(`[history] printer ${printerId}:`, error));
     queue.set(printerId, next);
@@ -110,13 +141,12 @@ async function handle(printerId: string, state: PrinterState) {
   }
 }
 
-/** Adds the tray feeding now to an outside Bambu run, if it is new to it. */
+/** Brings an outside Bambu run's filaments up to date with the printer's mapping, or the trays seen feeding. */
 async function noteTray(printerId: string, state: PrinterState) {
   const seen = fed.get(printerId);
-  const tray = seen ? feeding(state) : null;
-  if (!seen || !tray || seen.keys.has(tray.key) || !RUNNING_STATES.has(state.gcodeState ?? "")) return;
-  seen.keys.add(tray.key);
-  seen.filaments.push(tray.filament);
+  const change = seen && RUNNING_STATES.has(state.gcodeState ?? "") ? trayChange(seen, state) : null;
+  if (!seen || !change) return;
+  Object.assign(seen, change);
   await db.update(printRuns).set({ filaments: seen.filaments }).where(eq(printRuns.id, seen.runId));
   announce("history");
 }
@@ -145,13 +175,13 @@ async function openRun(printerId: string, state: PrinterState, action: Extract<R
   const candidates = await db.select().from(plates).where(and(eq(plates.printerId, printerId), eq(plates.taskName, subtask)));
   const plate = pickPlate(candidates, subtask);
   const kind = getLink(printerId)?.kind;
-  const tray = !plate && kind === "bambu" ? feeding(state) : null;
+  // Bambu: the print's own mapping; a tray seen feeding only once it really prints (while preparing it is the last print's).
+  const mapped = !plate && kind === "bambu" ? mappedFilaments(state) : null;
+  const tray = !plate && kind === "bambu" && !mapped && state.gcodeState === "RUNNING" ? feeding(state) : null;
   const filaments: RunFilament[] = plate
     ? [{ type: plate.material, colourHex: plate.colourHex.toLowerCase(), grams: plate.grams }]
     : kind === "bambu"
-      ? tray
-        ? [tray.filament]
-        : []
+      ? (mapped?.filaments ?? (tray ? [tray.filament] : []))
       : filamentsFromState(kind, state);
   const [row] = await db
     .insert(printRuns)
@@ -169,7 +199,7 @@ async function openRun(printerId: string, state: PrinterState, action: Extract<R
     })
     .returning();
   open.set(printerId, { id: row!.id, subtask, ...action.progress });
-  if (!plate && kind === "bambu") fed.set(printerId, { runId: row!.id, keys: new Set(tray ? [tray.key] : []), filaments });
+  if (!plate && kind === "bambu") fed.set(printerId, { runId: row!.id, keys: new Set(mapped ? mapped.key.split(",") : tray ? [tray.key] : []), filaments, mapped: mapped?.key ?? null });
   else fed.delete(printerId);
   lastWrite.set(printerId, Date.now());
   announce("history");
