@@ -5,6 +5,7 @@ import type { RunFilament, RunView } from "@shared/history";
 import { Badge, IdChip } from "@client/ui/badge";
 import { Creature } from "@client/ui/creature";
 import type { Column } from "@client/ui/data-table";
+import { PixelIcon } from "@client/ui/pixel/icons";
 import { PercentBar } from "@client/ui/progress";
 import { Swatch } from "@client/ui/select";
 import { Tip } from "@client/ui/tabs";
@@ -86,6 +87,19 @@ export function When({ iso }: { iso: string | null }) {
   );
 }
 
+/** A red warning when the printer reported a problem during the run (an AI pause, filament run out…); its words on hover. */
+export function RunAlertsMark({ run }: { run: RunView }) {
+  const words = run.alerts.map((a) => a.words).filter((w) => w !== run.error);
+  if (!words.length) return null;
+  return (
+    <Tip text={words.join("\n")}>
+      <span className="mt-0.5 inline-flex text-fail-deep" aria-label={`The printer reported: ${words.join(" ")}`}>
+        <PixelIcon name="warning" size={16} />
+      </span>
+    </Tip>
+  );
+}
+
 export function RunStatus({ run }: { run: RunView }) {
   if (run.status === "printing" || run.status === "paused") {
     const paused = run.status === "paused";
@@ -158,6 +172,15 @@ export function historyColumns(now: number): Column<RunView>[] {
         </span>
       ),
     },
-    { key: "status", header: "Status", cell: (r) => <RunStatus run={r} /> },
+    {
+      key: "status",
+      header: "Status",
+      cell: (r) => (
+        <span className="flex items-start gap-2">
+          <RunStatus run={r} />
+          <RunAlertsMark run={r} />
+        </span>
+      ),
+    },
   ];
 }

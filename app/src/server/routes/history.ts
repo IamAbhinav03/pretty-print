@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db } from "@server/db";
 import { jobParts, jobs, plateObjects, plates, printRuns, printers, users, type PrintRun } from "@server/db/schema";
 import { HttpError, adminOnly, notFound, uuidParam } from "@server/http";
-import { RUN_STATUSES, type HistoryPage, type HistoryStats, type RunDetail, type RunStatus, type RunView } from "@shared/history";
+import { RUN_STATUSES, type HistoryPage, type HistoryStats, type RunAlert, type RunDetail, type RunStatus, type RunView } from "@shared/history";
 import { MAKERSPACE_ZONE, addDays, bucketSizeFor, dayIn, fillBuckets, gramsByType, noCounts, successRate } from "@shared/history-stats";
 
 const PAGE_SIZE = 50;
@@ -93,6 +93,7 @@ export function toRunView(row: Row, people: Array<{ id: string; code: string; na
     totalLayers: r.totalLayers,
     remainingMinutes: r.remainingMinutes,
     error: r.error,
+    alerts: Array.isArray(r.reported.alerts) ? (r.reported.alerts as RunAlert[]) : [],
     startedAt: r.startedAt.toISOString(),
     endedAt: r.endedAt?.toISOString() ?? null,
   };

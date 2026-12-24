@@ -5,6 +5,7 @@ import { IdChip } from "@client/ui/badge";
 import { Card } from "@client/ui/surface";
 import type { PrinterView } from "@shared/api";
 
+import { PrinterAlerts } from "./alerts";
 import { ArtFloor, PrinterArt } from "./art";
 import { usePrinterMenu } from "./printer-menu";
 import { EStop } from "./controls";
@@ -27,6 +28,7 @@ export function PrinterCard({ printer }: { printer: PrinterView }) {
         <ArtFloor className="absolute inset-x-0 bottom-0 h-[24px] w-full" />
         <PrinterArt {...drawingOf(printer)} className="relative mb-[24px]" />
       </div>
+      <PrinterAlerts printer={printer} compact />
       <div className="flex items-start justify-between gap-4 border-t border-rule p-5">
         <div className="min-w-0">
           <h2 className="m-0 font-hand text-[1.7rem] leading-none">

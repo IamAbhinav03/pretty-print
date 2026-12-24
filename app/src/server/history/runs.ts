@@ -1,3 +1,4 @@
+import { printErrorAlert } from "@server/bambu/errors";
 import { endedOf } from "@server/printer-jobs";
 import type { RunFilament, RunStatus } from "@shared/history";
 import type { PrinterState } from "@shared/printer-state";
@@ -42,7 +43,11 @@ const progressOf = (state: PrinterState, status: RunProgress["status"]): RunProg
 
 /** The words the tracker uses on a plate for a print the printer ended with this state. */
 export function failureWords(state: Pick<PrinterState, "printError" | "error">): string {
-  if (state.printError) return `The printer stopped the print (error ${state.printError.toString(16).toUpperCase().padStart(8, "0")}).`;
+  if (state.printError) {
+    // Bambu's own words when it has them ("Spaghetti defects were detected…"); cancels keep the code endedOf looks for.
+    const alert = printErrorAlert(state.printError);
+    return alert && !alert.words.startsWith("The printer reported error") ? `${alert.words} (${alert.code})` : `The printer stopped the print (error ${state.printError.toString(16).toUpperCase().padStart(8, "0")}).`;
+  }
   // Klipper's firmware shutdown carries its own words; those are real failures.
   return state.error ?? "The print was stopped on the printer.";
 }

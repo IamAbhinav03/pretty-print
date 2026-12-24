@@ -20,7 +20,7 @@ export function createPrinterNews(tell: () => void, every = 2500, now: () => num
   };
 
   return (printerId: string, state: PrinterState) => {
-    const key = [state.connection, state.error, state.gcodeState, state.printError, state.subtask, state.trays.length].join("|");
+    const key = [state.connection, state.error, state.gcodeState, state.printError, state.subtask, state.trays.length, (state.alerts ?? []).map((a) => a.code).join(",")].join("|");
     const changed = last.get(printerId) !== key;
     last.set(printerId, key);
     if (changed) return send();

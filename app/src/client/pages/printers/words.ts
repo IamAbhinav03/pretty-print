@@ -169,3 +169,6 @@ export function summaryOf(printers: PrinterView[], busy: (p: PrinterView) => boo
     .map(({ word, n }) => `${n} ${word}`)
     .join(", ")}.`;
 }
+
+
+export { alertsOf } from "@shared/printer-state";

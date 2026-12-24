@@ -15,6 +15,7 @@ import type { PrinterView } from "@shared/api";
 import { relativeTime } from "@shared/format";
 import { mm } from "@shared/nozzles";
 
+import { PrinterAlerts } from "../printers/alerts";
 import { ArtFloor, PrinterArt } from "../printers/art";
 import { LiveCamera } from "../printers/camera";
 import { EStop } from "../printers/controls";
@@ -109,6 +110,7 @@ function Printer({ printer }: { printer: PrinterView }) {
             </div>
           </header>
 
+          <PrinterAlerts printer={printer} />
           {printer.maintenance.on && <MaintenanceBanner printer={printer} />}
           <Help printer={printer} />
           <NozzleMismatch printer={printer} />

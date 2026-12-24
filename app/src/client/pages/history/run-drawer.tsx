@@ -12,6 +12,8 @@ import { Fact, Skeleton } from "@client/ui/surface";
 import { Filaments, Grams, RunStatus, dateLine } from "./table";
 import { keyWords, runLength, valueWords } from "./words";
 
+const timeOf = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
 /**
  * A print started on the printer itself: what the portal knows about it, and
  * everything the printer reported, as a list.
@@ -52,6 +54,23 @@ export function RunDrawer({ id, seed, onClose }: { id: string | null; seed?: Run
               <div className="col-span-2">
                 <Fact label="Error">
                   <span className="text-fail-deep">{run.error}</span>
+                </Fact>
+              </div>
+            )}
+            {run.alerts.length > 0 && (
+              <div className="col-span-2">
+                <Fact label="The printer reported">
+                  <ul className="m-0 list-none p-0">
+                    {run.alerts.map((a) => (
+                      <li key={a.at + a.words} className="mt-0.5 leading-snug">
+                        <span className="text-fail-deep">{a.words}</span>
+                        <span className="ml-1.5 text-[0.8rem] text-quiet">
+                          {timeOf(a.at)}
+                          {a.code && <span className="ml-1.5 font-mono">{a.code}</span>}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 </Fact>
               </div>
             )}

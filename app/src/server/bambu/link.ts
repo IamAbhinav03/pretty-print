@@ -2,6 +2,7 @@ import mqtt, { type MqttClient } from "mqtt";
 
 import type { AmsTray, PrinterState } from "@shared/printer-state";
 
+import { bambuAlerts } from "./errors";
 import { homedOf, keepBothNozzles, rangesOf, readingsOf, supportOf, type ToolheadSupport } from "./readings";
 
 /**
@@ -284,6 +285,7 @@ export class PrinterLink {
       tempRanges: rangesOf(p),
       trays: traysOf(p),
       trayNow: isObject(p.ams) ? num((p.ams as Json).tray_now) : null,
+      alerts: bambuAlerts(p),
       commandsAllowed: commandsAllowedOf(p) ?? this.state.commandsAllowed,
     });
   }

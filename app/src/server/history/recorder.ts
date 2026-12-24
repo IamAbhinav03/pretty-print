@@ -5,8 +5,8 @@ import { plates, printRuns, printers, type PrintRun } from "@server/db/schema";
 import { announce } from "@server/events";
 import { getLink, onPrinterState } from "@server/links/monitor";
 import { endedOf } from "@server/printer-jobs";
-import type { RunFilament } from "@shared/history";
-import type { PrinterState } from "@shared/printer-state";
+import type { RunAlert, RunFilament } from "@shared/history";
+import { alertsOf, type PrinterState } from "@shared/printer-state";
 
 import { bambuSliceInfo, gramsFromHistory, parseBgcodeHead, parseGcodeTail, parseMoonrakerMetadata, parsePrusaJob, prusaDownloadPath, type RunDetails } from "./details";
 import { RUNNING_STATES, decide, filamentsFromState, pickPlate, type OpenRun, type RunAction, type RunProgress } from "./runs";
@@ -30,6 +30,18 @@ const lastWrite = new Map<string, number>();
  * filaments are the AMS trays seen feeding while it printed, gathered as it goes.
  */
 const fed = new Map<string, { runId: string; keys: Set<string>; filaments: RunFilament[] }>();
+
+/** The problems already noted on each printer's open run, by their words. */
+const noted = new Map<string, { runId: string; words: Set<string> }>();
+
+/** Problems the printer reports now that the open run has not noted yet. */
+function newAlerts(printerId: string, state: PrinterState) {
+  const run = open.get(printerId);
+  if (!run) return [];
+  const seen = noted.get(printerId);
+  const words = seen?.runId === run.id ? seen.words : null;
+  return alertsOf(state).filter((a) => !words?.has(a.words));
+}
 
 /** The tray feeding now, as a filament, when the printer says one. */
 function feeding(state: PrinterState): { key: string; filament: RunFilament } | null {
@@ -60,6 +72,10 @@ export async function startRecorder() {
       if (open.has(row.printerId)) stale.push(row.id);
       else open.set(row.printerId, toOpen(row));
     }
+    for (const row of rows) {
+      if (open.get(row.printerId)?.id !== row.id || !Array.isArray(row.reported.alerts)) continue;
+      noted.set(row.printerId, { runId: row.id, words: new Set((row.reported.alerts as RunAlert[]).map((a) => a.words)) });
+    }
     const bambu = new Set((await db.select({ id: printers.id }).from(printers).where(eq(printers.link, "bambu"))).map((p) => p.id));
     for (const row of rows) {
       if (row.source !== "printer" || !bambu.has(row.printerId) || open.get(row.printerId)?.id !== row.id || row.reported.details) continue;
@@ -76,7 +92,7 @@ export async function startRecorder() {
     if (state.connection !== "online" || !state.gcodeState) return;
     const tray = fed.has(printerId) ? feeding(state) : null;
     const newTray = tray !== null && !fed.get(printerId)!.keys.has(tray.key);
-    if (!newTray && decide(open.get(printerId) ?? null, state).length === 0) return;
+    if (!newTray && newAlerts(printerId, state).length === 0 && decide(open.get(printerId) ?? null, state).length === 0) return;
     const next = (queue.get(printerId) ?? Promise.resolve()).then(() => handle(printerId, state)).catch((error) => console.error(`[history] printer ${printerId}:`, error));
     queue.set(printerId, next);
   });
@@ -84,7 +100,10 @@ export async function startRecorder() {
 
 async function handle(printerId: string, state: PrinterState) {
   await noteTray(printerId, state);
-  for (const action of decide(open.get(printerId) ?? null, state)) {
+  const actions = decide(open.get(printerId) ?? null, state);
+  // A problem reported as the print ends (a failure) belongs to the run it ended.
+  if (!actions.some((a) => a.kind === "open")) await noteAlerts(printerId, state);
+  for (const action of actions) {
     if (action.kind === "open") await openRun(printerId, state, action);
     else if (action.kind === "update") await updateRun(printerId, action);
     else await closeRun(printerId, action, state);
@@ -99,6 +118,23 @@ async function noteTray(printerId: string, state: PrinterState) {
   seen.keys.add(tray.key);
   seen.filaments.push(tray.filament);
   await db.update(printRuns).set({ filaments: seen.filaments }).where(eq(printRuns.id, seen.runId));
+  announce("history");
+}
+
+/** Keeps what the printer says is wrong on the open run, so the history shows why it paused. */
+async function noteAlerts(printerId: string, state: PrinterState) {
+  const fresh = newAlerts(printerId, state);
+  const run = open.get(printerId);
+  if (!fresh.length || !run) return;
+  let seen = noted.get(printerId);
+  if (seen?.runId !== run.id) noted.set(printerId, (seen = { runId: run.id, words: new Set() }));
+  const at = new Date().toISOString();
+  const add: RunAlert[] = fresh.map((a) => ({ code: a.code, words: a.words, at }));
+  for (const a of fresh) seen.words.add(a.words);
+  await db
+    .update(printRuns)
+    .set({ reported: sql`jsonb_set(${printRuns.reported}, '{alerts}', coalesce(${printRuns.reported}->'alerts', '[]'::jsonb) || ${JSON.stringify(add)}::jsonb)` })
+    .where(eq(printRuns.id, run.id));
   announce("history");
 }
 
@@ -156,6 +192,7 @@ async function closeRun(printerId: string, action: Extract<RunAction, { kind: "c
   lastWrite.delete(printerId);
   const seen = fed.get(printerId);
   fed.delete(printerId);
+  noted.delete(printerId);
   // No tray was ever seen feeding (an external spool, or a print too short to tell): say what was loaded, as before.
   const fallback = seen?.runId === was.id && seen.filaments.length === 0 ? { filaments: filamentsFromState("bambu", state) } : {};
   const [row] = await db

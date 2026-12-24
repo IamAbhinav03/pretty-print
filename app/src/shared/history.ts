@@ -16,6 +16,9 @@ export type RunFilament = {
   grams: number | null;
 };
 
+/** A problem the printer reported during a run, and when it first said so. */
+export type RunAlert = { code: string; words: string; at: string };
+
 export type RunView = {
   id: string;
   source: RunSource;
@@ -44,6 +47,8 @@ export type RunView = {
   remainingMinutes: number | null;
   /** The printer's error, for failed runs. */
   error: string | null;
+  /** What the printer said was wrong during the run (an AI pause, filament run out…), first seen first. */
+  alerts: RunAlert[];
   startedAt: string;
   endedAt: string | null;
 };

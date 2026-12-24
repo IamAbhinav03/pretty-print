@@ -51,6 +51,15 @@ export type ToolheadReading = {
   nozzle?: number | null;
 };
 
+/** Something the printer itself says is wrong: a Bambu HMS message or print error, in Bambu's own words. */
+export type PrinterAlert = {
+  /** The printer's code, e.g. "03008003" or "0700_2000_0002_0001". */
+  code: string;
+  words: string;
+  /** error: it stopped or will stop the print; warning: worth a look. */
+  level: "error" | "warning";
+};
+
 export type PrinterState = {
   connection: "connecting" | "online" | "offline" | "error";
   error: string | null;
@@ -93,9 +102,22 @@ export type PrinterState = {
   trays: AmsTray[];
   /** Tray feeding now, as an ams_mapping index, or null. */
   trayNow: number | null;
+  /** What the printer says is wrong right now (Bambu HMS and print errors). Klipper and PrusaLink use `error`. */
+  alerts?: PrinterAlert[];
   /**
    * False when the printer requires signed commands (Developer Mode off):
    * it can be watched but not told to print. Null until a full report.
    */
   commandsAllowed: boolean | null;
 };
+
+/**
+ * What the printer itself says is wrong while it answers: Bambu's HMS and print errors,
+ * and Klipper's or PrusaLink's error words. Not "can't connect", which has its own help.
+ */
+export function alertsOf(live: PrinterState | null | undefined): PrinterAlert[] {
+  if (!live || live.connection !== "online") return [];
+  const alerts = [...(live.alerts ?? [])];
+  if (live.error && !alerts.some((a) => a.words === live.error)) alerts.unshift({ code: "", words: live.error, level: "error" });
+  return alerts;
+}
