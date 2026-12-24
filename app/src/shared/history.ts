@@ -95,14 +95,14 @@ export type HistoryStats = {
   counts: Counts;
   /** Printed ÷ (printed + failed + cancelled), 0–1; null when nothing has ended. */
   successRate: number | null;
-  /** Grams of the runs that finished printed: used when known, else the slicer's estimate. */
+  /** Grams spent: what every ended run really used (failed and cancelled too); a printed run without a count adds its slicer's estimate. */
   grams: { total: number; estimated: number };
   /** Hours of every run that ended, start to end. */
   printHours: number;
   /** Runs started on the printer, not sent from the portal. */
   outside: number;
   timeline: { size: "day" | "week"; from: string; to: string; buckets: Array<{ start: string; counts: Counts }> };
-  /** Grams per filament type, most first (printed runs). `estimated`: some of it is the slicer's guess. */
+  /** Grams per filament type, most first (printed runs, and failed or cancelled ones that say what they used). `estimated`: some of it is the slicer's guess. */
   materials: Array<{ type: string; grams: number; estimated: boolean }>;
   /** Most prints first. */
   printers: Array<{ code: string; name: string; prints: number; hours: number; successRate: number | null }>;

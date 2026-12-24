@@ -36,7 +36,7 @@ function Tiles({ s }: { s: HistoryStats }) {
   const running = s.counts.printing + s.counts.paused;
   const ended = s.counts.printed + s.counts.failed + s.counts.cancelled;
   const g = s.grams;
-  const gramsHint = g.total === 0 ? "on prints that finished" : g.estimated >= g.total - 0.05 ? "slicer's estimate, finished prints" : g.estimated > 0 ? `${formatGrams(g.estimated)} of it estimated` : "used, on finished prints";
+  const gramsHint = g.total === 0 ? "failed and cancelled prints count too" : g.estimated >= g.total - 0.05 ? "slicer's estimate" : g.estimated > 0 ? `${formatGrams(g.estimated)} of it estimated` : "failed and cancelled prints count too";
   return (
     <Stats className="grid-cols-2 xl:grid-cols-4">
       <StatTile label="Prints" value={s.total} hint={running ? `${running} printing now` : "none printing now"} tone="flame" icon={<PixelIcon name="printer" size={18} />} />

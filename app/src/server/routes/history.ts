@@ -1,5 +1,5 @@
 import { alias } from "drizzle-orm/pg-core";
-import { and, desc, eq, gte, ilike, inArray, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, isNotNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
@@ -214,7 +214,8 @@ export async function statsOf(f: Filters): Promise<HistoryStats> {
       .select({
         outside: sql<number>`count(*) filter (where ${printRuns.source} = 'printer')::int`,
         hours: hoursOf,
-        grams: sql<number>`coalesce(sum(coalesce(${printRuns.gramsUsed}, ${printRuns.gramsEstimated})) filter (where ${printRuns.status} = 'printed'), 0)::float8`,
+        // Filament spent: what each print really used, failed and cancelled ones too; a finished print without a count, its slicer's estimate.
+        grams: sql<number>`coalesce(sum(coalesce(${printRuns.gramsUsed}, case when ${printRuns.status} = 'printed' then ${printRuns.gramsEstimated} end)) filter (where ${printRuns.endedAt} is not null), 0)::float8`,
         estimated: sql<number>`coalesce(sum(${printRuns.gramsEstimated}) filter (where ${printRuns.status} = 'printed' and ${printRuns.gramsUsed} is null), 0)::float8`,
         first: sql<string | null>`to_char(min(${localStart}), 'YYYY-MM-DD')`,
       })
@@ -257,7 +258,8 @@ export async function statsOf(f: Filters): Promise<HistoryStats> {
       .from(printRuns)
       .innerJoin(printers, eq(printers.id, printRuns.printerId))
       .leftJoin(plates, eq(plates.id, printRuns.plateId))
-      .where(and(condition, eq(printRuns.status, "printed"))),
+      // Finished prints, and failed or cancelled ones that say what they used.
+      .where(and(condition, or(eq(printRuns.status, "printed"), and(inArray(printRuns.status, ["failed", "cancelled"]), isNotNull(printRuns.gramsUsed))))),
   ]);
 
   const counts = noCounts();
