@@ -117,6 +117,9 @@ export async function startRecorder() {
     console.error("[history] could not start:", error);
   }
 
+  // Once the printers have had time to connect.
+  setTimeout(() => void repairMoonrakerRuns().catch((error) => console.error("[history] repair:", error)), 60_000).unref?.();
+
   const queue = new Map<string, Promise<void>>();
   onPrinterState((printerId, state) => {
     // Cheap exits before queueing: most reports change nothing.
@@ -265,7 +268,7 @@ async function enrichOpen(run: PrintRun) {
     const filename = stats?.result?.status?.print_stats?.filename;
     if (typeof filename !== "string" || !filename) return;
     const details = parseMoonrakerMetadata(await link.getJson(`/server/files/metadata?filename=${encodeURIComponent(filename)}`));
-    await applyDetails(run, { ...(details ?? { raw: {} }), file: filename }, { moonrakerFile: filename });
+    await applyDetails(run, { ...(details ?? { raw: {} }), file: filename }, { moonrakerFile: filename, slotsChecked: true });
   } else if (link.kind === "prusalink" && link.getJson) {
     const job = await link.getJson("/api/v1/job");
     let details = parsePrusaJob(job);
@@ -304,6 +307,37 @@ async function enrichClose(run: PrintRun, printerId: string) {
     .set({ gramsUsed: grams, reported: sql`${printRuns.reported} || ${JSON.stringify({ filamentUsedMm: usedMm })}::jsonb` })
     .where(eq(printRuns.id, run.id));
   announce("history");
+}
+
+/**
+ * Outside Klipper prints recorded before the slots a print used were read listed every filament
+ * set up in the slicer. Read their files again, once; a file no longer on the printer is left as it is.
+ */
+async function repairMoonrakerRuns() {
+  const rows = await db
+    .select()
+    .from(printRuns)
+    .where(and(eq(printRuns.source, "printer"), isNotNull(printRuns.endedAt), sql`${printRuns.reported} ? 'moonrakerFile'`, sql`not (${printRuns.reported} ? 'slotsChecked')`));
+  let fixed = 0;
+  for (const run of rows) {
+    const link = getLink(run.printerId);
+    if (link?.kind !== "moonraker" || !link.getJson || link.state.connection !== "online") continue;
+    const file = String(run.reported.moonrakerFile);
+    const details = parseMoonrakerMetadata(await link.getJson(`/server/files/metadata?filename=${encodeURIComponent(file)}`));
+    if (details?.filaments?.length) {
+      await db
+        .update(printRuns)
+        .set({ filaments: details.filaments, gramsEstimated: details.gramsEstimated ?? run.gramsEstimated, reported: sql`${printRuns.reported} || ${JSON.stringify({ details: details.raw, slotsChecked: true })}::jsonb` })
+        .where(eq(printRuns.id, run.id));
+      fixed++;
+    } else {
+      await db.update(printRuns).set({ reported: sql`${printRuns.reported} || '{"slotsChecked":true}'::jsonb` }).where(eq(printRuns.id, run.id));
+    }
+  }
+  if (fixed) {
+    announce("history");
+    console.log(`[history] read the filaments of ${fixed} earlier printer prints again`);
+  }
 }
 
 /** The portal's own past prints, once, the first time there is a history table to put them in. */

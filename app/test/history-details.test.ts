@@ -15,6 +15,14 @@ describe("Moonraker metadata", () => {
       },
     };
     expect(parseMoonrakerMetadata(answer)?.filaments).toEqual([{ type: "PLA", colourHex: "#8bd5ee", grams: 1.35 }]);
+    // The kept details name only the slot it used, not the slicer's other three.
+    expect(parseMoonrakerMetadata({ result: { ...answer.result, filament_name: 'Snapmaker PLA SnapSpeed @U1";"Generic ABS";"Generic PETG";"Generic PETG' } })?.raw).toMatchObject({
+      slots_used: [1],
+      filament_type: ["PLA"],
+      filament_name: ["Snapmaker PLA SnapSpeed @U1"],
+      filament_colors: ["#8BD5EEFF"],
+      filament_weight: [1.35],
+    });
   });
 
   it("keeps every slot when the file gives no per-slot numbers", () => {

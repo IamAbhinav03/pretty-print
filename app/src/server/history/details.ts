@@ -55,7 +55,9 @@ export function parseMoonrakerMetadata(answer: unknown): RunDetails | null {
   const total = num(m.filament_weight_total);
   const count = Math.max(types.length, colours.length);
   const perSlot = weights.length > 0 || usedMm.length > 0;
+  const names = String(m.filament_name ?? "").split(/";"/).map((n) => n.replace(/^"|"$/g, "").trim());
   const filaments: RunFilament[] = [];
+  const used: number[] = [];
   for (let i = 0; i < count; i++) {
     // A slicer that writes one colour per extruder has "" for the ones it does not use; keep the type only when it says one.
     const type = types[i] || null;
@@ -64,14 +66,19 @@ export function parseMoonrakerMetadata(answer: unknown): RunDetails | null {
     // Multi-tool slicers (Orca for the U1) list every loaded slot; a slot the print never touches has 0 g / 0 mm.
     if (perSlot && !(weights[i]! > 0) && !(usedMm[i]! > 0)) continue;
     filaments.push({ type, colourHex, grams: weights[i] ?? (count === 1 ? total : null) });
+    used.push(i);
   }
+  // The file names every filament set up in the slicer, loaded or not; keep only the ones this print used.
+  const pick = <T,>(list: T[]) => (list.length ? used.map((i) => list[i] ?? null) : null);
   return {
     filaments: filaments.length ? filaments : undefined,
     gramsEstimated: total,
     raw: {
-      filament_type: m.filament_type ?? null,
-      filament_name: m.filament_name ?? null,
-      filament_colors: m.filament_colors ?? m.filament_colours ?? m.filament_colour ?? null,
+      slots_used: used.map((i) => i + 1),
+      filament_type: pick(types),
+      filament_name: pick(names),
+      filament_colors: pick(colours),
+      filament_weight: pick(weights),
       filament_weight_total: total,
       filament_total: num(m.filament_total),
       estimated_time: num(m.estimated_time),
