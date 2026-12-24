@@ -203,6 +203,21 @@ export function JobSection({ printer }: { printer: PrinterView }) {
 }
 
 /** The last print started on the printer itself (Bambu Studio, its screen, a USB stick), from the history. */
+/** The print's own picture (its thumbnail, the cloud's cover, or a photo of the bed); the printer drawn when there is none. */
+function OutsidePicture({ run }: { run: OutsideRunView }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  const url = run.pictureUrl && run.pictureUrl !== broken ? run.pictureUrl : null;
+  return (
+    <span className="px grid size-[5.5rem] flex-none place-items-center overflow-hidden bg-card [--px-c:var(--color-rule)] sm:size-24">
+      {url ? (
+        <img src={url} alt={`${run.name}, as printed`} draggable={false} className="size-full object-contain" onError={() => setBroken(url)} />
+      ) : (
+        <PixelIcon name="printer" size={28} className="text-faint" />
+      )}
+    </span>
+  );
+}
+
 function OutsideLast({ run }: { run: OutsideRunView }) {
   const end = ENDED[run.ended];
   const done = run.ended === "printed";
@@ -217,9 +232,7 @@ function OutsideLast({ run }: { run: OutsideRunView }) {
         </Badge>
       </div>
       <div className="px mt-2.5 flex gap-4 bg-well p-4 [--px-c:var(--color-rule)]">
-        <span className="px grid size-[5.5rem] flex-none place-items-center bg-card [--px-c:var(--color-rule)] sm:size-24">
-          <PixelIcon name="printer" size={28} className="text-faint" />
-        </span>
+        <OutsidePicture run={run} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[1.02rem] font-bold" title={run.file ?? run.name}>
             {run.name}

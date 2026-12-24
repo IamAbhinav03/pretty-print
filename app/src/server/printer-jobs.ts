@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 
 import { db } from "@server/db";
 import { plateObjects, plates, printRuns, type Plate } from "@server/db/schema";
+import { mayHavePicture } from "@server/history/pictures";
 import { versionOf } from "@server/jobs";
 import type { OutsideRunView, PrintEnd, PrinterJobView } from "@shared/api";
 import type { PlateStatus } from "@shared/status";
@@ -145,6 +146,7 @@ export async function lastOutsideRuns(printerIds?: string[]): Promise<Map<string
         error: r.error,
         startedAt: r.startedAt.toISOString(),
         endedAt: r.endedAt?.toISOString() ?? null,
+        pictureUrl: mayHavePicture(r) ? `/api/history/${r.id}/picture${typeof r.reported.picture === "string" ? "?v=1" : ""}` : null,
       } satisfies OutsideRunView,
     ]),
   );

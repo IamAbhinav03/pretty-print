@@ -19,6 +19,8 @@ export type RunDetails = {
   gramsEstimated?: number | null;
   /** The raw bits, kept in print_runs.reported. */
   raw: Record<string, unknown>;
+  /** The plate's picture, when the file carries one (a Bambu .3mf). */
+  picture?: Uint8Array;
 };
 
 type Json = Record<string, any>;
@@ -255,11 +257,12 @@ export async function bambuSliceInfo(host: string, accessCode: string, subtask: 
       if (size <= 0 || size > MAX_3MF_BYTES) continue;
       const chunks: Buffer[] = [];
       await client.downloadTo(new Writable({ write: (chunk, _e, done) => (chunks.push(chunk), done()) }), remote);
-      const files = unzipSync(new Uint8Array(Buffer.concat(chunks)), { filter: (f) => f.name === "Metadata/slice_info.config" });
+      const files = unzipSync(new Uint8Array(Buffer.concat(chunks)), { filter: (f) => f.name === "Metadata/slice_info.config" || /^Metadata\/plate_\d+\.png$/.test(f.name) });
       const info = files["Metadata/slice_info.config"];
       if (!info) continue;
       const details = parseSliceInfo(Buffer.from(info).toString("utf8"));
-      if (details) return { ...details, file: remote.slice(1), raw: { ...details.raw, remote } };
+      const picture = Object.entries(files).find(([name]) => name.endsWith(".png"))?.[1];
+      if (details) return { ...details, file: remote.slice(1), raw: { ...details.raw, remote }, picture };
     }
     return null;
   } catch {

@@ -32,7 +32,7 @@ export interface Link {
   firmwareRestart?(): Promise<void>;
   /** A short read-only GET of the printer's own HTTP API (for the print history's details); null when it does not answer. */
   getJson?(path: string): Promise<unknown | null>;
-  /** PrusaLink: the head (or tail) of a file on the printer, for the print history. */
+  /** PrusaLink and Moonraker: the head (or tail) of a file on the printer, or a thumbnail, for the print history. */
   getBytes?(path: string, bytes: number, fromEnd?: boolean): Promise<Uint8Array | null>;
   /** Optional abilities: undefined when the printer cannot. */
   home?(): Promise<void>;

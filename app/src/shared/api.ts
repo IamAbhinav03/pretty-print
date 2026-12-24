@@ -476,6 +476,8 @@ export type OutsideRunView = {
   error: string | null;
   startedAt: string;
   endedAt: string | null;
+  /** The print's picture: the file's thumbnail, the cloud's cover, or a photo of the bed. Null when none can be had. */
+  pictureUrl: string | null;
 };
 
 /** How a print ended: the Printers page says Printed, Failed or Cancelled. */

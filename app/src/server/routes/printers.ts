@@ -334,7 +334,7 @@ const LIVEVIEW_OFF =
   "Its camera is off for the network. On the printer's screen, open Settings, then Network, and turn on LAN Only Liveview.";
 
 /** How to reach a printer's camera, or why it can't be. */
-function cameraOf(p: Printer): CameraTarget {
+export function cameraOf(p: Printer): CameraTarget {
   if (!p.host || !p.accessCode)
     throw new HttpError(
       409,

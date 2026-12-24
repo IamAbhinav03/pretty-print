@@ -8,6 +8,7 @@ import { endedOf } from "@server/printer-jobs";
 import type { RunAlert, RunFilament } from "@shared/history";
 import { alertsOf, type PrinterState } from "@shared/printer-state";
 
+import { keepPicture, snapBed } from "./pictures";
 import { bambuSliceInfo, withLoadedFilament, gramsFromHistory, parseBgcodeHead, parseGcodeTail, parseMoonrakerMetadata, parsePrusaJob, prusaDownloadPath, type RunDetails } from "./details";
 import { RUNNING_STATES, decide, filamentsFromState, pickPlate, type OpenRun, type RunAction, type RunProgress } from "./runs";
 
@@ -247,12 +248,16 @@ async function closeRun(printerId: string, action: Extract<RunAction, { kind: "c
   announce("history", "printers");
   if (row) {
     console.log(`[history] run ${row.name} on ${printerId}: ${action.status}`);
+    // A Bambu print with no file to read a picture from: a photo of the bed from its camera, as it ends.
+    if (row.source === "printer" && getLink(printerId)?.kind === "bambu" && typeof row.reported.picture !== "string")
+      void import("@server/routes/printers").then(({ cameraOf }) => snapBed(row.id, printerId, cameraOf)).then(() => announce("history", "printers"));
     void enrichClose(row, printerId).catch(() => {});
   }
 }
 
 /** Merge details into a run: what the file tells fills in outside runs; portal runs keep what the plate said. */
 async function applyDetails(run: PrintRun, details: RunDetails, extraReported: Record<string, unknown> = {}) {
+  if (details.picture && run.source === "printer") await keepPicture(run.id, details.picture).catch(() => {});
   const outside = run.source === "printer";
   const set: Partial<typeof printRuns.$inferInsert> = {};
   if (details.file) set.file = details.file;
@@ -283,15 +288,17 @@ async function enrichOpen(run: PrintRun) {
     if (details) details = withLoadedFilament(details, await link.getJson("/printer/objects/query?print_task_config"));
     await applyDetails(run, { ...(details ?? { raw: {} }), file: filename }, { moonrakerFile: filename, slotsChecked: true });
   } else if (link.kind === "prusalink" && link.getJson) {
-    const job = await link.getJson("/api/v1/job");
+    const job = (await link.getJson("/api/v1/job")) as { file?: { refs?: { thumbnail?: unknown } } } | null;
     let details = parsePrusaJob(job);
+    const thumb = typeof job?.file?.refs?.thumbnail === "string" ? job.file.refs.thumbnail : null;
+    if (details && thumb) details = { ...details, raw: { ...details.raw, thumbnail: thumb } };
     // PrusaLink's job rarely carries the file's metadata; the file itself does.
     const download = details?.filaments?.length ? null : prusaDownloadPath(job);
     if (download) {
       const fromFile = await prusaFileDetails(link, download, details?.file ?? "");
       if (fromFile) details = { ...fromFile, file: details?.file, raw: { ...details?.raw, download, file: fromFile.raw } };
     }
-    if (details) await applyDetails(run, details);
+    if (details) await applyDetails(run, details, thumb ? { prusaThumb: thumb } : {});
   } else if (link.kind === "bambu" && run.source === "printer") {
     const [printer] = await db.select({ host: printers.host, accessCode: printers.accessCode }).from(printers).where(eq(printers.id, run.printerId));
     if (!printer?.host || !printer.accessCode) return;

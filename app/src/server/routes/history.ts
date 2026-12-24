@@ -6,7 +6,8 @@ import { z } from "zod";
 import { db } from "@server/db";
 import { jobParts, jobs, plateObjects, plates, printRuns, printers, users, type PrintRun } from "@server/db/schema";
 import { cloudSession, cloudSignIn, cloudSignInWithCode, cloudSignOut, importBambuCloud, importKindOf, importMoonraker, importedCounts, printerByCode } from "@server/history/import";
-import { HttpError, adminOnly, body, notFound, uuidParam, viewer } from "@server/http";
+import { HttpError, adminOnly, body, notFound, sendFile, uuidParam, viewer } from "@server/http";
+import { pictureFile, pictureOf } from "@server/history/pictures";
 import { RUN_STATUSES, type HistoryPage, type HistoryStats, type CloudSignInState, type ImportInfo, type RunAlert, type RunDetail, type RunStatus, type RunView } from "@shared/history";
 import { COLOUR_FAMILY_IDS, familyOf } from "@shared/colour-family";
 import { MAKERSPACE_ZONE, addDays, bucketSizeFor, dayIn, fillBuckets, gramsByType, noCounts, successRate } from "@shared/history-stats";
@@ -162,6 +163,14 @@ export const historyRoutes = new Hono()
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "That search did not look right.");
     c.header("Cache-Control", "no-store");
     return c.json(await statsOf(parsed.data));
+  })
+
+  .get("/:id/picture", async (c) => {
+    const id = uuidParam(c);
+    const [run] = await db.select().from(printRuns).where(eq(printRuns.id, id));
+    const picture = run ? await pictureOf(run) : null;
+    if (!picture) throw notFound();
+    return sendFile(pictureFile(picture), { "content-type": picture.endsWith(".jpg") ? "image/jpeg" : "image/png", "cache-control": "private, max-age=31536000, immutable" });
   })
 
   .get("/import/:code", async (c) => {

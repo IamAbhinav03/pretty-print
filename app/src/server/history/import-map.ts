@@ -154,6 +154,7 @@ export function fromBambuTask(task: unknown): ImportedRun | null {
       lengthMm: num(task.length),
       costSeconds: num(task.costTime),
       amsDetailMapping: mapping,
+      cover: str(task.cover),
     },
   };
 }

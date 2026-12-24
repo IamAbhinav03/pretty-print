@@ -575,6 +575,18 @@ export class MoonrakerLink implements Link {
     });
   }
 
+  /** A small file from the printer (a thumbnail), for the print history; null on any trouble or past `bytes`. */
+  async getBytes(path: string, bytes: number): Promise<Uint8Array | null> {
+    try {
+      const res = await fetch(`${this.base}${path}`, { headers: this.headers(), signal: AbortSignal.timeout(10000) });
+      if (!res.ok) return null;
+      const data = new Uint8Array(await res.arrayBuffer());
+      return data.length > 0 && data.length <= bytes ? data : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** A quick read for the print history; null on any trouble. */
   async getJson(path: string): Promise<unknown | null> {
     try {

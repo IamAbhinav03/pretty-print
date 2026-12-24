@@ -83,7 +83,7 @@ describe("what the job section shows", () => {
     expect(onPrinter(job())).toBe(false);
   });
   it("shows a print started on the printer when it is newer than the last plate", () => {
-    const outside = { id: "r1", name: "Back-Motor-Mount", file: null, ended: "printed" as const, filaments: [], gramsEstimated: null, gramsUsed: null, percent: 100, layer: null, totalLayers: null, error: null, endedAt: null };
+    const outside = { id: "r1", name: "Back-Motor-Mount", file: null, ended: "printed" as const, filaments: [], gramsEstimated: null, gramsUsed: null, percent: 100, layer: null, totalLayers: null, error: null, endedAt: null, pictureUrl: null };
     const plate = job({ sentAt: "2026-12-20T10:00:00Z", finishedAt: "2026-12-20T12:00:00Z" });
     expect(jobShownOf({ ...printer(online({}), plate), lastOutside: { ...outside, startedAt: "2026-12-24T16:00:00Z" } })).toMatchObject({ kind: "outside" });
     expect(jobShownOf({ ...printer(online({}), plate), lastOutside: { ...outside, startedAt: "2026-12-19T16:00:00Z" } })).toMatchObject({ kind: "last" });
