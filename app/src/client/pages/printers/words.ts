@@ -1,4 +1,4 @@
-import type { PrintEnd, PrinterJobView, PrinterView } from "@shared/api";
+import type { OutsideRunView, PrintEnd, PrinterJobView, PrinterView } from "@shared/api";
 import type { AmsTray, PrinterState } from "@shared/printer-state";
 import type { IconName } from "@client/ui/pixel/icons";
 import type { Tone } from "@client/ui/status";
@@ -77,6 +77,8 @@ export type JobShown =
   | { kind: "other" }
   /** The last plate it printed. */
   | { kind: "last"; job: PrinterJobView }
+  /** The last print started on the printer itself, newer than the last plate. */
+  | { kind: "outside"; run: OutsideRunView }
   /** It has printed nothing yet. */
   | { kind: "none" };
 
@@ -87,12 +89,16 @@ const RUNNING = new Set(["RUNNING", "PREPARE", "SLICING", "PAUSE"]);
  * and it is our plate only if its task name is the plate's. Otherwise our
  * record: the plate on it (progress as last saved), or the last one.
  */
-export function jobShownOf({ live, job }: Pick<PrinterView, "live" | "job">): JobShown {
+export function jobShownOf({ live, job, lastOutside }: Pick<PrinterView, "live" | "job"> & { lastOutside?: OutsideRunView | null }): JobShown {
   const online = onlineOf(live);
+  // When it was sent, read before onPrinter() narrows `job` away.
+  const plateAt = job ? Date.parse(job.sentAt ?? job.finishedAt ?? "") || 0 : 0;
   if (online && RUNNING.has(online.gcodeState ?? "")) {
     return onPrinter(job) && online.subtask === (job.taskName ?? job.code) ? { kind: "now", job, live: true } : { kind: "other" };
   }
   if (onPrinter(job)) return { kind: "now", job, live: false };
+  // Whichever was started last: our plate, or a print started on the printer.
+  if (lastOutside && (!job || Date.parse(lastOutside.startedAt) > plateAt)) return { kind: "outside", run: lastOutside };
   return job ? { kind: "last", job } : { kind: "none" };
 }
 

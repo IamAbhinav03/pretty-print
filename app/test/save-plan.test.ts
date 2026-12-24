@@ -100,6 +100,7 @@ const printer = (more: Partial<PrinterView> = {}): PrinterView => ({
   canSend: true,
   live: live(),
   job: null,
+  lastOutside: null,
   ...more,
 });
 

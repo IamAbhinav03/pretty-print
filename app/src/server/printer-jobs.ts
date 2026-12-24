@@ -1,9 +1,9 @@
-import { and, desc, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 
 import { db } from "@server/db";
-import { plateObjects, plates, type Plate } from "@server/db/schema";
+import { plateObjects, plates, printRuns, type Plate } from "@server/db/schema";
 import { versionOf } from "@server/jobs";
-import type { PrintEnd, PrinterJobView } from "@shared/api";
+import type { OutsideRunView, PrintEnd, PrinterJobView } from "@shared/api";
 import type { PlateStatus } from "@shared/status";
 
 /*
@@ -115,4 +115,37 @@ export async function printerJobs(printerIds?: string[]): Promise<Map<string, Pr
     )
     .orderBy(plates.printerId, desc(inArray(plates.status, ON_PRINTER)), sql`coalesce(${plates.finishedAt}, ${plates.sentAt}) desc nulls last`);
   return new Map(rows.map((row) => [row.printerId, toJobView(row)]));
+}
+
+/**
+ * Each printer's last ended print that was started on the printer itself (not sent from here),
+ * by printer id, from the history. Its page shows it as the last print when it is newer than the last plate.
+ */
+export async function lastOutsideRuns(printerIds?: string[]): Promise<Map<string, OutsideRunView>> {
+  if (printerIds?.length === 0) return new Map();
+  const rows = await db
+    .selectDistinctOn([printRuns.printerId])
+    .from(printRuns)
+    .where(and(printerIds ? inArray(printRuns.printerId, printerIds) : undefined, eq(printRuns.source, "printer"), isNotNull(printRuns.endedAt)))
+    .orderBy(printRuns.printerId, desc(printRuns.startedAt));
+  return new Map(
+    rows.map((r) => [
+      r.printerId,
+      {
+        id: r.id,
+        name: r.name,
+        file: r.file,
+        ended: r.status === "printed" || r.status === "failed" || r.status === "cancelled" ? r.status : "cancelled",
+        filaments: r.filaments,
+        gramsEstimated: r.gramsEstimated,
+        gramsUsed: r.gramsUsed,
+        percent: r.percent,
+        layer: r.layer,
+        totalLayers: r.totalLayers,
+        error: r.error,
+        startedAt: r.startedAt.toISOString(),
+        endedAt: r.endedAt?.toISOString() ?? null,
+      } satisfies OutsideRunView,
+    ]),
+  );
 }

@@ -215,7 +215,7 @@ async function openRun(printerId: string, state: PrinterState, action: Extract<R
   if (!plate && kind === "bambu") fed.set(printerId, { runId: row!.id, keys: new Set(mapped ? mapped.key.split(",") : tray ? [tray.key] : []), filaments, mapped: mapped?.key ?? null });
   else fed.delete(printerId);
   lastWrite.set(printerId, Date.now());
-  announce("history");
+  announce("history", "printers");
   console.log(`[history] ${row!.source} run started on ${printerId}: ${row!.name}`);
   void enrichOpen(row!).catch(() => {});
 }
@@ -243,7 +243,8 @@ async function closeRun(printerId: string, action: Extract<RunAction, { kind: "c
     .set({ ...progressSet(action.progress), ...fallback, status: action.status, error: action.error, endedAt: new Date() })
     .where(eq(printRuns.id, was.id))
     .returning();
-  announce("history");
+  // The printer's page shows the last print started on it: tell it once the run is written.
+  announce("history", "printers");
   if (row) {
     console.log(`[history] run ${row.name} on ${printerId}: ${action.status}`);
     void enrichClose(row, printerId).catch(() => {});
@@ -266,7 +267,7 @@ async function applyDetails(run: PrintRun, details: RunDetails, extraReported: R
     .update(printRuns)
     .set({ ...set, reported: sql`${printRuns.reported} || ${JSON.stringify(reported)}::jsonb` })
     .where(eq(printRuns.id, run.id));
-  announce("history");
+  announce("history", "printers");
 }
 
 /** Best-effort, never throws out: the printer's own word about the file and its filament. */

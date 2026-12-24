@@ -82,6 +82,15 @@ describe("what the job section shows", () => {
     expect(jobShownOf(printer(online({}), null))).toEqual({ kind: "none" });
     expect(onPrinter(job())).toBe(false);
   });
+  it("shows a print started on the printer when it is newer than the last plate", () => {
+    const outside = { id: "r1", name: "Back-Motor-Mount", file: null, ended: "printed" as const, filaments: [], gramsEstimated: null, gramsUsed: null, percent: 100, layer: null, totalLayers: null, error: null, endedAt: null };
+    const plate = job({ sentAt: "2026-12-20T10:00:00Z", finishedAt: "2026-12-20T12:00:00Z" });
+    expect(jobShownOf({ ...printer(online({}), plate), lastOutside: { ...outside, startedAt: "2026-12-24T16:00:00Z" } })).toMatchObject({ kind: "outside" });
+    expect(jobShownOf({ ...printer(online({}), plate), lastOutside: { ...outside, startedAt: "2026-12-19T16:00:00Z" } })).toMatchObject({ kind: "last" });
+    expect(jobShownOf({ ...printer(online({}), null), lastOutside: { ...outside, startedAt: "2026-12-19T16:00:00Z" } })).toMatchObject({ kind: "outside" });
+    // Printing now still wins.
+    expect(jobShownOf({ ...printer(online({ gcodeState: "RUNNING", subtask: "x" }), plate), lastOutside: { ...outside, startedAt: "2026-12-24T16:00:00Z" } })).toEqual({ kind: "other" });
+  });
   it("says how long it took, and has a word for each ending", () => {
     expect(tookOf({ sentAt: "2026-01-01T10:00:00Z", finishedAt: "2026-01-01T11:30:00Z" })).toBe(5400);
     expect(tookOf({ sentAt: null, finishedAt: "2026-01-01T11:30:00Z" })).toBeNull();

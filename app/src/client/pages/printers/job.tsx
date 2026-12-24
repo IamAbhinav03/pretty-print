@@ -11,7 +11,8 @@ import { Button } from "@client/ui/button";
 import { FilamentChip } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { PercentBar } from "@client/ui/progress";
-import type { PrinterJobView, PrinterView } from "@shared/api";
+import { Swatch } from "@client/ui/select";
+import type { OutsideRunView, PrinterJobView, PrinterView } from "@shared/api";
 import { formatDuration, formatGrams } from "@shared/format";
 
 import { PrinterControls } from "./controls";
@@ -158,6 +159,8 @@ export function JobSection({ printer }: { printer: PrinterView }) {
     );
   }
 
+  if (shown.kind === "outside") return <OutsideLast run={shown.run} />;
+
   const { job } = shown;
   const end = ENDED[job.ended ?? "failed"];
   const took = tookOf(job);
@@ -193,6 +196,67 @@ export function JobSection({ printer }: { printer: PrinterView }) {
           <Progress percent={saved} tone="stopped" layer={job.progress?.layer ?? null} layers={job.progress?.totalLayers ?? null} />
         ) : (
           <p className="m-0 text-[0.86rem] text-quiet">Stopped before the printer saved how far it got.</p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** The last print started on the printer itself (Bambu Studio, its screen, a USB stick), from the history. */
+function OutsideLast({ run }: { run: OutsideRunView }) {
+  const end = ENDED[run.ended];
+  const done = run.ended === "printed";
+  const grams = run.gramsUsed ?? run.gramsEstimated;
+  const took = run.endedAt ? (Date.parse(run.endedAt) - Date.parse(run.startedAt)) / 1000 : null;
+  return (
+    <section aria-label="Last print" className="border-t border-rule pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Heading>Last print</Heading>
+        <Badge tone={end.tone} icon={end.icon} size="s">
+          {end.word}
+        </Badge>
+      </div>
+      <div className="px mt-2.5 flex gap-4 bg-well p-4 [--px-c:var(--color-rule)]">
+        <span className="px grid size-[5.5rem] flex-none place-items-center bg-card [--px-c:var(--color-rule)] sm:size-24">
+          <PixelIcon name="printer" size={28} className="text-faint" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[1.02rem] font-bold" title={run.file ?? run.name}>
+            {run.name}
+          </div>
+          <Link to={`/history?run=${encodeURIComponent(run.id)}`} className="text-[0.88rem] font-semibold text-link hover:underline">
+            Started on the printer · in History
+          </Link>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[0.86rem] text-quiet">
+            {run.filaments.map((f, i) => (
+              <span key={i} className="inline-flex items-center gap-1.5">
+                <Swatch hex={f.colourHex} />
+                {f.type ?? "Filament"}
+              </span>
+            ))}
+            {grams != null && (
+              <span className="font-mono" title={run.gramsUsed == null ? "The slicer's estimate" : undefined}>
+                {run.gramsUsed == null ? "~" : ""}
+                {formatGrams(grams)}
+              </span>
+            )}
+            {run.endedAt && when(run.endedAt) && (
+              <span>
+                {end.word} {when(run.endedAt)}
+              </span>
+            )}
+            {took != null && took > 0 && <span>Took {formatDuration(took)}</span>}
+          </div>
+          {run.error && <p className="mb-0 mt-2 text-[0.86rem] text-fail-deep">{run.error}</p>}
+        </div>
+      </div>
+      <div className="mt-3">
+        {done ? (
+          <Progress percent={100} tone="done" layer={run.totalLayers} layers={run.totalLayers} />
+        ) : run.percent != null ? (
+          <Progress percent={run.percent} tone="stopped" layer={run.layer} layers={run.totalLayers} />
+        ) : (
+          <p className="m-0 text-[0.86rem] text-quiet">Stopped before the printer said how far it got.</p>
         )}
       </div>
     </section>

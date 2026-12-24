@@ -33,7 +33,7 @@ import { withCode } from "@server/ids";
 import { HttpError, adminOnly, body, notFound } from "@server/http";
 import { normaliseCode } from "@server/ids";
 import { bedOf, listPrinters } from "@server/plates";
-import { printerJobs } from "@server/printer-jobs";
+import { lastOutsideRuns, printerJobs } from "@server/printer-jobs";
 import { bedWithReach } from "@server/reach";
 import {
   SlicerError,
@@ -46,6 +46,7 @@ import type {
   NewPrinterInput,
   PrintOptions,
   PrinterInput,
+  OutsideRunView,
   PrinterJobView,
   PrinterLinkKind,
   PrinterPatch,
@@ -82,7 +83,7 @@ const kindOf = (p: Printer): PrinterLinkKind => linkKindOf(p);
 const isConfigured = (p: Printer) => linkConfigured(p);
 
 /** The access code and the key are write-only: screens learn whether one is saved, never what it is. */
-function toView(p: Printer, job: PrinterJobView | null): PrinterView {
+function toView(p: Printer, job: PrinterJobView | null, lastOutside: OutsideRunView | null = null): PrinterView {
   const configured = isConfigured(p);
   return {
     id: p.id,
@@ -116,6 +117,7 @@ function toView(p: Printer, job: PrinterJobView | null): PrinterView {
     canSend: configured && !p.maintenance,
     live: getLink(p.id)?.state ?? null,
     job,
+    lastOutside,
   };
 }
 
@@ -123,8 +125,10 @@ const accentOf = (p: Printer): Accent =>
   isAccent(p.accent) ? p.accent : "orange";
 
 /** One printer as the page shows it, with its job. */
-const viewOf = async (p: Printer) =>
-  toView(p, (await printerJobs([p.id])).get(p.id) ?? null);
+const viewOf = async (p: Printer) => {
+  const [jobs, outside] = await Promise.all([printerJobs([p.id]), lastOutsideRuns([p.id])]);
+  return toView(p, jobs.get(p.id) ?? null, outside.get(p.id) ?? null);
+};
 
 const Details = z.object({
   /** Only for a printer that cannot report its nozzle. */
@@ -656,8 +660,8 @@ export const printerRoutes = new Hono()
   .route("/:code/profiles", profileRoutes)
 
   .get("/", async (c) => {
-    const [rows, jobs] = await Promise.all([listPrinters(), printerJobs()]);
-    return c.json(rows.map((p) => toView(p, jobs.get(p.id) ?? null)));
+    const [rows, jobs, outside] = await Promise.all([listPrinters(), printerJobs(), lastOutsideRuns()]);
+    return c.json(rows.map((p) => toView(p, jobs.get(p.id) ?? null, outside.get(p.id) ?? null)));
   })
 
   .get("/options", async (c) => {

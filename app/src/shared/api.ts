@@ -1,3 +1,4 @@
+import type { RunFilament } from "./history";
 import type { PrinterBed } from "./geometry/printers";
 import type { ModelFormat } from "./geometry/types";
 import type { PrinterState } from "./printer-state";
@@ -454,6 +455,27 @@ export type PrinterView = {
   live: PrinterState | null;
   /** The plate on it now, or else the last one it printed. Null when it has printed nothing. */
   job: PrinterJobView | null;
+  /** The last print started on the printer itself (not sent from here) that has ended, from the history. */
+  lastOutside: OutsideRunView | null;
+};
+
+/** A print started on the printer (Bambu Studio, its screen, a USB stick), as its page shows it once it ends. */
+export type OutsideRunView = {
+  /** The history run, to open it there. */
+  id: string;
+  name: string;
+  file: string | null;
+  ended: PrintEnd;
+  filaments: RunFilament[];
+  gramsEstimated: number | null;
+  gramsUsed: number | null;
+  /** Where it stopped, when it did not finish. */
+  percent: number | null;
+  layer: number | null;
+  totalLayers: number | null;
+  error: string | null;
+  startedAt: string;
+  endedAt: string | null;
 };
 
 /** How a print ended: the Printers page says Printed, Failed or Cancelled. */
