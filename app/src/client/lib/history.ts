@@ -3,9 +3,9 @@
  * under "history", the live-update topic the server announces when a run
  * starts, moves or ends, so the list (and its progress bars) refetch on their own.
  */
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import type { HistoryPage, HistoryQuery, HistoryStats, HistoryStatsQuery, RunDetail } from "@shared/history";
+import type { CloudSignInState, HistoryPage, HistoryQuery, HistoryStats, HistoryStatsQuery, ImportInfo, ImportResult, RunDetail } from "@shared/history";
 
 import { request } from "./api";
 
@@ -14,6 +14,7 @@ export const historyKeys = {
   list: (query: HistoryQuery) => ["history", "list", query] as const,
   run: (id: string) => ["history", "one", id] as const,
   stats: (query: HistoryStatsQuery) => ["history", "stats", query] as const,
+  importInfo: (printer: string) => ["history", "import", printer] as const,
 };
 
 /** "?a=1&b=x" from the values that are set, or "". */
@@ -48,3 +49,41 @@ export const useHistoryStats = (query: HistoryStatsQuery, enabled = true) =>
     placeholderData: keepPreviousData,
     enabled,
   });
+
+/** What "Get earlier history" can do for a printer, and the Bambu account signed in for it. */
+export const useImportInfo = (printer: string, enabled = true) =>
+  useQuery({
+    queryKey: historyKeys.importInfo(printer),
+    queryFn: ({ signal }) => request<ImportInfo>(`/history/import/${encodeURIComponent(printer)}`, { signal }),
+    enabled,
+  });
+
+/** Bring in a printer's earlier prints. Everything under "history" refetches after. */
+export function useImportHistory() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (printer: string) => request<ImportResult>(`/history/import/${encodeURIComponent(printer)}`, { method: "POST" }),
+    onSettled: () => client.invalidateQueries({ queryKey: historyKeys.all }),
+  });
+}
+
+type CloudInput = { email: string; region: "global" | "china" } & ({ password: string } | { code: string });
+
+/** Sign in to Bambu Cloud: the password first, then (usually) the code Bambu emails. */
+export function useCloudSignIn() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CloudInput) => request<CloudSignInState>("code" in input ? "/history/cloud/code" : "/history/cloud/sign-in", { method: "POST", json: input }),
+    onSuccess: (state) => {
+      if (state.state === "signed-in") void client.invalidateQueries({ queryKey: ["history", "import"] });
+    },
+  });
+}
+
+export function useCloudSignOut() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => request<{ ok: true }>("/history/cloud", { method: "DELETE" }),
+    onSettled: () => client.invalidateQueries({ queryKey: ["history", "import"] }),
+  });
+}

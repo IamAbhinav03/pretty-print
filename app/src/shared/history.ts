@@ -110,3 +110,19 @@ export type HistoryStats = {
   heatmap: number[][];
   zone: string;
 };
+
+/** POST /api/history/import/:printerCode: earlier prints the printer (or Bambu's cloud) remembered. */
+export type ImportResult = { added: number; skipped: number; oldest: string | null };
+
+/** GET /api/history/import/:printerCode: what "Get earlier history" can do for that printer. */
+export type ImportInfo = {
+  /** moonraker: from the printer; bambu-cloud: from the Bambu account; null: this printer keeps none. */
+  kind: "moonraker" | "bambu-cloud" | null;
+  /** Earlier prints already imported. */
+  imported: number;
+  /** The Bambu account signed in for this admin, while it lasts (an hour, in memory only). */
+  cloud: { email: string } | null;
+};
+
+/** POST /api/history/cloud/sign-in and /cloud/code. */
+export type CloudSignInState = { state: "signed-in" | "code-sent" | "two-factor"; email: string };

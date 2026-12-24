@@ -16,6 +16,7 @@ import { relativeTime } from "@shared/format";
 import { mm } from "@shared/nozzles";
 
 import { PrinterAlerts } from "../printers/alerts";
+import { PrinterHistory } from "./history";
 import { ArtFloor, PrinterArt } from "../printers/art";
 import { LiveCamera } from "../printers/camera";
 import { EStop } from "../printers/controls";
@@ -126,6 +127,7 @@ function Printer({ printer }: { printer: PrinterView }) {
           <Lan printer={printer} onChange={() => setSettingUp(true)} />
         </div>
       </div>
+      <PrinterHistory printer={printer} />
       <SetUp printer={printer} open={settingUp} onClose={() => setSettingUp(false)} />
     </Page>
   );

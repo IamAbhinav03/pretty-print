@@ -5,11 +5,15 @@ import { z } from "zod";
 
 import { db } from "@server/db";
 import { jobParts, jobs, plateObjects, plates, printRuns, printers, users, type PrintRun } from "@server/db/schema";
-import { HttpError, adminOnly, notFound, uuidParam } from "@server/http";
-import { RUN_STATUSES, type HistoryPage, type HistoryStats, type RunAlert, type RunDetail, type RunStatus, type RunView } from "@shared/history";
+import { cloudSession, cloudSignIn, cloudSignInWithCode, cloudSignOut, importBambuCloud, importKindOf, importMoonraker, importedCounts, printerByCode } from "@server/history/import";
+import { HttpError, adminOnly, body, notFound, uuidParam, viewer } from "@server/http";
+import { RUN_STATUSES, type HistoryPage, type HistoryStats, type CloudSignInState, type ImportInfo, type RunAlert, type RunDetail, type RunStatus, type RunView } from "@shared/history";
 import { MAKERSPACE_ZONE, addDays, bucketSizeFor, dayIn, fillBuckets, gramsByType, noCounts, successRate } from "@shared/history-stats";
 
 const PAGE_SIZE = 50;
+const Region = z.enum(["global", "china"]).default("global");
+const CloudSignInBody = z.object({ email: z.string().trim().email("Type the Bambu account's email."), password: z.string().min(1, "Type the password.").max(200), region: Region });
+const CloudCodeBody = z.object({ email: z.string().trim().email(), code: z.string().trim().regex(/^\d{4,8}$/, "Type the code from Bambu's email."), region: Region });
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}/, "Use a date like 2026-12-23.").transform((s) => s.slice(0, 10));
 const Query = z.object({
   q: z.string().trim().max(100).optional(),
@@ -142,6 +146,41 @@ export const historyRoutes = new Hono()
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "That search did not look right.");
     c.header("Cache-Control", "no-store");
     return c.json(await statsOf(parsed.data));
+  })
+
+  .get("/import/:code", async (c) => {
+    const printer = await printerByCode(c.req.param("code"));
+    if (!printer) throw notFound();
+    const me = await viewer(c);
+    const session = cloudSession(me.id);
+    return c.json({ kind: importKindOf(printer), imported: await importedCounts(printer.id), cloud: session ? { email: session.email } : null } satisfies ImportInfo);
+  })
+
+  .post("/import/:code", async (c) => {
+    const printer = await printerByCode(c.req.param("code"));
+    if (!printer) throw notFound();
+    const me = await viewer(c);
+    const kind = importKindOf(printer);
+    if (kind === "moonraker") return c.json(await importMoonraker(printer));
+    if (kind === "bambu-cloud") return c.json(await importBambuCloud(me.id, printer));
+    throw new HttpError(400, `${printer.name} keeps no history of its own to bring in.`);
+  })
+
+  .post("/cloud/sign-in", async (c) => {
+    const input = await body(c, CloudSignInBody);
+    const me = await viewer(c);
+    return c.json((await cloudSignIn(me.id, input.email, input.password, input.region)) satisfies CloudSignInState);
+  })
+
+  .post("/cloud/code", async (c) => {
+    const input = await body(c, CloudCodeBody);
+    const me = await viewer(c);
+    return c.json((await cloudSignInWithCode(me.id, input.email, input.code, input.region)) satisfies CloudSignInState);
+  })
+
+  .delete("/cloud", async (c) => {
+    cloudSignOut((await viewer(c)).id);
+    return c.json({ ok: true });
   })
 
   .get("/:id", async (c) => {
