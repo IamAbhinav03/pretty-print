@@ -1,9 +1,10 @@
+import { COLOUR_FAMILIES, type ColourFamily } from "@shared/colour-family";
 import { FILAMENTS } from "@shared/filaments";
 import { RUN_STATUSES, type RunSource, type RunStatus } from "@shared/history";
 import { usePrinters } from "@client/lib/api";
 import { Button } from "@client/ui/button";
 import { SearchField, TextField } from "@client/ui/fields";
-import { Select } from "@client/ui/select";
+import { Select, Swatch } from "@client/ui/select";
 
 import type { HistoryParams } from "./params";
 import { RUN_LABEL } from "./words";
@@ -16,7 +17,7 @@ const MORE_TYPES = ["ASA", "PLA-CF", "PETG-CF", "PA", "PC", "PVA"];
 /** A date as the date field takes it, in this computer's time zone: "2026-12-23". */
 const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-/** Search, printer, status, filament, where it came from and the dates. Stacks on phones. */
+/** Search, printer, status, filament, colour, where it came from and the dates. Stacks on phones. */
 export function Toolbar({
   params,
   text,
@@ -68,6 +69,14 @@ export function Toolbar({
             value={params.filament ?? ANY}
             onChange={(v) => set({ filament: v === ANY ? null : v })}
             options={[{ value: ANY, label: "Any filament" }, ...types.map((t) => ({ value: t, label: t }))]}
+          />
+          <Select
+            label="Colour"
+            hideLabel
+            className="sm:w-[9.5rem]"
+            value={params.colour ?? ANY}
+            onChange={(v) => set({ colour: v === ANY ? null : (v as ColourFamily) })}
+            options={[{ value: ANY, label: "Any colour" }, ...COLOUR_FAMILIES.map((f) => ({ value: f.id, label: f.label, lead: <Swatch hex={f.swatch} /> }))]}
           />
           <Select
             label="Sent from"

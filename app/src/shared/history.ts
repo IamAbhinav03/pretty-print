@@ -1,3 +1,5 @@
+import type { ColourFamily } from "./colour-family";
+
 /**
  * The print history (admins only): one row per print run on any printer,
  * sent from the portal or started on the printer itself. The contract
@@ -53,7 +55,7 @@ export type RunView = {
   endedAt: string | null;
 };
 
-/** GET /api/history?q=&printer=&status=&filament=&source=&from=&to=&page= */
+/** GET /api/history?q=&printer=&status=&filament=&colour=&source=&from=&to=&page= */
 export type HistoryQuery = {
   q?: string;
   /** Printer code. */
@@ -62,6 +64,8 @@ export type HistoryQuery = {
   /** Filament type. */
   filament?: string;
   source?: RunSource;
+  /** A colour family ("red", "blue"…, see COLOUR_FAMILIES): runs with any filament of that colour. */
+  colour?: ColourFamily;
   /** ISO dates, inclusive by day. */
   from?: string;
   to?: string;

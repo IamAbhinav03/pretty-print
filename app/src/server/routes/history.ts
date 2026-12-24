@@ -8,6 +8,7 @@ import { jobParts, jobs, plateObjects, plates, printRuns, printers, users, type 
 import { cloudSession, cloudSignIn, cloudSignInWithCode, cloudSignOut, importBambuCloud, importKindOf, importMoonraker, importedCounts, printerByCode } from "@server/history/import";
 import { HttpError, adminOnly, body, notFound, uuidParam, viewer } from "@server/http";
 import { RUN_STATUSES, type HistoryPage, type HistoryStats, type CloudSignInState, type ImportInfo, type RunAlert, type RunDetail, type RunStatus, type RunView } from "@shared/history";
+import { COLOUR_FAMILY_IDS, familyOf } from "@shared/colour-family";
 import { MAKERSPACE_ZONE, addDays, bucketSizeFor, dayIn, fillBuckets, gramsByType, noCounts, successRate } from "@shared/history-stats";
 
 const PAGE_SIZE = 50;
@@ -21,12 +22,23 @@ const Query = z.object({
   status: z.enum(RUN_STATUSES as [string, ...string[]]).optional(),
   filament: z.string().trim().max(40).optional(),
   source: z.enum(["portal", "printer"]).optional(),
+  colour: z.enum(COLOUR_FAMILY_IDS as [string, ...string[]]).optional(),
   from: Day.optional(),
   to: Day.optional(),
   page: z.coerce.number().int().min(1).default(1),
 });
 
-type Filters = Omit<z.infer<typeof Query>, "page">;
+type Filters = Omit<z.infer<typeof Query>, "page"> & {
+  /** The exact colours in the asked-for family (see withColours). */
+  hexes?: string[];
+};
+
+/** A colour family is many exact shades: find the ones the history holds, so the WHERE can match them. */
+async function withColours<T extends Filters>(f: T): Promise<T> {
+  if (!f.colour) return f;
+  const rows = await db.execute<{ hex: string }>(sql`select distinct lower(fil->>'colourHex') as hex from ${printRuns}, jsonb_array_elements(${printRuns.filaments}) fil where fil->>'colourHex' is not null`);
+  return { ...f, hexes: [...rows].map((r) => r.hex).filter((hex) => familyOf(hex) === f.colour) };
+}
 
 /** The makerspace's zone, for SQL: `at time zone ${ZONE}`. */
 const ZONE = sql.raw(`'${MAKERSPACE_ZONE}'`);
@@ -39,6 +51,10 @@ function whereOf(f: Filters) {
   if (f.printer) where.push(eq(printers.code, f.printer.toUpperCase()));
   if (f.status) where.push(eq(printRuns.status, f.status as never));
   if (f.source) where.push(eq(printRuns.source, f.source));
+  if (f.colour) {
+    const hexes = f.hexes ?? [];
+    where.push(hexes.length ? sql`exists (select 1 from jsonb_array_elements(${printRuns.filaments}) fil where lower(fil->>'colourHex') in (${sql.join(hexes.map((h) => sql`${h}`), sql`, `)}))` : sql`false`);
+  }
   if (f.filament) where.push(sql`exists (select 1 from jsonb_array_elements(${printRuns.filaments}) fil where lower(fil->>'type') = lower(${f.filament}))`);
   if (f.from) where.push(gte(printRuns.startedAt, dayStart(f.from)));
   if (f.to) where.push(lt(printRuns.startedAt, dayStart(addDays(f.to, 1))));
@@ -117,7 +133,7 @@ export const historyRoutes = new Hono()
   .get("/", async (c) => {
     const parsed = Query.safeParse(c.req.query());
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "That search did not look right.");
-    const f = parsed.data;
+    const f = await withColours(parsed.data);
     const condition = whereOf(f);
     const [totalRow] = await db
       .select({ n: sql<number>`count(*)::int` })
@@ -198,7 +214,8 @@ const localStart = sql`(${printRuns.startedAt} at time zone ${ZONE})`;
 const hoursOf = sql<number>`coalesce(sum(greatest(coalesce((${printRuns.reported}->>'printSeconds')::float8, extract(epoch from (${printRuns.endedAt} - ${printRuns.startedAt}))), 0)) filter (where ${printRuns.endedAt} is not null), 0)::float8 / 3600`;
 
 /** The tiles and charts for the filters. Every query joins runs as the list does, so whereOf fits. */
-export async function statsOf(f: Filters): Promise<HistoryStats> {
+export async function statsOf(filters: Filters): Promise<HistoryStats> {
+  const f = await withColours(filters);
   const condition = whereOf(f);
   const num = (v: unknown) => Number(v ?? 0);
 

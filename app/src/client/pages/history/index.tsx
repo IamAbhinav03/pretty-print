@@ -59,7 +59,7 @@ export default function History() {
 
   const clearFilters = () => {
     setText("");
-    set({ q: "", printer: null, status: null, filament: null, source: null, from: null, to: null });
+    set({ q: "", printer: null, status: null, filament: null, colour: null, source: null, from: null, to: null });
   };
 
   const openRun = (run: RunView) => {
